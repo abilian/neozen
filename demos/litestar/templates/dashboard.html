@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - NeoZen{% endblock %}
+
+{% block content %}
+<h1>Dashboard</h1>
+<p>Welcome back! You are logged in.</p>
+
+<section>
+    <h2>Your Profile</h2>
+    <article>
+        <table>
+            <tbody>
+                <tr>
+                    <th scope="row">User ID</th>
+                    <td><code>{{ current_user.id }}</code></td>
+                </tr>
+                <tr>
+                    <th scope="row">Email</th>
+                    <td>{{ current_user.email }}</td>
+                </tr>
+                {% if current_user.username %}
+                <tr>
+                    <th scope="row">Username</th>
+                    <td>{{ current_user.username }}</td>
+                </tr>
+                {% endif %}
+                <tr>
+                    <th scope="row">Status</th>
+                    <td>
+                        {% if current_user.is_active %}
+                        <span style="color: var(--pico-ins-color);">Active</span>
+                        {% else %}
+                        <span style="color: var(--pico-del-color);">Inactive</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row">Email Verified</th>
+                    <td>
+                        {% if current_user.is_verified %}
+                        <span style="color: var(--pico-ins-color);">Yes</span>
+                        {% else %}
+                        <span style="color: var(--pico-muted-color);">Not yet</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row">Roles</th>
+                    <td>
+                        {% for role in roles %}
+                        <span class="badge badge-{{ role }}">{{ role }}</span>
+                        {% endfor %}
+                    </td>
+                </tr>
+                {% if current_user.created_at %}
+                <tr>
+                    <th scope="row">Member Since</th>
+                    <td>{{ current_user.created_at.strftime('%B %d, %Y') }}</td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </article>
+</section>
+
+<section>
+    <h2>Two-Factor Authentication</h2>
+    <article>
+        {% if current_user.totp_enabled %}
+        <header>
+            <strong style="color: var(--pico-ins-color);">✓ Enabled</strong>
+        </header>
+        <p>You'll be prompted for a 6-digit code from your authenticator
+        app on your next sign-in.</p>
+        <form action="/totp/disable" method="post">
+            <button type="submit" class="outline secondary">
+                Disable two-factor authentication
+            </button>
+        </form>
+        {% else %}
+        <header>
+            <span style="color: var(--pico-muted-color);">Not enabled</span>
+        </header>
+        <p>Add a second factor using a TOTP authenticator app
+        (Google Authenticator, 1Password, Authy, etc.).</p>
+        <a href="/totp/enroll" role="button">Enable two-factor authentication</a>
+        {% endif %}
+    </article>
+</section>
+
+<section>
+    <h2>Protected Resources</h2>
+    <p>As an authenticated user, you have access to protected resources.</p>
+    <article>
+        <h3>Example Protected Data</h3>
+        <p>This content is only visible to logged-in users. In a real application, this could be:</p>
+        <ul>
+            <li>User-specific settings</li>
+            <li>Private documents</li>
+            <li>Account management options</li>
+            <li>API keys and credentials</li>
+        </ul>
+    </article>
+</section>
+
+{% if 'admin' in roles %}
+<section>
+    <h2>Admin Panel</h2>
+    <article class="admin-panel">
+        <header>Administrator Access</header>
+        <p>This section is only visible to users with the <strong>admin</strong> role.</p>
+        <p>As an administrator, you can:</p>
+        <ul>
+            <li>Manage user accounts</li>
+            <li>Configure system settings</li>
+            <li>View audit logs</li>
+            <li>Assign roles to other users</li>
+        </ul>
+        <p><small>This demonstrates role-based content visibility with NeoZen authorization.</small></p>
+    </article>
+</section>
+{% endif %}
+
+<section>
+    <h2>Actions</h2>
+    <div class="grid">
+        <form action="/logout" method="post">
+            <button type="submit" class="outline">Logout</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

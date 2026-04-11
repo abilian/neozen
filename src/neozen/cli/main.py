@@ -1,0 +1,570 @@
+"""Main CLI entry point for NeoZen.
+
+Provides commands for:
+- subject: Manage subjects (create, list)
+- client: Manage OAuth clients (create, list)
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from neozen.cli.commands import client, config, data, role, serve as serve_cmd, subject
+
+
+def create_parser() -> argparse.ArgumentParser:
+    """Create the main argument parser."""
+    parser = argparse.ArgumentParser(
+        prog="neozen",
+        description="NeoZen Authentication CLI",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  neozen subject create -e user@example.com -p secret
+  neozen subject list
+  neozen client create --name myapp -r https://app.com/callback -c
+  neozen client list
+  neozen client show <client_id>
+  neozen client rotate-secret <client_id>
+  neozen client deactivate <client_id>
+  neozen role init
+  neozen role create -n editor -p post:read -p post:write
+  neozen role assign -s user123 -r editor
+  neozen role show-subject user123
+  neozen config init
+  neozen config validate
+  neozen config show
+  neozen data dump --output backup.json
+  neozen data restore --input backup.json
+  neozen data populate --count 50
+  neozen serve
+  neozen serve --host 0.0.0.0 --port 8000
+""",
+    )
+
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s 0.9.0",
+    )
+
+    subparsers = parser.add_subparsers(
+        dest="command",
+        title="commands",
+        description="Available commands",
+    )
+
+    # Subject command
+    subject_parser = subparsers.add_parser(
+        "subject",
+        help="Manage subjects",
+        description="Create and manage authentication subjects.",
+    )
+    subject_subparsers = subject_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    # subject create
+    subject_create = subject_subparsers.add_parser(
+        "create",
+        help="Create a new subject",
+    )
+    subject_create.add_argument(
+        "--email",
+        "-e",
+        required=True,
+        help="Email address for the subject",
+    )
+    subject_create.add_argument(
+        "--password",
+        "-p",
+        help="Password (will prompt if not provided)",
+    )
+    subject_create.add_argument(
+        "--username",
+        "-u",
+        help="Optional username",
+    )
+    subject_create.set_defaults(func=subject.create)
+
+    # subject list
+    subject_list = subject_subparsers.add_parser(
+        "list",
+        help="List all subjects",
+    )
+    subject_list.add_argument(
+        "--format",
+        "-f",
+        choices=["table", "json"],
+        default="table",
+        help="Output format (default: table)",
+    )
+    subject_list.set_defaults(func=subject.list_subjects)
+
+    # Client command
+    client_parser = subparsers.add_parser(
+        "client",
+        help="Manage OAuth clients",
+        description="Create and manage OAuth 2.1 clients.",
+    )
+    client_subparsers = client_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    # client create
+    client_create = client_subparsers.add_parser(
+        "create",
+        help="Create a new OAuth client",
+    )
+    client_create.add_argument(
+        "--name",
+        "-n",
+        required=True,
+        help="Client name",
+    )
+    client_create.add_argument(
+        "--redirect-uri",
+        "-r",
+        action="append",
+        dest="redirect_uris",
+        help="Redirect URI (can be specified multiple times)",
+    )
+    client_create.add_argument(
+        "--confidential",
+        "-c",
+        action="store_true",
+        help="Create a confidential client (with client secret)",
+    )
+    client_create.add_argument(
+        "--scope",
+        "-s",
+        action="append",
+        dest="scopes",
+        help="Allowed scope (can be specified multiple times)",
+    )
+    client_create.add_argument(
+        "--grant-type",
+        "-g",
+        action="append",
+        dest="grant_types",
+        help="Allowed grant type (default: authorization_code refresh_token)",
+    )
+    client_create.set_defaults(func=client.create)
+
+    # client list
+    client_list = client_subparsers.add_parser(
+        "list",
+        help="List all OAuth clients",
+    )
+    client_list.add_argument(
+        "--format",
+        "-f",
+        choices=["table", "json"],
+        default="table",
+        help="Output format (default: table)",
+    )
+    client_list.set_defaults(func=client.list_clients)
+
+    # client show
+    client_show = client_subparsers.add_parser(
+        "show",
+        help="Show OAuth client details",
+    )
+    client_show.add_argument(
+        "client_id",
+        help="Client ID to show",
+    )
+    client_show.set_defaults(func=client.show)
+
+    # client rotate-secret
+    client_rotate = client_subparsers.add_parser(
+        "rotate-secret",
+        help="Rotate client secret",
+    )
+    client_rotate.add_argument(
+        "client_id",
+        help="Client ID to rotate secret for",
+    )
+    client_rotate.set_defaults(func=client.rotate_secret)
+
+    # client deactivate
+    client_deactivate = client_subparsers.add_parser(
+        "deactivate",
+        help="Deactivate an OAuth client",
+    )
+    client_deactivate.add_argument(
+        "client_id",
+        help="Client ID to deactivate",
+    )
+    client_deactivate.set_defaults(func=client.deactivate)
+
+    # client activate
+    client_activate = client_subparsers.add_parser(
+        "activate",
+        help="Activate an OAuth client",
+    )
+    client_activate.add_argument(
+        "client_id",
+        help="Client ID to activate",
+    )
+    client_activate.set_defaults(func=client.activate)
+
+    # Role command
+    role_parser = subparsers.add_parser(
+        "role",
+        help="Manage authorization roles",
+        description="Create and manage RBAC roles and assignments.",
+    )
+    role_subparsers = role_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    # role create
+    role_create = role_subparsers.add_parser(
+        "create",
+        help="Create a new role",
+    )
+    role_create.add_argument(
+        "--name",
+        "-n",
+        required=True,
+        help="Role name",
+    )
+    role_create.add_argument(
+        "--permission",
+        "-p",
+        action="append",
+        dest="permissions",
+        help="Permission string (e.g., 'user:read'). Can be repeated.",
+    )
+    role_create.add_argument(
+        "--description",
+        "-d",
+        help="Role description",
+    )
+    role_create.set_defaults(func=role.create)
+
+    # role list
+    role_list = role_subparsers.add_parser(
+        "list",
+        help="List all roles",
+    )
+    role_list.add_argument(
+        "--format",
+        "-f",
+        choices=["table", "json"],
+        default="table",
+        help="Output format (default: table)",
+    )
+    role_list.set_defaults(func=role.list_roles)
+
+    # role delete
+    role_delete = role_subparsers.add_parser(
+        "delete",
+        help="Delete a role",
+    )
+    role_delete.add_argument(
+        "name",
+        help="Role name to delete",
+    )
+    role_delete.set_defaults(func=role.delete)
+
+    # role assign
+    role_assign = role_subparsers.add_parser(
+        "assign",
+        help="Assign a role to a subject",
+    )
+    role_assign.add_argument(
+        "--subject",
+        "-s",
+        required=True,
+        dest="subject_id",
+        help="Subject ID to assign role to",
+    )
+    role_assign.add_argument(
+        "--role",
+        "-r",
+        required=True,
+        help="Role name to assign",
+    )
+    role_assign.add_argument(
+        "--scope-type",
+        choices=["global", "team", "resource"],
+        default="global",
+        help="Scope type (default: global)",
+    )
+    role_assign.add_argument(
+        "--scope-id",
+        help="Scope ID (required for team/resource scopes)",
+    )
+    role_assign.set_defaults(func=role.assign)
+
+    # role revoke
+    role_revoke = role_subparsers.add_parser(
+        "revoke",
+        help="Revoke a role from a subject",
+    )
+    role_revoke.add_argument(
+        "--subject",
+        "-s",
+        required=True,
+        dest="subject_id",
+        help="Subject ID to revoke role from",
+    )
+    role_revoke.add_argument(
+        "--role",
+        "-r",
+        required=True,
+        help="Role name to revoke",
+    )
+    role_revoke.add_argument(
+        "--scope-type",
+        choices=["global", "team", "resource"],
+        default="global",
+        help="Scope type (default: global)",
+    )
+    role_revoke.add_argument(
+        "--scope-id",
+        help="Scope ID (required for team/resource scopes)",
+    )
+    role_revoke.set_defaults(func=role.revoke)
+
+    # role show-subject
+    role_show = role_subparsers.add_parser(
+        "show-subject",
+        help="Show roles for a subject",
+    )
+    role_show.add_argument(
+        "subject_id",
+        help="Subject ID to show roles for",
+    )
+    role_show.add_argument(
+        "--format",
+        "-f",
+        choices=["table", "json"],
+        default="table",
+        help="Output format (default: table)",
+    )
+    role_show.set_defaults(func=role.show_subject)
+
+    # role init
+    role_init = role_subparsers.add_parser(
+        "init",
+        help="Initialize built-in roles",
+    )
+    role_init.set_defaults(func=role.init)
+
+    # Config command
+    config_parser = subparsers.add_parser(
+        "config",
+        help="Configuration management",
+        description="Validate, show, and generate configuration files.",
+    )
+    config_subparsers = config_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    # config validate
+    config_validate = config_subparsers.add_parser(
+        "validate",
+        help="Validate configuration file",
+    )
+    config_validate.add_argument(
+        "--config",
+        "-c",
+        dest="config_file",
+        help="Path to configuration file",
+    )
+    config_validate.add_argument(
+        "--skip-secret",
+        action="store_true",
+        help="Skip secret_key validation (for development)",
+    )
+    config_validate.set_defaults(func=config.validate_command)
+
+    # config show
+    config_show = config_subparsers.add_parser(
+        "show",
+        help="Show effective configuration",
+    )
+    config_show.add_argument(
+        "--config",
+        "-c",
+        dest="config_file",
+        help="Path to configuration file",
+    )
+    config_show.add_argument(
+        "--section",
+        "-s",
+        help="Show only this section",
+    )
+    config_show.add_argument(
+        "--show-secrets",
+        action="store_true",
+        help="Show secret values (not masked)",
+    )
+    config_show.set_defaults(func=config.show_command)
+
+    # config path
+    config_path = config_subparsers.add_parser(
+        "path",
+        help="Show configuration file path",
+    )
+    config_path.set_defaults(func=config.path_command)
+
+    # config init
+    config_init = config_subparsers.add_parser(
+        "init",
+        help="Generate template configuration file",
+    )
+    config_init.add_argument(
+        "--output",
+        "-o",
+        default="neozen.toml",
+        help="Output file path (default: neozen.toml)",
+    )
+    config_init.add_argument(
+        "--minimal",
+        action="store_true",
+        help="Generate minimal configuration",
+    )
+    config_init.add_argument(
+        "--force",
+        "-f",
+        action="store_true",
+        help="Overwrite existing file",
+    )
+    config_init.set_defaults(func=config.init_command)
+
+    # Data command
+    data_parser = subparsers.add_parser(
+        "data",
+        help="Data import/export and test data generation",
+        description="Dump, restore, and populate the database.",
+    )
+    data_subparsers = data_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    # data dump
+    data_dump = data_subparsers.add_parser(
+        "dump",
+        help="Export subjects, roles, and assignments to JSON",
+    )
+    data_dump.add_argument(
+        "--output",
+        "-o",
+        help="Output file (default: stdout)",
+    )
+    data_dump.set_defaults(func=data.dump)
+
+    # data restore
+    data_restore = data_subparsers.add_parser(
+        "restore",
+        help="Restore from a JSON dump",
+    )
+    data_restore.add_argument(
+        "--input",
+        "-i",
+        required=True,
+        help="Input JSON file",
+    )
+    data_restore.set_defaults(func=data.restore)
+
+    # data populate
+    data_populate = data_subparsers.add_parser(
+        "populate",
+        help="Generate test data",
+    )
+    data_populate.add_argument(
+        "--count",
+        "-n",
+        type=int,
+        default=10,
+        help="Number of test users to create (default: 10)",
+    )
+    data_populate.set_defaults(func=data.populate)
+
+    # Serve command (production-mode unified Litestar app)
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="Run the production server",
+        description=(
+            "Boot the unified Litestar app exposing the admin console "
+            "and health endpoints. Configuration is read from environment "
+            "variables (NEOZEN_*); CLI flags override env vars."
+        ),
+    )
+    serve_parser.add_argument(
+        "--host",
+        help="Bind host (default: 0.0.0.0, env: NEOZEN_BIND_HOST)",
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        help="Bind port (default: 8000, env: NEOZEN_BIND_PORT)",
+    )
+    serve_parser.add_argument(
+        "--workers",
+        type=int,
+        help="Number of worker processes (default: 1, env: NEOZEN_WORKERS)",
+    )
+    serve_parser.add_argument(
+        "--log-level",
+        choices=["debug", "info", "warning", "error", "critical"],
+        help="Log level (default: info, env: NEOZEN_LOG_LEVEL)",
+    )
+    serve_parser.add_argument(
+        "--no-bootstrap",
+        action="store_true",
+        help="Skip first-run admin bootstrap (env: NEOZEN_BOOTSTRAP_ADMIN=false)",
+    )
+    serve_parser.set_defaults(func=serve_cmd.serve)
+
+    return parser
+
+
+def main(args: list[str] | None = None) -> int:
+    """Main CLI entry point."""
+    parser = create_parser()
+    parsed = parser.parse_args(args)
+
+    if not parsed.command:
+        parser.print_help()
+        return 0
+
+    # Handle commands with subcommands
+    if parsed.command in (
+        "subject",
+        "client",
+        "role",
+        "config",
+        "data",
+    ) and not getattr(parsed, "subcommand", None):
+        # Print help for the specific command
+        parser.parse_args([parsed.command, "--help"])
+        return 0
+
+    # Execute the command function
+    if hasattr(parsed, "func"):
+        try:
+            return parsed.func(parsed)
+        except KeyboardInterrupt:
+            print("\nOperation cancelled.")
+            return 130
+        except Exception as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
