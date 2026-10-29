@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
@@ -48,6 +49,8 @@ class AdminUser:
     name: str
     role: AdminRole
     organization_id: str | None = None
+    # Digest of the stored password hash: a password change ends the session.
+    password_stamp: str = ""
 
     @property
     def is_superadmin(self) -> bool:
@@ -72,6 +75,11 @@ def admin_role_for(role_names: Collection[str], require_role: str) -> AdminRole 
     return None
 
 
+def password_stamp(hashed_password: str | None) -> str:
+    """A digest of the stored hash; it changes whenever the password does."""
+    return hashlib.sha256((hashed_password or "").encode()).hexdigest()
+
+
 async def admin_for_subject(
     service: AdminService, subject: Subject, require_role: str
 ) -> AdminUser | None:
@@ -87,6 +95,7 @@ async def admin_for_subject(
         email=subject.email,
         name=subject.username or subject.email,
         role=role,
+        password_stamp=password_stamp(subject.hashed_password),
     )
 
 
@@ -147,10 +156,14 @@ def get_current_admin(request: Request) -> AdminUser | None:
 def set_current_admin(request: Request, admin: AdminUser) -> None:
     """Log `admin` in: store its ID and give the session a fresh ID.
 
-    Only the ID is kept; `AdminAuthMiddleware` reloads the subject and its
-    roles on every request.
+    Only the ID and the password stamp are kept; `AdminAuthMiddleware`
+    reloads the subject and its roles on every request, and refuses the
+    session once the password has changed.
     """
-    request.session[ADMIN_SESSION_KEY] = {"id": admin.id}
+    request.session[ADMIN_SESSION_KEY] = {
+        "id": admin.id,
+        "password_stamp": admin.password_stamp,
+    }
     request.scope.setdefault("state", {})[_ROTATE_SESSION_ID] = True
 
 
@@ -248,6 +261,9 @@ class AdminAuthMiddleware(AbstractAuthenticationMiddleware):
             admin = await admin_for_subject(service, subject, state.config.require_role)
         if admin is None:
             raise NotAuthorizedException(detail="No admin access")
+        # A password changed since sign-in ends every other session.
+        if admin.password_stamp != admin_data.get("password_stamp"):
+            raise NotAuthorizedException(detail="Password changed")
         return AuthenticationResult(user=admin, auth=None)
 
 
@@ -309,6 +325,7 @@ __all__ = [
     "clear_current_admin",
     "get_current_admin",
     "get_impersonation",
+    "password_stamp",
     "redirect_to_login",
     "redirect_to_login_handler",
     "require_power_over",

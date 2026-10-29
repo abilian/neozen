@@ -32,6 +32,8 @@ from neozen.admin.routes.audit import (
     list_audit_logs,
 )
 from neozen.admin.routes.auth import (
+    change_password,
+    change_password_page,
     login,
     login_page,
     logout,
@@ -127,6 +129,8 @@ ROUTE_HANDLERS: list[Any] = [
     login_page,
     login,
     logout,
+    change_password_page,
+    change_password,
     # Dashboard
     dashboard,
     dashboard_stats,

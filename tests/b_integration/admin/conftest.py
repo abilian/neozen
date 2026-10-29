@@ -6,7 +6,7 @@ from litestar import Litestar
 from litestar.testing import TestClient
 
 from neozen.admin.app import session_config
-from neozen.admin.auth import ADMIN_SESSION_KEY, SUPERUSER_ROLE
+from neozen.admin.auth import ADMIN_SESSION_KEY, SUPERUSER_ROLE, password_stamp
 from neozen.admin.services import AdminService
 
 # HTTPS, so Secure session cookies (the `neozen serve` default) come back.
@@ -53,7 +53,13 @@ class SuperadminClient:
 
     def __enter__(self) -> TestClient:
         self.client.__enter__()
-        self.client.set_session_data({ADMIN_SESSION_KEY: {"id": self.subject_id}})
+        # The subject has no password: its stamp is that of no hash.
+        self.client.set_session_data({
+            ADMIN_SESSION_KEY: {
+                "id": self.subject_id,
+                "password_stamp": password_stamp(None),
+            }
+        })
         send_csrf_token(self.client)
         return self.client
 

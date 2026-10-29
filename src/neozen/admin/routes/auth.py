@@ -1,6 +1,9 @@
-"""Admin console sign-in and sign-out."""
+"""Admin console sign-in, sign-out and password change."""
 
 from __future__ import annotations
+
+import dataclasses
+from datetime import UTC, datetime
 
 import anyio.to_thread
 from litestar import Request, Response, get, post
@@ -11,14 +14,22 @@ from neozen.admin.auth import (
     AdminUser,
     admin_for_subject,
     clear_current_admin,
+    get_current_admin,
+    password_stamp,
     set_current_admin,
 )
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
+    commit_audited,
     flash,
     redirect,
     render_template,
+)
+from neozen.core.factors.password_policy import (
+    PasswordPolicy,
+    PasswordPolicyValidator,
+    PasswordPolicyViolation,
 )
 from neozen.core.security import RateLimiter
 from neozen.ext.litestar.rate_limit import get_client_ip
@@ -105,3 +116,45 @@ def logout(request: Request) -> Response:
     clear_current_admin(request)
     flash(request, "You have been logged out.", "info")
     return redirect("/login")
+
+
+@get("/account/password", sync_to_thread=False)
+def change_password_page(request: Request) -> Response:
+    """Show the form to change the signed-in admin's password."""
+    return render_template(request, "auth/change_password.html")
+
+
+@post("/account/password")
+async def change_password(request: Request, service: AdminService) -> Response:
+    """Change the signed-in admin's password and end their other sessions."""
+    form_data = await request.form()
+    new_password = form_data.get("new_password", "")
+    if new_password != form_data.get("confirm_password", ""):
+        flash(request, "The new passwords do not match.", "error")
+        return redirect("/account/password")
+
+    admin = get_current_admin(request)
+    assert admin is not None  # AdminAuthMiddleware lets no one else in
+    subject = await service.subject_repo.get_one_by(id=admin.id)
+    current_password = form_data.get("current_password", "")
+    if not await _password_matches(current_password, subject.hashed_password):
+        flash(request, "The current password is wrong.", "error")
+        return redirect("/account/password")
+    try:
+        await PasswordPolicyValidator(PasswordPolicy()).validate(new_password)
+    except PasswordPolicyViolation as e:
+        flash(request, f"The new password was refused: {e}.", "error")
+        return redirect("/account/password")
+
+    hashed = await anyio.to_thread.run_sync(_password_hash.hash, new_password)
+    await service.subject_repo.update_obj(
+        subject, hashed_password=hashed, password_changed_at=datetime.now(UTC)
+    )
+    await commit_audited(request, service)
+
+    # Other sessions keep the old stamp: AdminAuthMiddleware refuses them.
+    set_current_admin(
+        request, dataclasses.replace(admin, password_stamp=password_stamp(hashed))
+    )
+    flash(request, "Password changed. Your other sessions are signed out.", "success")
+    return redirect("/")

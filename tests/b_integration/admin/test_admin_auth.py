@@ -7,7 +7,7 @@ from pathlib import Path
 
 import anyio
 import pytest
-from litestar import Litestar
+from litestar import Litestar, Response
 from litestar.testing import TestClient
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -231,6 +231,75 @@ class TestSessionLifecycle:
             _deactivate(_db_url(tmp_path), "a@example.com")
             response = client.get("/users", follow_redirects=False)
         assert response.status_code == 303
+
+
+NEW_PASSWORD = "N3w-passw0rd"
+
+
+def _change_password(
+    client: TestClient, current: str, new: str, confirm: str | None = None
+) -> Response:
+    return client.post(
+        "/account/password",
+        data={
+            "current_password": current,
+            "new_password": new,
+            "confirm_password": new if confirm is None else confirm,
+        },
+        follow_redirects=False,
+    )
+
+
+class TestChangePassword:
+    def test_new_password_ends_the_other_sessions(self, tmp_path: Path) -> None:
+        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        with (
+            TestClient(app=app, base_url=BASE_URL) as client,
+            TestClient(app=app, base_url=BASE_URL) as other,
+        ):
+            _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
+            _login(client, "a@example.com", "secret")
+            _login(other, "a@example.com", "secret")
+
+            response = _change_password(client, "secret", NEW_PASSWORD)
+            assert response.headers["location"] == "/"
+            assert client.get("/users", follow_redirects=False).status_code == 200
+            assert other.get("/users", follow_redirects=False).status_code == 303
+
+            other.cookies.clear()
+            _login(other, "a@example.com", "secret")
+            assert other.get("/users", follow_redirects=False).status_code == 303
+            _login(other, "a@example.com", NEW_PASSWORD)
+            assert other.get("/users", follow_redirects=False).status_code == 200
+
+    @pytest.mark.parametrize(
+        ("current", "new", "confirm", "message"),
+        [
+            pytest.param("wrong", NEW_PASSWORD, None, "is wrong", id="wrong"),
+            pytest.param("secret", NEW_PASSWORD, "other", "do not match", id="typo"),
+            pytest.param("secret", "short", None, "was refused", id="policy"),
+        ],
+    )
+    def test_refused_change_keeps_the_old_password(
+        self,
+        tmp_path: Path,
+        current: str,
+        new: str,
+        confirm: str | None,
+        message: str,
+    ) -> None:
+        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        with TestClient(app=app, base_url=BASE_URL) as client:
+            _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
+            _login(client, "a@example.com", "secret")
+
+            response = _change_password(client, current, new, confirm)
+            assert response.headers["location"] == "/account/password"
+            assert message in client.get("/account/password").text
+
+            client.cookies.clear()
+            _login(client, "a@example.com", "secret")
+            assert client.get("/users", follow_redirects=False).status_code == 200
 
 
 class TestLoginLimits:

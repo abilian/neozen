@@ -21,6 +21,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - `OAuthClientService.delete_client(client_id)` deletes a client with its grants, authorization codes and tokens
 - A confidential client can be exempt from PKCE: `create_client(..., require_pkce=False)` or `update_client`. Public clients never are
 - OIDC Back-Channel Logout: a client registers `backchannel_logout_uri`, and `LogoutTokenGenerator` signs the logout token naming the subject. Sending it is up to the host
+- Admin console: the signed-in admin can change their password at `/account/password` (account menu > Change password), with the default password policy. A password change, from that page or elsewhere, ends the admin's other console sessions. The `neozen serve` bootstrap notice points to the page
 
 ### Changed
 

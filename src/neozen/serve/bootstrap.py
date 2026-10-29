@@ -111,7 +111,8 @@ def format_bootstrap_notice(result: BootstrapResult) -> str:
         + f"  password: {result.password}\n"
         + "\n"
         + "  This password is shown ONCE. Copy it now and change it\n"
-        + "  on first login. It is not logged or stored in plain text.\n"
+        + "  on first login (account menu > Change password).\n"
+        + "  It is not logged or stored in plain text.\n"
         + "=" * 70
         + "\n"
     )
