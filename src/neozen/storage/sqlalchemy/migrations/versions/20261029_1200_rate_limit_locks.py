@@ -16,7 +16,10 @@ from collections.abc import Sequence
 
 from alembic import op
 
-from neozen.storage.sqlalchemy import security_models
+from neozen.storage.sqlalchemy import (
+    security_models,  # noqa: F401  side-effect: registers the table
+)
+from neozen.storage.sqlalchemy.base import Base
 
 # revision identifiers, used by Alembic.
 revision: str = "0_9_1_rate_limit_locks"
@@ -24,7 +27,7 @@ down_revision: str | None = "0_9_oauth_schema"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-_TABLE = security_models.RateLimitLock.__table__
+_TABLE = Base.metadata.tables["rate_limit_locks"]
 
 
 def upgrade() -> None:

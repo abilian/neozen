@@ -69,6 +69,9 @@ lint.extend-ignore = [
 "docs/*.py" = [
     "INP001",  # build scripts, not a package
 ]
+"src/neozen/storage/sqlalchemy/migrations/**/*.py" = [
+    "INP001",  # Alembic loads them by path; as a package, module scans would run env.py
+]
 "bench/**/*.py" = [
     "INP001",  # a script directory, not a package
     "RUF029",  # every benchmark shares one async signature

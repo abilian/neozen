@@ -1,8 +1,11 @@
 """Alembic environment for NeoZen.
 
-Reads the database URL from `NEOZEN_DATABASE_URL` (with the
-NEOZEN_DATABASE_URL_FILE secret-mount variant), then runs migrations
-in either offline (SQL emit) or online (live engine) mode.
+Takes the database URL from `upgrade_schema(url)`, or else from
+`NEOZEN_DATABASE_URL` (with the NEOZEN_DATABASE_URL_FILE secret-mount
+variant), then runs migrations in either offline (SQL emit) or online
+(live engine) mode. NeoZen's revision goes in its own version table,
+`neozen_alembic_version`, so a host's Alembic chain can share the
+database.
 
 Sync engine is used here on purpose: Alembic's online runner expects
 a sync Connection. The application uses async engines at runtime —
@@ -19,10 +22,10 @@ from pathlib import Path
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-# Import all models so Base.metadata reflects every table.
-# This is the entire SQLAlchemy schema NeoZen ships.
-import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
+# The schema module imports every model, so Base.metadata is NeoZen's
+# whole schema.
 from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.schema import VERSION_TABLE, adopt_legacy_version_table
 
 config = context.config
 
@@ -33,7 +36,10 @@ target_metadata = Base.metadata
 
 
 def _get_url() -> str:
-    """Resolve the database URL from env, file, or alembic.ini."""
+    """Resolve the database URL from the caller, env, file, or alembic.ini."""
+    # 0. upgrade_schema(url)
+    if url := config.attributes.get("url"):
+        return _to_sync_url(url)
     # 1. NEOZEN_DATABASE_URL_FILE (secret mount)
     file_var = os.environ.get("NEOZEN_DATABASE_URL_FILE")
     if file_var:
@@ -80,6 +86,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        version_table=VERSION_TABLE,
     )
 
     with context.begin_transaction():
@@ -98,10 +105,13 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        with connection.begin():
+            adopt_legacy_version_table(connection)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            version_table=VERSION_TABLE,
         )
         with context.begin_transaction():
             context.run_migrations()

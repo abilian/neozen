@@ -194,17 +194,19 @@ helm install neozen ./deploy/helm \
 
 ## Migrations
 
-On first start, NeoZen creates the schema and records its revision in Alembic's `alembic_version` table. On later starts, it checks that revision: if the database was left at an older one, `neozen serve` refuses to start and says so. Run the migrations, then start it again:
+On first start, NeoZen creates the schema and records its revision in its own Alembic version table, `neozen_alembic_version`. On later starts, it checks that revision: if the database was left at an older one, `neozen serve` refuses to start and says so. Run the migrations, which ship in the package, then start it again:
 
 ```bash
 # Inside the container
-docker compose exec neozen alembic upgrade head
+docker compose exec neozen neozen db upgrade
 
-# Or from a clone of the repo (with NEOZEN_DATABASE_URL set)
-NEOZEN_DATABASE_URL="postgresql+asyncpg://..." uv run alembic upgrade head
+# Or anywhere NeoZen is installed (with NEOZEN_DATABASE_URL set)
+NEOZEN_DATABASE_URL="postgresql+asyncpg://..." neozen db upgrade
 ```
 
-The Alembic environment automatically translates async-driver URLs (`postgresql+asyncpg://`, `sqlite+aiosqlite://`) to their sync equivalents, so the same `NEOZEN_DATABASE_URL` works for both the running application and the migration tooling.
+A database migrated by NeoZen 0.9 has its revision in `alembic_version`. The first upgrade moves it to `neozen_alembic_version` and drops the old table.
+
+The migrations automatically translate async-driver URLs (`postgresql+asyncpg://`, `sqlite+aiosqlite://`) to their sync equivalents, so the same `NEOZEN_DATABASE_URL` works for both the running application and the migration tooling.
 
 ---
 

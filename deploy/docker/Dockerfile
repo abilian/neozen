@@ -64,10 +64,6 @@ USER neozen
 WORKDIR /home/neozen
 RUN mkdir -p /home/neozen/data
 
-# The migrations, so `alembic upgrade head` runs in the container.
-COPY --chown=neozen alembic.ini ./
-COPY --chown=neozen migrations/ ./migrations/
-
 EXPOSE 8000
 
 # Healthcheck hits /healthz (liveness). Readiness is /readyz; orchestrators

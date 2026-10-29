@@ -6,9 +6,9 @@ tests verify:
 
 1. ``alembic upgrade head`` on an empty DB succeeds
 2. The resulting tables match ``Base.metadata.create_all`` (modulo
-   Alembic's own ``alembic_version`` bookkeeping table)
+   NeoZen's ``neozen_alembic_version`` bookkeeping table)
 3. ``downgrade base`` cleanly removes everything except
-   ``alembic_version``
+   ``neozen_alembic_version``
 4. Upgrade is idempotent (running it twice is a no-op)
 """
 
@@ -20,7 +20,6 @@ import anyio
 import pytest
 from alembic import command
 from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
@@ -29,8 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 import neozen.storage.sqlalchemy  # noqa: F401  side-effect: registers every table
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.schema import (
+    MIGRATIONS,
     SCHEMA_REVISION,
+    VERSION_TABLE,
     SchemaOutOfDateError,
+    current_revision,
     prepare_schema,
 )
 
@@ -64,7 +66,7 @@ class TestBaselineUpgrade:
         engine = create_engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         # alembic bookkeeping + at least the core tables
-        assert "alembic_version" in tables
+        assert VERSION_TABLE in tables
         assert "subjects" in tables
         assert "sessions" in tables
 
@@ -75,7 +77,7 @@ class TestBaselineUpgrade:
         command.upgrade(alembic_cfg, "head")
         alembic_engine = create_engine(alembic_db_url)
         alembic_tables = set(inspect(alembic_engine).get_table_names())
-        alembic_tables.discard("alembic_version")
+        alembic_tables.discard(VERSION_TABLE)
 
         # Run create_all on a parallel DB
         create_all_db = tmp_path / "create_all.db"
@@ -107,8 +109,8 @@ class TestBaselineDowngrade:
 
         engine = create_engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
-        # alembic_version stays (its own bookkeeping)
-        assert tables <= {"alembic_version"}
+        # the version table stays (Alembic's bookkeeping)
+        assert tables <= {VERSION_TABLE}
 
     def test_downgrade_then_upgrade_restores_schema(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -120,7 +122,7 @@ class TestBaselineDowngrade:
         engine = create_engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         assert "subjects" in tables
-        assert "alembic_version" in tables
+        assert VERSION_TABLE in tables
 
 
 class TestBaselineMetadata:
@@ -130,7 +132,7 @@ class TestBaselineMetadata:
         # behaviour is verified, not just exercised end-to-end.
         import importlib.util
 
-        env_path = REPO_ROOT / "migrations" / "env.py"
+        env_path = MIGRATIONS / "env.py"
         spec = importlib.util.spec_from_file_location("alembic_env_test", env_path)
         assert spec is not None
         # Skip module execution — we want to import the function only.
@@ -219,7 +221,7 @@ class TestPrepareSchema:
     ) -> None:
         command.upgrade(alembic_cfg, "1_0_baseline")
 
-        with pytest.raises(SchemaOutOfDateError, match="alembic upgrade head"):
+        with pytest.raises(SchemaOutOfDateError, match="neozen db upgrade"):
             anyio.run(prepare_schema, _async_engine(alembic_db_url))
 
 
@@ -229,7 +231,7 @@ def _async_engine(url: str) -> AsyncEngine:
 
 def _revision(url: str) -> str | None:
     with create_engine(url).connect() as conn:
-        return MigrationContext.configure(conn).get_current_revision()
+        return current_revision(conn)
 
 
 def test_0_9_0_database_gets_the_rate_limit_locks_table(

@@ -31,11 +31,14 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _OAUTH_TABLES = [
-    oauth_models.OAuthClient.__table__,
-    oauth_models.OAuthGrant.__table__,
-    oauth_models.OAuthAuthorizationCode.__table__,
-    oauth_models.OAuthAccessToken.__table__,
-    oauth_models.OAuthRefreshToken.__table__,
+    oauth_models.Base.metadata.tables[name]
+    for name in (
+        "oauth_clients",
+        "oauth_grants",
+        "oauth_authorization_codes",
+        "oauth_access_tokens",
+        "oauth_refresh_tokens",
+    )
 ]
 
 

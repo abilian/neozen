@@ -216,7 +216,14 @@ class User(AppBase):
   neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
   ```
 
-- **Create NeoZen's tables first.** The foreign key points from your metadata into NeoZen's (`Base.metadata`, see `neozen.storage.sqlalchemy.schema`), so run NeoZen's migrations before yours.
+- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, in your deploy step: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. The migrations ship in the package, and NeoZen records its revision in its own `neozen_alembic_version` table, so your Alembic chain keeps `alembic_version`. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
+
+  ```python
+  from neozen.storage.sqlalchemy.schema import exclude_neozen_tables
+
+  context.configure(..., include_name=exclude_neozen_tables)
+  ```
+
 - **Changing a password or the active flag in your own code ends the subject's sessions too.** NeoZen's own paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
 - **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.
 - **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.

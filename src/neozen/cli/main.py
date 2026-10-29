@@ -11,7 +11,15 @@ import argparse
 import sys
 from importlib.metadata import version
 
-from neozen.cli.commands import client, config, data, role, serve as serve_cmd, subject
+from neozen.cli.commands import (
+    client,
+    config,
+    data,
+    db,
+    role,
+    serve as serve_cmd,
+    subject,
+)
 
 # What add_subparsers returns.
 type _Subparsers = argparse._SubParsersAction[argparse.ArgumentParser]
@@ -42,6 +50,7 @@ Examples:
   neozen data dump --output backup.json
   neozen data restore --input backup.json
   neozen data populate --count 50
+  neozen db upgrade
   neozen serve
   neozen serve --host 0.0.0.0 --port 8000
 """,
@@ -64,6 +73,7 @@ Examples:
     _add_role_command(subparsers)
     _add_config_command(subparsers)
     _add_data_command(subparsers)
+    _add_db_command(subparsers)
     _add_serve_command(subparsers)
 
     return parser
@@ -515,6 +525,25 @@ def _add_data_command(subparsers: _Subparsers) -> None:
     data_populate.set_defaults(func=data.populate)
 
 
+def _add_db_command(subparsers: _Subparsers) -> None:
+    """Database schema command."""
+    db_parser = subparsers.add_parser(
+        "db",
+        help="Migrate NeoZen's database schema",
+        description="Run NeoZen's migrations, in a database it may share.",
+    )
+    db_subparsers = db_parser.add_subparsers(dest="subcommand", title="subcommands")
+    db_upgrade = db_subparsers.add_parser(
+        "upgrade",
+        help="Upgrade NeoZen's tables to this version (before your own migrations)",
+    )
+    db_upgrade.add_argument(
+        "--database",
+        help="Database URL (default: NEOZEN_DATABASE_URL, else data/neozen.db)",
+    )
+    db_upgrade.set_defaults(func=db.upgrade)
+
+
 def _add_serve_command(subparsers: _Subparsers) -> None:
     """Serve command (production-mode unified Litestar app)."""
     serve_parser = subparsers.add_parser(
@@ -569,6 +598,7 @@ def main(args: list[str] | None = None) -> int:
         "role",
         "config",
         "data",
+        "db",
     ) and not getattr(parsed, "subcommand", None):
         # Print help for the specific command
         parser.parse_args([parsed.command, "--help"])

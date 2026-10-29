@@ -8,7 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
 
-**Upgrading from 0.9.1**: run `alembic upgrade head`. It adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` now requires `sessions=`.
+**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` now requires `sessions=`.
 
 ### Added
 
@@ -25,6 +25,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Bearer tokens in the Litestar adapter: when a request has no session cookie, the middleware takes the session token from `Authorization: Bearer <token>`. `login_user(request, None, subject)` returns a token without setting a cookie, for an API sign-in, and `logout_user` revokes the session whichever way its token came
 - `logout_other_sessions` in the Litestar, Starlette and Flask adapters: after a password change, it revokes the signed-in user's other sessions and keeps the current one
 - `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
+- Migrations for a host application: `upgrade_schema(url)` in `neozen.storage.sqlalchemy.schema` and `neozen db upgrade` run NeoZen's migrations from the installed package, and `exclude_neozen_tables` is an Alembic `include_name` hook that keeps NeoZen's tables out of the host's autogenerate
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
 - Litestar guide: API clients, `__Host-` session cookies, and running behind a reverse proxy
 
@@ -33,6 +34,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - NeoZen's SQLAlchemy models live on their own `MetaData`, not Advanced Alchemy's global `orm_registry`, so they never appear in a host's `create_all` or Alembic autogenerate. `neozen.storage.sqlalchemy` resolves its re-exports lazily: importing `oauth_models` registers only the five OAuth tables. Import `neozen.storage.sqlalchemy.schema` to get the whole schema in `Base.metadata`
 - `PasswordResetService` takes a required `sessions` argument (a `SessionService` or `SessionServiceFactory`) and revokes every session of the subject when its password is reset. Before, a session opened with the old password outlived the reset
 - Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case
+- The migrations ship in the package (`neozen/storage/sqlalchemy/migrations/`) instead of the repository root, and record NeoZen's revision in `neozen_alembic_version`, so a host's own Alembic chain can share the database. The first upgrade adopts a 0.9 revision from `alembic_version`. The Docker image runs them with `neozen db upgrade` and no longer copies `alembic.ini`
 - `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
 
 ### Fixed
