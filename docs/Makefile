@@ -2,7 +2,7 @@
 
 ZENSICAL := uv run zensical
 
-.PHONY: help build serve slides clean
+.PHONY: help build serve slides llms clean
 
 help:
 	@echo "NeoZen Documentation (Zensical)"
@@ -11,6 +11,7 @@ help:
 	@echo "  make build    - Build the documentation site"
 	@echo "  make serve    - Start local development server"
 	@echo "  make slides   - Redraw the home page deck from slides/neozen.md"
+	@echo "  make llms     - Rewrite src/llms-full.txt from the pages"
 	@echo "  make clean    - Remove generated files"
 	@echo ""
 
@@ -32,7 +33,11 @@ $(OG_CARD): $(DECK)
 	@mkdir -p $(dir $@)
 	pdftoppm -f 1 -l 1 -singlefile -jpeg -jpegopt quality=85 -scale-to-x 1200 -scale-to-y -1 $< $(basename $@)
 
-build: $(OG_CARD)
+# Every page in one Markdown file, for LLMs (llms.txt is written by hand).
+llms:
+	uv run python llms_full.py
+
+build: $(OG_CARD) llms
 	$(ZENSICAL) build --strict
 
 serve:

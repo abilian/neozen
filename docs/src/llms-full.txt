@@ -1,0 +1,4082 @@
+# NeoZen Documentation
+
+> Authentication and authorization for modern Python applications
+
+Every page of https://neozen.lab.abilian.com/, in the order of its navigation. The index is https://neozen.lab.abilian.com/llms.txt.
+
+---
+
+Source: https://neozen.lab.abilian.com/
+
+# NeoZen - Authentication and Authorization for Python
+
+<p class="neozen-tagline">NeoZen gives any Python web app sign-in, sessions, roles and an identity provider.</p>
+
+**NeoZen** (Auth**N** + Auth**Z**) is an open-source authentication and authorization toolkit for Python. Embed it in your Flask, Litestar or Starlette app, or run it as a self-hosted identity provider in front of several apps.
+
+!!! warning "Development Status"
+    NeoZen is preparing its first public release, 0.9. Its APIs can still change before 1.0.
+
+## In six slides
+
+<div class="deck" data-pdf="pdf/neozen.pdf"><a href="pdf/neozen.pdf">NeoZen, in six slides (PDF)</a></div>
+
+## Quick Links
+
+<div class="grid cards" markdown>
+
+-   :material-language-python: **[Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/)**
+
+    Embed NeoZen in your app, in five minutes
+
+-   :material-server: **[Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)**
+
+    Run NeoZen as its own service with Docker Compose
+
+-   :material-account-cog: **[Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/)**
+
+    Keep your own User model and database
+
+-   :material-cog: **[Configuration](https://neozen.lab.abilian.com/reference/configuration/)**
+
+    Every setting, with its default
+
+</div>
+
+## Two ways to use NeoZen
+
+=== "As a library"
+
+    `uv add neozen`, then embed it in your own Litestar, Starlette or Flask app. Bring your own User model, and pick the factors and the storage backend you need.
+
+    ```python
+    from neozen.core.factors.password import create_password_factor
+    from neozen.core.identifiers.email import create_email_identifier
+
+    identifier = create_email_identifier(user_repo)
+    factor = create_password_factor(identifier, user_repo, hasher)
+
+    user = await factor.authenticate({
+        "identifier": "alice@example.com",
+        "password": "correct-horse-battery-staple",
+    })
+    ```
+
+=== "As a self-hosted service"
+
+    `docker compose up -d` runs NeoZen as its own identity service, with an admin console, an OpenID Connect provider and SCIM endpoints. Your other apps talk to it over standard protocols.
+
+    ```bash
+    cd deploy/docker
+    docker compose up -d
+    ```
+
+Both share the same code: the service is the library, wired into one Litestar app by `neozen serve`.
+
+## Why NeoZen?
+
+### Framework-agnostic
+
+The core has no web framework in it. Thin adapters connect it to Flask, Litestar and Starlette, and anything else can call the core directly.
+
+### Your model, your database
+
+NeoZen depends on protocols, not base classes. Keep your own User model, and store it with SQLAlchemy, Peewee, Tortoise or plain SQL.
+
+### Secure by default
+
+Argon2id password hashing, timing-safe comparisons, hashed session tokens, PKCE and refresh-token rotation come without configuration. Rate limiting, account lockout and audit logging are one setting each.
+
+### Modular
+
+Use only what you need: one sign-in factor and sessions, or the whole identity provider.
+
+See all [Features](https://neozen.lab.abilian.com/features/).
+
+## Getting Started
+
+- **Embedding NeoZen in your app?** Start with the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/).
+- **Running NeoZen as a service?** Start with the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/).
+- **Looking for a pattern?** The [Cheat Sheet](https://neozen.lab.abilian.com/guides/cheat-sheet/) has the common ones.
+
+## License
+
+NeoZen is open source under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). There is no paid tier and no open-core gating.
+
+## Community
+
+- **SourceHut**: [git.sr.ht/~sfermigier/neozen](https://git.sr.ht/~sfermigier/neozen)
+
+---
+
+*Copyright © 2026 [Abilian SAS](https://www.abilian.com/).*
+
+---
+
+Source: https://neozen.lab.abilian.com/features/
+
+# Features
+
+## Authentication
+
+- **Passwords**: Argon2id hashing, a configurable password policy, and an optional check against Have I Been Pwned
+- **Magic links**: one-time sign-in links sent by email ([guide](https://neozen.lab.abilian.com/guides/magic-link/))
+- **TOTP**: authenticator apps, with backup codes ([guide](https://neozen.lab.abilian.com/guides/totp/))
+- **Email OTP**: one-time codes sent by email ([guide](https://neozen.lab.abilian.com/guides/email-otp/))
+- **WebAuthn / passkeys**: platform and roaming authenticators
+- **Social login**: Google and GitHub, through the OAuth client ([reference](https://neozen.lab.abilian.com/reference/oauth-client/))
+- **Identifiers**: email, username or phone number
+
+## Sessions
+
+- Token-based sessions, stored hashed, with a sliding expiry window ([reference](https://neozen.lab.abilian.com/reference/sessions/))
+- Revocation of one session or of all of a user's sessions
+
+## Authorization
+
+- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](https://neozen.lab.abilian.com/guides/authorization/))
+- **Policy-based checks** for rules that roles cannot express
+- **Groups and invitations**: group membership, and invitations sent by email ([guide](https://neozen.lab.abilian.com/guides/groups/))
+
+## Identity Provider
+
+- **OAuth 2.1 server**: authorization code with PKCE, refresh token and client credentials grants; revocation and introspection; opaque or JWT access tokens
+- **OpenID Connect 1.0 provider**: ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration ([guide](https://neozen.lab.abilian.com/guides/oidc/))
+- **SCIM 2.0 server**: User and Group resources, with filters and discovery ([guide](https://neozen.lab.abilian.com/guides/scim/))
+- **LDAP backend**: a read-mostly LDAP or Active Directory subject store, with bind authentication ([guide](https://neozen.lab.abilian.com/guides/ldap/))
+
+## Administration
+
+- **Admin console**: a Litestar app to manage subjects, roles, groups, sessions and the audit log, with bulk import and export
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/))
+
+## Security
+
+- Timing-safe comparisons for secrets and tokens
+- Rate limiting and account lockout ([configuration](https://neozen.lab.abilian.com/reference/configuration/))
+- Audit logging
+- CSRF protection in the admin console and the OIDC consent form
+- Refresh-token rotation, with replay detection
+
+## Integration
+
+- **Frameworks**: adapters for [Flask](https://neozen.lab.abilian.com/guides/flask/), [Litestar](https://neozen.lab.abilian.com/guides/litestar/) and Starlette
+- **Storage**: SQLAlchemy, Peewee, Tortoise ORM or plain SQL, behind one repository protocol ([architecture](https://neozen.lab.abilian.com/developers/storage/))
+- **Your own model**: factory functions and protocols instead of base classes ([guide](https://neozen.lab.abilian.com/guides/bring-your-own-model/))
+- **i18n**: catalog-based translations, with English and French built in
+
+---
+
+Source: https://neozen.lab.abilian.com/get-started/
+
+# Get Started
+
+NeoZen can be used two ways: as a library inside your own app, or as a self-hosted service that your apps talk to over OpenID Connect and SCIM. Both start from the same package.
+
+## Installation
+
+- [Installation](https://neozen.lab.abilian.com/get-started/installation/): requirements, optional extras and database setup
+
+## Quickstarts
+
+- [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/): a Litestar app with sign-in and sessions, in five minutes
+- [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/): NeoZen as its own service with Docker Compose, in ten minutes
+
+## Next Steps
+
+- [Cheat Sheet](https://neozen.lab.abilian.com/guides/cheat-sheet/): common patterns at a glance
+- [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/): keep your own User model
+- [Configuration](https://neozen.lab.abilian.com/reference/configuration/): every setting
+
+---
+
+Source: https://neozen.lab.abilian.com/get-started/installation/
+
+# Installation
+
+## Requirements
+
+- Python 3.12.4+
+- A database backend (SQLite for development, PostgreSQL for production)
+
+## Install with uv
+
+```bash
+uv add neozen
+```
+
+## Optional Dependencies
+
+NeoZen uses optional dependencies to keep the core lightweight. The core includes Litestar, SQLAlchemy and Argon2id password hashing.
+
+```bash
+# Database driver and password migration
+uv add "neozen[postgres]"       # PostgreSQL driver (asyncpg)
+uv add "neozen[password]"       # bcrypt, to verify and migrate old hashes
+
+# Factors and identifiers
+uv add "neozen[totp]"          # TOTP / MFA
+uv add "neozen[webauthn]"      # WebAuthn / passkeys
+uv add "neozen[phone]"         # phone number identifiers
+uv add "neozen[oauth-client]"  # social login (Google, GitHub)
+uv add "neozen[oidc]"          # OpenID Connect provider (signing keys)
+uv add "neozen[ldap]"          # LDAP storage
+
+# Framework adapters (the Litestar one needs nothing extra)
+uv add "neozen[flask]"
+uv add "neozen[starlette]"
+
+# Other storage backends
+uv add "neozen[peewee]"
+uv add "neozen[tortoise]"
+uv add "neozen[databases]"     # raw SQL via `databases`
+
+# Everything
+uv add "neozen[all]"
+```
+
+## Database Setup
+
+NeoZen uses SQLAlchemy 2.0 with async support. For development, SQLite works out of the box:
+
+```python
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from neozen.storage.sqlalchemy.base import Base
+
+engine = create_async_engine("sqlite+aiosqlite:///data/neozen.db")
+
+async with engine.begin() as conn:
+    await conn.run_sync(Base.metadata.create_all)
+
+session_factory = async_sessionmaker(engine, class_=AsyncSession)
+```
+
+For production, use PostgreSQL (with the `postgres` extra):
+
+```python
+engine = create_async_engine(
+    "postgresql+asyncpg://user:pass@localhost/neozen",
+    pool_size=20,
+)
+```
+
+## Verify Installation
+
+```python
+import neozen
+
+print("NeoZen installed successfully")
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/get-started/quickstart/
+
+# Developer Quickstart
+
+**Audience**: a Python developer who wants `pip install neozen` to handle authentication inside their app.
+
+**Goal**: a runnable Litestar app with email+password login, in under five minutes.
+
+If instead you want to run NeoZen as a standalone IAM service that your apps talk to over OIDC, see the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/).
+
+---
+
+## 1. Install
+
+```bash
+pip install "neozen[sqlalchemy,password,demo]"
+```
+
+The extras pull in:
+
+- **`sqlalchemy`**: Advanced Alchemy + repositories (the recommended storage)
+- **`password`**: Argon2id password hashing via `pwdlib`
+- **`demo`**: Litestar + Jinja2 + uvicorn for the example below
+
+You can swap `[sqlalchemy]` for `[peewee]`, `[tortoise]`, or `[databases]` if you prefer a different ORM. NeoZen's storage protocols are backend-agnostic.
+
+## 2. Write the app
+
+Create `app.py`:
+
+```python
+from __future__ import annotations
+
+import secrets
+from contextlib import asynccontextmanager
+
+from litestar import Litestar, get, post
+from litestar.exceptions import NotAuthorizedException
+from litestar.response import Redirect
+from pwdlib import PasswordHash
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.repositories import SubjectRepository
+from neozen.storage.sqlalchemy import SessionServiceFactory
+
+SECRET_KEY = "change-me-in-production"  # noqa: S105
+DB_URL = "sqlite+aiosqlite:///./neozen.db"
+
+engine = create_async_engine(DB_URL)
+session_factory = async_sessionmaker(engine, expire_on_commit=False)
+session_service = SessionServiceFactory(session_factory, SECRET_KEY)
+hasher = PasswordHash.recommended()
+
+
+@asynccontextmanager
+async def lifespan(_app: Litestar):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
+@post("/register")
+async def register(data: dict) -> dict:
+    async with session_factory() as db:
+        repo = SubjectRepository(session=db)
+        subject_id = f"user_{secrets.token_hex(8)}"
+        await repo.create(
+            id=subject_id,
+            email=data["email"].lower(),
+            hashed_password=hasher.hash(data["password"]),
+            is_active=True,
+            is_verified=False,
+        )
+        await db.commit()
+    return {"id": subject_id}
+
+
+@post("/login")
+async def login(data: dict) -> dict:
+    async with session_factory() as db:
+        repo = SubjectRepository(session=db)
+        try:
+            subject = await repo.get_one_by(email=data["email"].lower())
+        except Exception as exc:
+            raise NotAuthorizedException("Invalid credentials") from exc
+        valid, _ = hasher.verify_and_update(data["password"], subject.hashed_password)
+        if not valid:
+            raise NotAuthorizedException("Invalid credentials")
+    token = await session_service.create_session(subject.id)
+    return {"token": token}
+
+
+@get("/me")
+async def me(token: str) -> dict:
+    session = await session_service.validate_session(token)
+    if session is None:
+        raise NotAuthorizedException("Invalid or expired session")
+    return {"subject_id": session.subject_id}
+
+
+app = Litestar(
+    route_handlers=[register, login, me],
+    lifespan=[lifespan],
+)
+```
+
+## 3. Run it
+
+```bash
+uvicorn app:app --reload
+```
+
+In another terminal:
+
+```bash
+# Register
+curl -X POST http://localhost:8000/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "alice@example.com", "password": "correct-horse-battery"}'
+# → {"id":"user_..."}
+
+# Login
+TOKEN=$(curl -sX POST http://localhost:8000/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "alice@example.com", "password": "correct-horse-battery"}' \
+  | python -c 'import sys, json; print(json.load(sys.stdin)["token"])')
+
+# Authenticated request
+curl "http://localhost:8000/me?token=$TOKEN"
+# → {"subject_id":"user_..."}
+```
+
+This is the complete login flow: registration, password verification with Argon2id, session token issuance, and session validation. It takes about 80 lines of application code.
+
+## What you got for free
+
+- **Argon2id password hashing** with timing-safe comparison
+- **Server-side sessions** with HMAC-protected tokens, sliding expiration, and revocation
+- **SQLAlchemy 2.0 async** repositories via Advanced Alchemy
+- **Bring Your Own Model**: `SubjectRepository` just speaks the `WritableRepositoryProtocol` interface; you can swap it for your own if you have an existing User model
+
+## Where to go next
+
+Once login works, layer on what you need. Each guide is independent:
+
+- [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/): plug NeoZen into an existing User model
+- [Litestar Integration](https://neozen.lab.abilian.com/guides/litestar/): full Litestar app with login forms and protected routes
+- [Flask Integration](https://neozen.lab.abilian.com/guides/flask/): Flask-Login-shaped experience with the same backend
+- [Magic Link Authentication](https://neozen.lab.abilian.com/guides/magic-link/): passwordless login via email
+- [TOTP / MFA](https://neozen.lab.abilian.com/guides/totp/): two-factor authentication
+- [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles and permissions
+- [OpenID Connect Provider](https://neozen.lab.abilian.com/guides/oidc/): turn your app into an OIDC provider for downstream services
+
+If you outgrow the embed-in-your-app shape and want to run NeoZen as its own service, jump to the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/).
+
+---
+
+Source: https://neozen.lab.abilian.com/get-started/self-hosted/
+
+# Self-Hosted Quickstart
+
+**Audience**: a small team that wants to run NeoZen as a standalone IAM service that other apps talk to over OIDC, with an admin console for day-to-day user management.
+
+**Goal**: a working self-hosted IAM in under 10 minutes.
+
+If instead you want to embed NeoZen as a library inside your own Python app, see the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/).
+
+!!! note "What ships in 0.9"
+
+    The 0.9 reference deployment exposes the **admin console** plus `/healthz` and `/readyz` health endpoints. The OIDC provider and SCIM endpoints already exist in the codebase but mounting them into the unified `neozen serve` Litestar app is scheduled for a later 0.x point release. The library half (embed via `pip install`) has full OIDC and SCIM support today.
+
+---
+
+## 1. Prerequisites
+
+- Docker (Docker Desktop, Colima, Podman, etc.)
+- 5 minutes
+
+You don't need to install Python, set up a database or create the schema.
+
+## 2. Boot the stack
+
+Run this from a clone of the NeoZen repository:
+
+```bash
+cd deploy/docker
+docker compose up -d
+```
+
+This brings up two containers:
+
+- **`postgres`**: PostgreSQL 16 with a persistent named volume
+- **`neozen`**: the NeoZen `serve` app on port `8000`
+
+Wait for the healthchecks to pass (usually ~10 seconds):
+
+```bash
+docker compose ps
+# STATUS should show (healthy) for both services
+```
+
+## 3. Find the bootstrap admin password
+
+NeoZen prints a one-time admin password on first start. Grep for it:
+
+```bash
+docker compose logs neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 7
+```
+
+You'll see something like:
+
+```
+======================================================================
+  NEOZEN-BOOTSTRAP-CREDENTIALS
+======================================================================
+  email:    admin@localhost
+  password: gK7xQ2pN9LmBvYwFh4tRcWzA
+
+  This password is shown ONCE. Copy it now and change it
+  on first login (account menu > Change password, or
+  /account/password). It is not logged or stored in plain text.
+======================================================================
+```
+
+**Copy this password now**. It's not stored anywhere else, and the banner only fires the first time the database is empty.
+
+## 4. Open the admin console
+
+Browse to <http://localhost:8000/login> and sign in with `admin@localhost` and the password you just copied.
+
+Every console page requires this sign-in. The console accepts any active
+account with a password that holds the `superuser` or `admin` role globally;
+grant one with `neozen role assign -s <subject-id> -r admin`.
+
+Change the bootstrap password right away: open the account menu (top right) and choose **Change password**, or browse to <http://localhost:8000/account/password>. Changing it signs out your other console sessions.
+
+You should land on the dashboard. From here you can:
+
+- Create users
+- Bulk-import users from CSV
+- Manage roles and permissions
+- View audit logs (with live updates)
+- Configure security policies
+
+The bootstrap admin has the `superuser` role, which makes it a **superadmin**. A subject with the `admin` role is a plain **admin**: it manages users, sessions and groups, but only a superadmin can define roles and permissions, grant or remove `superuser`, act on a superadmin's account, or import a CSV that updates existing users. Every change made in the console is recorded in the audit log, with the admin who made it.
+
+Sign-in to the console is limited to five failed attempts per address and email every 15 minutes.
+
+## 5. Stop and restart
+
+```bash
+docker compose stop      # stops the containers, keeps the data
+docker compose start     # starts them again
+docker compose down      # stops and removes the containers (data persists in the volume)
+docker compose down -v   # ALSO removes the database volume — clean slate
+```
+
+The PostgreSQL data lives in a Docker named volume, so `stop` / `start` is safe. Only `down -v` wipes the data.
+
+---
+
+## Production hardening
+
+The reference compose file is designed for "small team self-hosted" deployments: a single replica, embedded Postgres, and no TLS termination. For production:
+
+### TLS
+
+Terminate TLS at an external reverse proxy (nginx, traefik, ingress controller). NeoZen does not handle TLS itself.
+
+Set `FORWARDED_ALLOW_IPS` to the proxy's address (uvicorn reads it from the environment). NeoZen keys rate limits and account lockout on the client address, and only trusts `X-Forwarded-For` from those IPs; without it, every client shares the proxy's address.
+
+Have the proxy send `Strict-Transport-Security: max-age=31536000; includeSubDomains` too, so browsers never reach the console over plain HTTP. NeoZen sets the other security headers itself: `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (the console can't be framed), `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
+
+### Real secret key
+
+Replace `change-me-in-production` with a real secret key:
+
+```bash
+openssl rand -hex 32 > .env.secret
+# Then in deploy/docker/.env:
+echo "NEOZEN_SECRET_KEY=$(cat .env.secret)" >> .env
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)" >> .env
+```
+
+The compose file reads `.env` automatically.
+
+### External Postgres
+
+In production, point at a managed Postgres instance and remove the `postgres` service from compose:
+
+```yaml
+services:
+  neozen:
+    environment:
+      NEOZEN_DATABASE_URL: postgresql+asyncpg://user:pass@db.example.com:5432/neozen
+```
+
+### Secrets via files
+
+For Docker secrets / Kubernetes secret mounts, use the `_FILE` variant of any environment variable:
+
+```yaml
+environment:
+  NEOZEN_SECRET_KEY_FILE: /run/secrets/neozen_secret_key
+  NEOZEN_DATABASE_URL_FILE: /run/secrets/neozen_db_url
+```
+
+### Backups
+
+Back up the Postgres volume on a schedule. NeoZen has no opinion on how: `pg_dump`, Postgres replication and snapshots all work.
+
+### Monitoring
+
+The serve app exposes two health endpoints:
+
+- `GET /healthz`: liveness. Returns 200 if the process is up.
+- `GET /readyz`: readiness. Returns 200 if the database is reachable.
+
+Wire both into your orchestrator. Restart on `/healthz` failure; remove from service rotation on `/readyz` failure.
+
+---
+
+## Kubernetes (Helm)
+
+A starter Helm chart ships in `deploy/helm/`:
+
+```bash
+helm install neozen ./deploy/helm \
+  --set secrets.secretKey="$(openssl rand -hex 32)" \
+  --set secrets.databaseUrl="postgresql+asyncpg://neozen:password@my-postgres:5432/neozen"
+
+kubectl logs deployment/neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 7
+```
+
+The chart is minimal: a single replica and an externally managed PostgreSQL, without autoscaling or network policies. See `deploy/helm/README.md` for the full configuration reference and for what the chart leaves out.
+
+For production, create a Secret out-of-band and reference it via `secrets.existingSecret`:
+
+```bash
+kubectl create secret generic neozen-secrets \
+  --from-literal=NEOZEN_SECRET_KEY="$(openssl rand -hex 32)" \
+  --from-literal=NEOZEN_DATABASE_URL="postgresql+asyncpg://..."
+
+helm install neozen ./deploy/helm \
+  --set secrets.existingSecret=neozen-secrets \
+  --set ingress.enabled=true \
+  --set ingress.hosts[0].host=neozen.example.com \
+  --set ingress.hosts[0].paths[0].path=/ \
+  --set ingress.hosts[0].paths[0].pathType=Prefix
+```
+
+---
+
+## Migrations
+
+On first start, NeoZen creates the schema and records its revision in Alembic's `alembic_version` table. On later starts, it checks that revision: if the database was left at an older one, `neozen serve` refuses to start and says so. Run the migrations, then start it again:
+
+```bash
+# Inside the container
+docker compose exec neozen alembic upgrade head
+
+# Or from a clone of the repo (with NEOZEN_DATABASE_URL set)
+NEOZEN_DATABASE_URL="postgresql+asyncpg://..." uv run alembic upgrade head
+```
+
+The Alembic environment automatically translates async-driver URLs (`postgresql+asyncpg://`, `sqlite+aiosqlite://`) to their sync equivalents, so the same `NEOZEN_DATABASE_URL` works for both the running application and the migration tooling.
+
+---
+
+## Configuration reference
+
+| Environment variable | Default | Notes |
+|---|---|---|
+| `NEOZEN_DATABASE_URL` | `sqlite+aiosqlite:///data/neozen.db` | Async SQLAlchemy URL. The `_FILE` variant reads from a file. |
+| `NEOZEN_SECRET_KEY` | `change-me-in-production` | **Required in production**. Used for session HMAC and token hashing. The `_FILE` variant reads from a file. |
+| `NEOZEN_BIND_HOST` | `0.0.0.0` | Bind interface for the HTTP server. |
+| `NEOZEN_BIND_PORT` | `8000` | Bind port. |
+| `NEOZEN_WORKERS` | `1` | Uvicorn worker processes. They share admin sign-ins through `NEOZEN_SESSION_DIR`; running several hosts is deferred to a future enterprise-focused release. |
+| `NEOZEN_SESSION_DIR` | `<tmp>/neozen-sessions` | Where admin console sessions are kept, shared by the workers. Put it on a volume to keep sign-ins across container restarts. |
+| `NEOZEN_LOG_LEVEL` | `INFO` | Standard Python log levels. |
+| `NEOZEN_BOOTSTRAP_ADMIN` | `true` | If true and the database is empty, create a bootstrap admin and print the credentials once. |
+| `NEOZEN_BOOTSTRAP_ADMIN_EMAIL` | `admin@localhost` | Email for the bootstrap admin. |
+| `NEOZEN_COOKIE_SECURE` | `true` | Secure flag on the admin session cookie. Set `false` only when serving over plain HTTP from a host other than `localhost` (browsers accept Secure cookies on `http://localhost`, except Safari). |
+
+CLI flags override environment variables:
+
+```bash
+neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-bootstrap
+```
+
+---
+
+## Where to go next
+
+- [Configuration reference](https://neozen.lab.abilian.com/reference/configuration/): full config schema (TOML + env vars)
+- [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles and permissions
+- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provisioning users and groups from an upstream IdP (currently library-only; mounting under `neozen serve` is a later 0.x follow-up)
+- [LDAP backend](https://neozen.lab.abilian.com/guides/ldap/): authenticate against a corporate LDAP/Active Directory directory
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/
+
+# Guides
+
+Task-oriented guides: each one adds a capability to your app.
+
+## Basics
+
+- [Cheat Sheet](https://neozen.lab.abilian.com/guides/cheat-sheet/): common patterns at a glance
+- [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/): use your own User model and storage
+
+## Frameworks
+
+- [Flask](https://neozen.lab.abilian.com/guides/flask/)
+- [Litestar](https://neozen.lab.abilian.com/guides/litestar/)
+
+## Sign-in Factors
+
+- [Magic Links](https://neozen.lab.abilian.com/guides/magic-link/): passwordless sign-in by email
+- [TOTP / MFA](https://neozen.lab.abilian.com/guides/totp/): authenticator apps and backup codes
+- [Email OTP](https://neozen.lab.abilian.com/guides/email-otp/): one-time codes by email
+
+## Authorization
+
+- [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles, permissions and policies
+- [Groups & Invitations](https://neozen.lab.abilian.com/guides/groups/)
+
+## Identity Provider
+
+- [OpenID Connect Provider](https://neozen.lab.abilian.com/guides/oidc/): sign your other apps in through NeoZen
+- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provision users and groups
+- [LDAP Backend](https://neozen.lab.abilian.com/guides/ldap/): authenticate against LDAP or Active Directory
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/cheat-sheet/
+
+# Cheat Sheet
+
+This page has the essentials of the **library / embed-in-your-app** path. If you're looking for the `docker compose up` self-hosted IAM path, see the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/) instead.
+
+## Install
+
+```bash
+uv add neozen
+uv add "neozen[password,totp,webauthn,oauth]"  # all extras
+```
+
+## Database Setup
+
+```python
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from neozen.storage.sqlalchemy.base import Base
+
+engine = create_async_engine("sqlite+aiosqlite:///data/app.db")
+async with engine.begin() as conn:
+    await conn.run_sync(Base.metadata.create_all)
+session_factory = async_sessionmaker(
+    engine, class_=AsyncSession, expire_on_commit=False
+)
+```
+
+## Register a User
+
+```python
+import secrets
+from pwdlib import PasswordHash
+from neozen.storage.sqlalchemy.repositories import SubjectRepository
+
+hasher = PasswordHash.recommended()
+
+async with session_factory() as db:
+    repo = SubjectRepository(session=db)
+    subject_id = f"user_{secrets.token_hex(8)}"
+    await repo.create(
+        id=subject_id,
+        email="alice@example.com",
+        hashed_password=hasher.hash("password123"),
+        is_active=True,
+        is_verified=False,
+    )
+    await db.commit()
+```
+
+## Password Authentication
+
+```python
+from neozen.core.factors.password import create_password_factor
+from neozen.core.identifiers.email import create_email_identifier
+
+async with session_factory() as db:
+    repo = SubjectRepository(session=db)
+    identifier = create_email_identifier(repo)
+    factor = create_password_factor(identifier, repo, hasher)
+
+    user = await factor.authenticate({
+        "identifier": "alice@example.com",
+        "password": "password123",
+    })
+```
+
+## Sessions
+
+```python
+from neozen.storage.sqlalchemy import SessionServiceFactory
+
+session_service = SessionServiceFactory(session_factory, secret_key="change-me")
+
+# Create
+token = await session_service.create_session(user.id, ip_address="1.2.3.4")
+
+# Validate
+session = await session_service.validate_session(token)
+
+# Revoke
+await session_service.revoke_session_by_token(token)
+
+# List
+sessions = await session_service.list_sessions(user.id)
+```
+
+## Magic Link
+
+```python
+from neozen.core.factors.magic_link import MagicLinkFactor, MagicLinkConfig
+from neozen.core.email.console import ConsoleEmailSender
+
+factor = MagicLinkFactor(
+    config=MagicLinkConfig(link_base_url="https://app.com/magic-login/verify"),
+    token_repository=token_repo,
+    subject_email_lookup=email_lookup,
+    email_sender=ConsoleEmailSender(),
+    token_hash_key="secret",
+)
+
+# Send link (always returns success — anti-enumeration)
+await factor.begin_authentication(user.id, ip_address="1.2.3.4")
+
+# Verify (in callback handler)
+valid = await factor.complete_authentication(user.id, response=token)
+```
+
+## TOTP / 2FA
+
+```python
+from neozen.core.factors.totp import TOTPFactor, TOTPConfig
+
+totp = TOTPFactor(
+    config=TOTPConfig(issuer="My App"),
+    subject_repository=user_repo,
+    backup_code_repository=backup_repo,
+    hasher=hasher,
+)
+
+# Enroll
+enrollment = await totp.begin_enrollment(user, account_name=user.email)
+# Show enrollment.qr_code_data_uri to user
+user, backup_codes = await totp.confirm_enrollment(user, code="123456")
+
+# Authenticate
+valid = await totp.authenticate(user, code="123456")
+# Backup codes also work
+valid = await totp.authenticate(user, code="ABCD1234")
+```
+
+## Authorization (RBAC)
+
+```python
+from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
+from neozen.core.authz.models import Permission
+
+role_service = RoleServiceFactory(session_factory)
+
+# Assign / revoke
+await role_service.assign_role(user.id, "admin")
+await role_service.revoke_role(user.id, "admin")
+
+# Check
+roles = await get_subject_roles(session_factory, user.id)
+if "admin" in roles:
+    ...
+
+# Permission format: resource:action[:scope]
+Permission.parse("user:read")
+Permission.parse("document:write:own")
+Permission.parse("*:*")  # superuser
+```
+
+**Built-in roles**: `superuser` (`*:*`), `admin` (`user:*`, `role:*`, `client:*`), `user` (`*:*:own`)
+
+## Flask Integration
+
+```python
+from flask import Flask
+from neozen.ext.flask import (
+    NeoZen,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+from neozen.storage.sqlalchemy import create_subject_loader
+
+app = Flask(__name__)
+app.secret_key = "change-me"
+
+neozen = NeoZen(
+    app,
+    session_service=session_service,
+    subject_loader=create_subject_loader(session_factory),
+)
+
+
+@app.route("/login", methods=["POST"])
+def login():
+    user = User.get_by_email(request.form["email"])
+    if user and user.check_password(request.form["password"]):
+        login_user(user, remember=True)
+        return redirect("/dashboard")
+
+
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    return f"Hello {current_user.email}"
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    logout_user()
+    return redirect("/")
+```
+
+## Litestar Integration
+
+```python
+from litestar import Litestar, Request, get, post
+from litestar.response import Redirect
+from neozen.ext.litestar import (
+    NeoZenConfig,
+    NeoZenPlugin,
+    get_current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+
+neozen_config = NeoZenConfig(
+    session_service=session_service,
+    subject_loader=create_subject_loader(session_factory),
+    cookie_secure=False,
+)
+
+
+@post("/login")
+async def login_submit(request: Request) -> Response:
+    form = await request.form()
+    # ... verify credentials ...
+    response = Redirect(path="/dashboard")
+    await login_user(request, response, subject)
+    return response
+
+
+@get("/dashboard", guards=[login_required()])
+async def dashboard(request: Request) -> Response:
+    user = await get_current_user(request)
+    return Response(content=f"Hello {user.email}")
+
+
+app = Litestar(route_handlers=[...], plugins=[NeoZenPlugin(neozen_config)])
+```
+
+## OAuth Social Login
+
+```python
+from neozen.core.oauth_client.service import OAuthClientService
+from neozen.core.oauth_client.providers.google import GoogleProvider
+
+service = OAuthClientService(
+    social_account_repo, state_repo, http_client=httpx.AsyncClient()
+)
+service.register_provider(GoogleProvider(config=google_config, http_client=http))
+
+# Step 1: redirect user to provider
+result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
+return redirect(result.authorization_url)
+
+# Step 2: handle callback
+callback = await service.handle_callback(
+    "google", code=code, state=state, redirect_uri=...
+)
+subject_id, is_new = await service.get_or_create_subject_id(callback)
+
+# Refresh expired tokens
+new_tokens = await service.refresh_access_token("google", refresh_token)
+```
+
+## Bring Your Own Model
+
+```python
+from neozen.core.identifiers.email import create_email_identifier
+from neozen.core.factors.password import create_password_factor
+
+# No type: ignore needed — factories accept Any-typed storage
+identifier = create_email_identifier(my_user_repo_adapter)
+factor = create_password_factor(identifier, my_user_repo_adapter, hasher)
+```
+
+Adapter only needs `get_one_by(**filters)` and `update_obj(obj, **data)` for `PasswordFactor`.
+
+## Email
+
+```python
+from neozen.core.email.base import EmailMessage
+from neozen.core.email.console import ConsoleEmailSender  # dev
+from neozen.core.email.smtp import SMTPEmailSender  # prod
+
+sender = SMTPEmailSender(
+    host="smtp.example.com", port=587, username="u", password="p", use_tls=True
+)
+await sender.send(EmailMessage(to="user@example.com", subject="Hello", body_text="Hi!"))
+```
+
+## Configuration Defaults
+
+| Setting | Default |
+|---------|---------|
+| Session lifetime | 7 days |
+| Sliding window | 1 hour |
+| Magic link lifetime | 15 minutes |
+| Magic link rate limit | 3 pending / hour |
+| Password reset lifetime | 1 hour |
+| TOTP digits | 6 |
+| TOTP interval | 30s |
+| TOTP backup codes | 8 |
+
+## Token Prefixes
+
+| Prefix | Purpose |
+|--------|---------|
+| `nz_session_` | Session token |
+| `nz_ev_` | Email verification |
+| `nz_ml_` | Magic link |
+| `nz_pr_` | Password reset |
+| `nz_at_` / `nz_rt_` / `nz_ac_` | OAuth tokens |
+
+## Email OTP
+
+```python
+from neozen.core.factors.email_otp import EmailOTPFactor, EmailOTPConfig
+
+factor = EmailOTPFactor(
+    config=EmailOTPConfig(),
+    code_repository=otp_repo,
+    subject_email_lookup=email_lookup,
+    email_sender=sender,
+    code_hash_key="secret",
+)
+
+# Send a code
+await factor.begin_authentication(user_id)
+
+# Verify
+ok = await factor.complete_authentication(user_id, response="123456")
+```
+
+## Groups
+
+```python
+from neozen.core.groups import GroupService, GroupRole
+
+service = GroupService(group_repository=g_repo, membership_repository=m_repo)
+
+group = await service.create_group("engineering", owner_id="user_1")
+await service.add_member(group.id, "user_2", actor_id="user_1")
+await service.change_role(group.id, "user_2", GroupRole.ADMIN, actor_id="user_1")
+members = await service.list_members(group.id)
+```
+
+## Invitations
+
+```python
+from neozen.core.groups import InvitationService, InvitationConfig
+
+service = InvitationService(
+    config=InvitationConfig(
+        accept_url_template="https://app.com/invite?token={token}",
+    ),
+    repository=inv_repo,
+    token_hash_key="secret",
+)
+
+# Create
+invitation, token = await service.create_invitation(
+    email="new@example.com",
+    invited_by="admin_1",
+    group_ids=["grp_1"],
+    role_names=["user"],
+)
+
+# Accept
+details = await service.accept_invitation(token, accepted_by=new_user_id)
+```
+
+## OIDC Provider
+
+```python
+from neozen.core.oidc import InMemoryKeyManager, IDTokenGenerator
+from neozen.web.oidc import (
+    DiscoveryEndpoint,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+    EndSessionEndpoint,
+    RegistrationEndpoint,
+)
+from neozen.core.oidc.discovery import build_metadata_from_base_url
+
+key_manager = InMemoryKeyManager()
+id_token_gen = IDTokenGenerator(
+    key_manager=key_manager,
+    issuer="https://auth.example.com",
+)
+
+# Wire OIDC into the OAuth token endpoint
+endpoint = TokenEndpoint(
+    oauth_token_service,
+    oauth_client_service,  # authenticates the client on every request
+    id_token_generator=id_token_gen,
+    claims_provider=claims_provider,
+)
+
+# HTTP endpoints
+metadata = build_metadata_from_base_url(
+    issuer="https://auth.example.com",
+    base_url="https://auth.example.com",
+)
+discovery = DiscoveryEndpoint(metadata)
+jwks = JWKSEndpoint(key_manager)
+userinfo = UserInfoEndpoint(oauth_token_service, claims_provider)
+```
+
+## SCIM 2.0
+
+```python
+from neozen.core.scim import SCIMUserService, SCIMGroupService, User, Email
+from neozen.web.scim import UsersEndpoint, GroupsEndpoint, DiscoveryEndpoints
+
+user_service = SCIMUserService(
+    adapter=my_adapter,
+    base_url="https://api.example.com/scim/v2",
+)
+users = UsersEndpoint(user_service)
+
+# Create
+result = await users.create({"userName": "alice", "emails": [...]})
+
+# List with filter
+result = await users.list({"filter": 'userName sw "ali"', "count": 10})
+
+# Discovery
+discovery = DiscoveryEndpoints()
+```
+
+## LDAP Backend
+
+```python
+from neozen.storage.ldap import LDAPConfig, LDAPSubjectRepository, authenticate_user
+
+config = LDAPConfig(
+    url="ldap://ldap.example.com",
+    bind_dn="cn=admin,dc=example,dc=com",
+    bind_password="secret",
+    base_dn="ou=people,dc=example,dc=com",
+)
+
+repo = LDAPSubjectRepository(config)
+user = await repo.get_one_by(email="alice@example.com")
+
+# Bind authentication
+user = await authenticate_user(config, "alice@example.com", "password")
+```
+
+## i18n
+
+```python
+from neozen.core.i18n import builtin_translator, negotiate_locale, Catalog
+
+# Use the built-in translator (EN/FR for emails and errors)
+msg = builtin_translator.gettext(
+    "email.password_reset.subject",
+    locale="fr",
+    app_name="My App",
+)
+
+# Add a custom locale
+builtin_translator.add_catalog("de", Catalog({...}))
+
+# Negotiate from request
+locale = negotiate_locale(
+    ui_locales=request.params.get("ui_locales"),
+    user_preference=user.locale,
+    accept_language=request.headers.get("Accept-Language"),
+    available=["en", "fr", "de"],
+    default="en",
+)
+```
+
+## Common Imports
+
+```python
+# Factors
+from neozen.core.factors.password import PasswordFactor, create_password_factor
+from neozen.core.factors.totp import TOTPFactor, TOTPConfig
+from neozen.core.factors.magic_link import MagicLinkFactor, MagicLinkConfig
+from neozen.core.factors.email_otp import EmailOTPFactor, EmailOTPConfig
+
+# Identifiers
+from neozen.core.identifiers.email import EmailIdentifier, create_email_identifier
+
+# Sessions
+from neozen.storage.sqlalchemy import SessionServiceFactory
+
+# Authorization
+from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
+from neozen.core.authz.models import Permission, Role, RoleAssignment, ScopeType
+
+# Groups & Invitations
+from neozen.core.groups import GroupService, GroupRole, InvitationService
+
+# Email
+from neozen.core.email.base import EmailMessage, EmailSenderProtocol
+from neozen.core.email.console import ConsoleEmailSender
+from neozen.core.email.smtp import SMTPEmailSender
+from neozen.core.email.notifications import NotificationService
+
+# OAuth client
+from neozen.core.oauth_client.service import OAuthClientService
+from neozen.core.oauth_client.providers.google import GoogleProvider
+from neozen.core.oauth_client.providers.github import GitHubProvider
+
+# OIDC Provider
+from neozen.core.oidc import InMemoryKeyManager, IDTokenGenerator, DefaultClaimsProvider
+from neozen.core.oidc.discovery import build_metadata_from_base_url
+from neozen.web.oidc import (
+    DiscoveryEndpoint,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+    EndSessionEndpoint,
+    RegistrationEndpoint,
+)
+
+# SCIM
+from neozen.core.scim import SCIMUserService, SCIMGroupService, User, Group, Email
+from neozen.web.scim import UsersEndpoint, GroupsEndpoint, DiscoveryEndpoints
+
+# LDAP
+from neozen.storage.ldap import LDAPConfig, LDAPSubjectRepository, authenticate_user
+
+# i18n
+from neozen.core.i18n import Translator, Catalog, builtin_translator, negotiate_locale
+
+# Storage
+from neozen.storage.sqlalchemy.repositories import SubjectRepository
+from neozen.storage.sqlalchemy.base import Base
+from neozen.core.repository import (
+    DoesNotExist,
+    ReadableRepositoryProtocol,
+    WritableRepositoryProtocol,
+)
+
+# Framework extensions
+from neozen.ext.flask import (
+    NeoZen,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+from neozen.ext.litestar import (
+    NeoZenConfig,
+    NeoZenPlugin,
+    login_required,
+    login_user,
+    logout_user,
+)
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/bring-your-own-model/
+
+# Bring Your Own Model
+
+NeoZen's factors and identifiers use generic protocols. If your application has its own User model (e.g., an SQLAlchemy model from Advanced Alchemy), you don't need to inherit from NeoZen's base classes. You just need to satisfy the structural interface.
+
+## The Problem
+
+NeoZen's `PasswordFactor` is generic:
+
+```python
+class PasswordFactor[S: PasswordSubjectModel]:
+    def __init__(
+        self,
+        identifier: IdentifierProtocol[S],
+        subject_storage: RepositoryProtocol[S],
+        hasher: PasswordHasherProtocol,
+    ) -> None: ...
+```
+
+If your `User` class doesn't inherit from `PasswordSubjectModel`, type checkers complain even though it has all the right fields.
+
+## Solution: Factory Functions
+
+NeoZen provides factory functions that accept `Any`-typed storage, so you don't need `type: ignore`:
+
+```python
+from neozen.core.identifiers.email import create_email_identifier
+from neozen.core.factors.password import create_password_factor
+
+
+# Your model -- no NeoZen inheritance needed
+class User:
+    id: str
+    email: str
+    hashed_password: str | None
+    is_active: bool
+
+
+# Your repository adapter
+class UserRepoAdapter:
+    async def get_one_by(self, **filters) -> User:
+        # Wrap your ORM query
+        ...
+
+    async def update_obj(self, obj: User, **data) -> User:
+        for k, v in data.items():
+            setattr(obj, k, v)
+        return obj
+
+    # Other methods can raise NotImplementedError if unused
+
+
+# Wire it up -- no type: ignore needed
+adapter = UserRepoAdapter()
+identifier = create_email_identifier(adapter)
+factor = create_password_factor(identifier, adapter, hasher)
+
+user = await factor.authenticate({
+    "identifier": "alice@example.com",
+    "password": "secret",
+})
+```
+
+## Required Fields
+
+Your model must structurally match these fields:
+
+### For `EmailIdentifier`
+
+| Field | Type | Used For |
+|-------|------|----------|
+| `email` | `str` | Lookup by email |
+| `id` | `str` | Subject identifier |
+
+### For `PasswordFactor`
+
+| Field | Type | Used For |
+|-------|------|----------|
+| `hashed_password` | `str \| None` | Password verification |
+| `is_active` | `bool` | Refuse disabled accounts |
+| `id` | `str` | Subject identifier |
+
+If your flag has another name, pass `active_attribute="active"` to
+`create_password_factor` (or `None` to skip the check). A disabled account
+gets the same `InvalidCredentialsError`, after the same hashing work, as a
+wrong password.
+
+### Existing bcrypt hashes
+
+`PasswordHash.recommended()` knows Argon2id only and raises
+`UnknownHashError` on a bcrypt hash. To take over a user base hashed with
+bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support)
+and list both hashers, Argon2id first:
+
+```python
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
+
+hasher = PasswordHash((Argon2Hasher(), BcryptHasher()))
+factor = create_password_factor(identifier, adapter, hasher)
+```
+
+New hashes are Argon2id. A bcrypt hash still verifies, and a successful
+sign-in rewrites it as Argon2id through `update_obj`. Until every account
+has signed in once, an unknown identifier (which burns an Argon2id hash)
+and a bcrypt account do not cost the same time; write new passwords as
+Argon2id from the start so the bcrypt population only shrinks.
+
+### For `TOTPFactor`
+
+| Field | Type | Used For |
+|-------|------|----------|
+| `totp_secret` | `str \| None` | TOTP secret storage |
+| `totp_enabled` | `bool` | Whether TOTP is active |
+| `id` | `str` | Subject identifier |
+
+## Repository Protocol
+
+You only need to implement the methods that your factor actually calls. NeoZen provides split protocols to make this explicit:
+
+```python
+from neozen.core.repository import (
+    ReadableRepositoryProtocol,
+    WritableRepositoryProtocol,
+)
+
+
+# PasswordFactor only needs these:
+class MinimalAdapter:
+    async def get_one_by(self, **filters) -> User:
+        """Required: lookup user by email."""
+        ...
+
+    async def update_obj(self, obj: User, **data) -> User:
+        """Required: update hashed_password after hash upgrade."""
+        ...
+```
+
+### Which Methods Each Factor Uses
+
+| Factor | `get_one_by` | `update_obj` | `create` | `get_many_by` | `count` | `exists` | `delete` |
+|--------|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| PasswordFactor | Yes | Yes | -- | -- | -- | -- | -- |
+| TOTPFactor | Yes | Yes | -- | -- | -- | -- | -- |
+| MagicLinkFactor | -- | -- | Yes | -- | Yes* | -- | -- |
+
+*Via the token repository, not the subject repository.
+
+## Dependency Injection with Dishka
+
+If your app uses [dishka](https://dishka.readthedocs.io/), NeoZen ships providers instead of factory functions. `SQLAlchemyProvider` supplies the engine, one session per request and a `RepositoryProtocol[Model]` for any mapped model. The session never commits on its own: commit what you mean to keep. Anything uncommitted is rolled back when the request scope closes. The identifier providers build on it:
+
+```python
+import dishka
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from neozen.core.identifiers import EmailIdentifierProvider, IdentifierProtocol
+from neozen.storage.sqlalchemy import SQLAlchemyProvider, Subject
+
+container = dishka.make_async_container(
+    SQLAlchemyProvider("postgresql+asyncpg://localhost/app"),
+    EmailIdentifierProvider(),
+)
+
+async with container() as request:
+    identifier = await request.get(IdentifierProtocol[Subject])
+    subject = await identifier.get_by_identifier("ada@example.com")
+    ...
+    await (await request.get(AsyncSession)).commit()
+```
+
+The email, username and phone providers all provide `IdentifierProtocol[M]` for any model, so register only one of them per container (or per dishka component).
+
+For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](https://neozen.lab.abilian.com/reference/configuration/#oauth-server)) inside a provider of your own, passing it the repositories from `SQLAlchemyProvider`.
+
+## Keeping Your Own User Table
+
+The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: its sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and its verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
+
+That doesn't mean giving up your user table. Identity and access is a domain of its own: NeoZen's `Subject` is the person as someone who signs in (email, password hash, verified and active flags, sessions, roles), and your `User` is the same person as your product sees them (a name, a tenant, preferences). Keep the two apart, and let your table refer to the subject by its id:
+
+```python
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from neozen.storage.sqlalchemy.models import Subject
+
+
+class AppBase(DeclarativeBase):
+    """Your application's metadata; NeoZen's tables are not in it."""
+
+
+class User(AppBase):
+    __tablename__ = "users"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey(Subject.id, ondelete="CASCADE"), unique=True
+    )
+    account_id: Mapped[str] = mapped_column(String(64))
+    last_seen_at: Mapped[datetime | None]
+```
+
+- **Each fact has one owner.** Email, password hash, email verification and the active flag live in `subjects`, and nowhere else: sign-in, password changes and lockouts read and write them there. Your table keeps what NeoZen doesn't know about.
+- **Your ids stay yours.** `users.id` keeps its own type (a UUID here, an integer elsewhere); only `subject_id` follows NeoZen's. Using the subject's id as your primary key would tie your ids, and every foreign key to them, to NeoZen's string ids.
+- **One place crosses the boundary.** Your subject loader turns the signed-in subject into your `User`, so `get_current_user` gives your handlers your model. Going the other way, NeoZen's calls take the subject: `login_user(request, response, subject)`, and `user.subject_id` for role checks. Keep both directions in one module, and the rest of your code never imports NeoZen's `Subject`.
+
+  ```python
+  async def load_user(subject_id: str) -> User | None:
+      async with session_factory() as db:
+          return await db.scalar(select(User).where(User.subject_id == subject_id))
+
+  neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
+  ```
+
+- **Create NeoZen's tables first.** The foreign key points from your metadata into NeoZen's (`Base.metadata`, see `neozen.storage.sqlalchemy.schema`), so run NeoZen's migrations before yours.
+- **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
+
+Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen refers to your account by its id and knows nothing else about it. Filtering your own queries by tenant stays with you: NeoZen checks who may call a route, not which rows it returns.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/flask/
+
+# Flask Integration
+
+NeoZen provides a Flask extension at `neozen.ext.flask` that handles session management, login/logout helpers, and route protection.
+
+## Setup
+
+```python
+from flask import Flask
+from neozen.ext.flask import NeoZen, current_user, login_required, login_user, logout_user
+from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_loader
+
+app = Flask(__name__)
+app.secret_key = "change-me-in-production"
+
+# Database (see Installation guide)
+engine, session_factory = create_database("data/app.db")
+
+# Session service
+session_service = SessionServiceFactory(session_factory, app.secret_key)
+
+# NeoZen extension
+neozen = NeoZen(
+    app,
+    session_service=session_service,
+    subject_loader=create_subject_loader(session_factory),
+)
+```
+
+## Login
+
+```python
+from neozen.ext.flask import UserMixin
+
+class User(UserMixin):
+    def __init__(self, id, email, hashed_password, **kwargs):
+        self.id = id
+        self.email = email
+        self.hashed_password = hashed_password
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for("dashboard"))
+
+    if request.method == "POST":
+        email = request.form["email"].lower()
+        password = request.form["password"]
+
+        user = User.get_by_email(email)
+        if user and user.check_password(password):
+            login_user(user, remember=True)
+            return redirect(url_for("dashboard"))
+
+        flash("Invalid email or password", "error")
+
+    return render_template("login.html")
+```
+
+## Protected Routes
+
+```python
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    return render_template("dashboard.html", user=current_user)
+```
+
+The decorators work on `async def` views too. For a sensitive action, `fresh_login_required` also wants the session to have started recently (15 minutes by default, `max_age=` to change it), and sends an older one to sign in again:
+
+```python
+@app.route("/settings/password", methods=["POST"])
+@fresh_login_required
+def change_password():
+    ...
+```
+
+API clients get the same JSON from every adapter: `{"error": "unauthorized", "detail": ...}` with a 401, and `{"error": "forbidden", "detail": ...}` with a 403 (with Flask, `roles_required` and `permissions_required` call `abort(403)`, so your 403 error handler decides).
+
+## Logout
+
+```python
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    logout_user()
+    return redirect(url_for("index"))
+```
+
+## CSRF Protection
+
+NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The extension doesn't own your login, logout or settings forms, so protect them with your framework's CSRF support. For Flask, that's [Flask-WTF](https://flask-wtf.readthedocs.io/en/stable/csrf/):
+
+```python
+from flask_wtf import CSRFProtect
+
+CSRFProtect(app)  # every POST must now carry the token
+```
+
+```html
+<form method="post" action="/login">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  ...
+</form>
+```
+
+The OAuth consent form is the exception: NeoZen protects it itself, with a `consent_token` (see [Consent Form](https://neozen.lab.abilian.com/guides/oidc/#consent-form)).
+
+## Security Headers
+
+NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least `Strict-Transport-Security` (usually from the reverse proxy), and `Content-Security-Policy: frame-ancestors 'none'` on the sign-in and account pages, so another site can't frame them (clickjacking). A full Content Security Policy depends on your templates and scripts.
+
+## Admin Guard
+
+```python
+from functools import wraps
+from neozen.storage.sqlalchemy import get_subject_roles
+
+def admin_required(f):
+    @wraps(f)
+    @login_required
+    def decorated(*args, **kwargs):
+        if not current_user.has_role("admin"):
+            flash("Admin access required", "error")
+            return redirect(url_for("dashboard"))
+        return f(*args, **kwargs)
+    return decorated
+
+@app.route("/admin")
+@admin_required
+def admin_dashboard():
+    return render_template("admin/dashboard.html")
+```
+
+## Demo Application
+
+A complete Flask demo is available at `demos/flask/` in the repository, including:
+
+- Registration with first-user-gets-admin logic
+- Login with password, magic link, TOTP 2FA
+- Social login (Google, GitHub)
+- WebAuthn/Passkeys
+- Admin console (user, role, session management)
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/litestar/
+
+# Litestar Integration
+
+NeoZen provides a Litestar plugin at `neozen.ext.litestar` with middleware-based session management, guards, and async helpers.
+
+## Setup
+
+```python
+from litestar import Litestar, Request, get
+from litestar.middleware.session.server_side import ServerSideSessionConfig
+from litestar.stores.memory import MemoryStore
+from neozen.ext.litestar import (
+    NeoZenConfig, NeoZenPlugin,
+    get_current_user, is_authenticated,
+    login_required, login_user, logout_user,
+)
+from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_loader
+
+session_service = SessionServiceFactory(session_factory, SECRET_KEY)
+
+neozen_config = NeoZenConfig(
+    session_service=session_service,
+    subject_loader=create_subject_loader(session_factory),
+    cookie_secure=False,  # Set True in production
+    login_path="/login",
+)
+
+session_config = ServerSideSessionConfig(key="session", max_age=86400 * 7)
+
+app = Litestar(
+    route_handlers=[...],
+    plugins=[NeoZenPlugin(neozen_config)],
+    middleware=[session_config.middleware],
+    stores={"sessions": MemoryStore()},
+)
+```
+
+The session cookie is `neozen_session` by default, `Secure`, `HttpOnly`, `SameSite=Lax`, with path `/` and no domain. Those defaults are what the `__Host-` prefix requires, so `cookie_name="__Host-myapp_session"` is enough to get a cookie no subdomain can set or read. Setting `cookie_domain`, a `cookie_path` other than `/`, or `cookie_secure=False` makes the browser drop a `__Host-` cookie.
+
+## Login
+
+```python
+from litestar import post
+from litestar.response import Redirect
+
+@post("/login")
+async def login_submit(request: Request) -> Response:
+    form = await request.form()
+    email = str(form.get("email", "")).lower()
+    password = str(form.get("password", ""))
+
+    async with session_factory() as db_session:
+        repo = SubjectRepository(session=db_session)
+        try:
+            subject = await repo.get_one_by(email=email)
+            valid, _ = hasher.verify_and_update(password, subject.hashed_password)
+            if valid:
+                response = Redirect(path="/dashboard")
+                await login_user(request, response, subject)
+                return response
+        except DoesNotExist:
+            pass
+
+    flash(request, "Invalid email or password", "error")
+    return render_template(request, "login.html", {"current_user": None})
+```
+
+## Protected Routes
+
+```python
+@get("/dashboard", guards=[login_required()])
+async def dashboard(request: Request) -> Response:
+    user = await get_current_user(request)
+    return render_template(request, "dashboard.html", {"current_user": user})
+```
+
+A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `login_required(redirect=False)`, for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
+
+## Admin Guard
+
+```python
+from litestar.connection import ASGIConnection
+from litestar.handlers import BaseRouteHandler
+from litestar.exceptions import NotAuthorizedException
+
+def admin_required():
+    async def guard(connection: ASGIConnection, _: BaseRouteHandler) -> None:
+        user = await get_current_user(connection)
+        if not user:
+            raise NotAuthorizedException("Admin access required")
+        roles = await get_subject_roles(session_factory, user.id)
+        if "admin" not in roles:
+            raise NotAuthorizedException("Admin access required")
+    return guard
+
+@get("/admin", guards=[login_required(), admin_required()])
+async def admin_dashboard(request: Request) -> Response:
+    ...
+```
+
+## Logout
+
+```python
+@post("/logout")
+async def logout_submit(request: Request) -> Response:
+    response = Redirect(path="/")
+    await logout_user(request, response)
+    return response
+```
+
+## API Clients (Bearer Tokens)
+
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request carries both, the cookie wins.
+
+Pass `None` instead of a response to `login_user`: it sets no cookie and returns the token.
+
+```python
+@post("/api/login")
+async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
+    subject = await authenticate(data.email, data.password)
+    if subject is None:
+        raise NotAuthorizedException("Invalid email or password")
+    return {"token": await login_user(request, None, subject)}
+
+@post("/api/logout", guards=[login_required(redirect=False)])
+async def api_logout(request: Request) -> Response:
+    response = Response(content=None, status_code=204)
+    await logout_user(request, response)  # revokes the bearer token's session
+    return response
+```
+
+Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401 rather than a redirect to the sign-in page. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
+
+## CSRF Protection
+
+NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The plugin doesn't own your login, logout or settings forms, so turn on Litestar's CSRF middleware:
+
+```python
+from litestar.config.csrf import CSRFConfig
+
+app = Litestar(..., csrf_config=CSRFConfig(secret=SECRET_KEY, cookie_secure=True))
+```
+
+With Litestar's template engine, put `{{ csrf_input | safe }}` in each form; HTMX and JavaScript send the token in the `x-csrftoken` header instead. The OAuth consent form is the exception: NeoZen protects it itself, with a `consent_token` (see [Consent Form](https://neozen.lab.abilian.com/guides/oidc/#consent-form)).
+
+## Security Headers
+
+NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least `Strict-Transport-Security` (usually from the reverse proxy), and `Content-Security-Policy: frame-ancestors 'none'` on the sign-in and account pages, so another site can't frame them (clickjacking). A full Content Security Policy depends on your templates and scripts.
+
+## Behind a Reverse Proxy
+
+NeoZen's rate limiting and session records use the address of the peer that connected, and ignore `X-Forwarded-For` and `X-Real-IP`: any client can send those. Behind a reverse proxy, let the server replace the peer address with the forwarded one, from the proxy's address only: with uvicorn, `--proxy-headers --forwarded-allow-ips=<proxy address>`.
+
+## Direct Factor Wiring
+
+If you own your User model and don't want to use NeoZen's middleware, you can wire factors directly:
+
+```python
+from neozen.core.factors.password import create_password_factor
+from neozen.core.identifiers.email import create_email_identifier
+
+# In your login handler:
+identifier = create_email_identifier(my_user_repo_adapter)
+factor = create_password_factor(identifier, my_user_repo_adapter, hasher)
+user = await factor.authenticate({"identifier": email, "password": password})
+```
+
+See [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/) for details.
+
+## Demo Application
+
+A complete Litestar demo is at `demos/litestar/` in the repository.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/magic-link/
+
+# Magic Link Authentication
+
+Magic links enable passwordless sign-in: the user enters their email, receives a link, and clicking it authenticates them. NeoZen implements this as a `ChallengingFactorProtocol` factor.
+
+## How It Works
+
+```
+User enters email  ──>  Server generates token  ──>  Email sent
+                                                        │
+User clicks link   ──>  Server verifies token   ──>  Logged in
+```
+
+1. `begin_authentication()` generates a token, stores its hash, sends the email
+2. `complete_authentication()` verifies the token, marks it used, logs the user in
+
+## Setup
+
+```python
+from neozen.core.factors.magic_link import MagicLinkFactor, MagicLinkConfig
+from neozen.core.email.console import ConsoleEmailSender
+
+# Email sender (use SMTPEmailSender in production)
+email_sender = ConsoleEmailSender()
+
+# Subject lookup adapter
+class SubjectEmailLookup:
+    def __init__(self, session_factory):
+        self._sf = session_factory
+
+    async def get_email(self, subject_id: str) -> str | None:
+        async with self._sf() as s:
+            repo = SubjectRepository(session=s)
+            try:
+                subject = await repo.get_one_by(id=subject_id)
+                return subject.email
+            except DoesNotExist:
+                return None
+
+    async def subject_exists(self, subject_id: str) -> bool:
+        async with self._sf() as s:
+            repo = SubjectRepository(session=s)
+            return await repo.exists(id=subject_id)
+
+# Token repository (in-memory for dev, SQLAlchemy for production)
+from neozen.storage.sqlalchemy.security_repositories import (
+    SQLAlchemyMagicLinkTokenRepository,
+)
+token_repo = SQLAlchemyMagicLinkTokenRepository(session_factory)
+
+# Factor
+factor = MagicLinkFactor(
+    config=MagicLinkConfig(
+        link_base_url="https://myapp.com/magic-login/verify",
+        token_lifetime=timedelta(minutes=15),
+        max_pending_per_subject=3,
+    ),
+    token_repository=token_repo,
+    subject_email_lookup=SubjectEmailLookup(session_factory),
+    email_sender=email_sender,
+    token_hash_key="your-secret-key",
+)
+```
+
+## Configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `token_lifetime` | 15 minutes | How long links are valid |
+| `max_pending_per_subject` | 3 | Rate limit per user |
+| `rate_limit_window` | 1 hour | Window for rate limiting |
+| `token_prefix` | `nz_ml_` | Token prefix |
+| `link_base_url` | (required) | URL for the verify endpoint |
+
+## Request a Magic Link
+
+```python
+# Always returns success to prevent email enumeration
+result = await factor.begin_authentication(
+    subject_id,
+    ip_address=request.remote_addr,
+)
+# result = {"status": "sent", "message": "...", "expires_at": "..."}
+```
+
+## Verify and Log In
+
+```python
+# token comes from the ?token= query parameter
+valid = await factor.complete_authentication(
+    subject_id=token_record.subject_id,
+    response=token,
+)
+
+if valid:
+    # Create session, redirect to dashboard
+    ...
+```
+
+!!! note "Finding the subject"
+    The token is opaque -- to find which subject it belongs to, hash it and look up the token record:
+
+    ```python
+    from neozen.core.crypto import get_token_hash
+
+    token_hash = get_token_hash(token, secret_key)
+    record = await token_repo.get_by_hash(token_hash)
+    subject_id = record.subject_id
+    ```
+
+## Security
+
+- Tokens are **single-use** -- marked as used after verification
+- **Short expiry** -- 15 minutes by default
+- **Rate limited** -- max 3 pending tokens per subject
+- **Hash stored** -- only the HMAC-SHA256 hash is in the database
+- **Anti-enumeration** -- response never reveals whether the email exists
+- **Cascade invalidation** -- using one token invalidates all others
+
+## Email Content
+
+The factor sends an `EmailMessage` via the configured sender:
+
+- **Plain text**: Link URL with expiry notice
+- **HTML**: Styled "Sign in" button
+
+In development, use `ConsoleEmailSender` which prints to stdout. In production, use `SMTPEmailSender` or implement `EmailSenderProtocol`.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/totp/
+
+# TOTP / MFA
+
+NeoZen supports Time-based One-Time Password (TOTP) as a second authentication factor. Users enroll via a QR code in an authenticator app (Google Authenticator, Authy, etc.) and verify with 6-digit codes.
+
+## Setup
+
+```python
+from neozen.core.factors.totp import TOTPFactor, TOTPConfig
+
+factor = TOTPFactor(
+    config=TOTPConfig(
+        issuer="My App",
+        digits=6,
+        interval=30,
+        backup_code_count=8,
+        backup_code_length=8,
+    ),
+    subject_repository=user_repo_adapter,
+    backup_code_repository=backup_code_repo_adapter,
+    hasher=password_hasher,
+)
+```
+
+## Enrollment
+
+TOTP enrollment is a two-step process:
+
+### Step 1: Begin Enrollment
+
+```python
+enrollment = await factor.begin_enrollment(
+    user,
+    account_name=user.email,
+)
+# enrollment.provisioning_uri  -- for QR code
+# enrollment.secret            -- base32 secret (manual entry)
+# enrollment.qr_code_data_uri  -- data URI for <img> tag (if qrcode installed)
+```
+
+### Step 2: Confirm with Code
+
+The user enters a code from their authenticator app:
+
+```python
+updated_user, backup_codes = await factor.confirm_enrollment(
+    user,
+    code="123456",  # from authenticator app
+)
+# backup_codes = ["ABCD1234", "EFGH5678", ...]
+# Store/display these for the user
+```
+
+## Authentication
+
+After enrollment, verify TOTP codes during login:
+
+```python
+valid = await factor.authenticate(user, code="123456")
+```
+
+## Backup Codes
+
+If a user loses their authenticator, they can use a backup code:
+
+```python
+valid = await factor.authenticate(user, code="ABCD1234")
+# Backup codes are single-use -- consumed on verification
+```
+
+## Login Flow with 2FA
+
+A typical two-step login flow looks like this:
+
+```python
+# Step 1: Password
+user = await password_factor.authenticate({
+    "identifier": email,
+    "password": password,
+})
+
+# Step 2: Check if TOTP is enabled
+if user.totp_enabled:
+    # Store user ID in session, redirect to TOTP page
+    session["pending_2fa_user_id"] = user.id
+    return redirect("/login/totp")
+
+# No 2FA -- log in directly
+login_user(user)
+```
+
+```python
+# TOTP verification page
+@app.route("/login/totp", methods=["POST"])
+def verify_totp():
+    user_id = session.pop("pending_2fa_user_id")
+    user = User.get(user_id)
+    code = request.form["code"]
+
+    if await totp_factor.authenticate(user, code):
+        login_user(user)
+        return redirect("/dashboard")
+
+    flash("Invalid code", "error")
+    return redirect("/login/totp")
+```
+
+## Configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `issuer` | (required) | App name shown in authenticator |
+| `digits` | 6 | Code length |
+| `interval` | 30 | Code rotation interval (seconds) |
+| `backup_code_count` | 8 | Number of backup codes |
+| `backup_code_length` | 8 | Length of each backup code |
+
+## Dependencies
+
+TOTP requires the `totp` extra:
+
+```bash
+uv add "neozen[totp]"
+```
+
+This installs `pyotp`. QR code generation optionally uses `qrcode`.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/email-otp/
+
+# Email OTP
+
+`EmailOTPFactor` signs users in with short numeric codes sent by email. It suits users who don't have an authenticator app, or as a step-up factor for sensitive actions.
+
+## Setup
+
+```python
+from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
+
+factor = EmailOTPFactor(
+    config=EmailOTPConfig(
+        code_length=6,
+        code_lifetime=timedelta(minutes=10),
+        max_pending_per_subject=3,
+        max_attempts=5,
+        app_name="My App",
+    ),
+    code_repository=otp_repo,
+    subject_email_lookup=email_lookup,
+    email_sender=sender,  # any EmailSenderProtocol
+    code_hash_key="secret",
+)
+```
+
+## Flow
+
+```python
+# 1. User requests a code
+result = await factor.begin_authentication(user_id)
+# Always returns success-shaped response (anti-enumeration)
+
+# 2. User enters the code from their email
+ok = await factor.complete_authentication(user_id, response="123456")
+if ok:
+    # Authenticated -- proceed with login or step-up
+    ...
+```
+
+## Configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `code_length` | 6 | Number of digits |
+| `code_lifetime` | 10 minutes | How long codes are valid |
+| `max_pending_per_subject` | 3 | Rate limit on active codes |
+| `rate_limit_window` | 1 hour | Window for rate limiting |
+| `max_attempts` | 5 | Max verification attempts before invalidation |
+| `app_name` | `"NeoZen"` | Name shown in email |
+
+## Security
+
+- Codes are short (6 digits) and short-lived (10 minutes)
+- Hashes (HMAC-SHA256) are stored, not plain codes
+- Rate limited per subject
+- Single-use: marked as used after verification
+- Max attempts: codes are invalidated after too many wrong guesses
+- Constant-time comparison
+- Anti-enumeration: response never reveals whether the email exists
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/authorization/
+
+# Authorization (RBAC)
+
+NeoZen provides role-based access control with permissions, scoped role assignments, and policy-based authorization.
+
+## Core Concepts
+
+### Permissions
+
+Permissions use the format `resource:action` or `resource:action:scope`:
+
+```python
+from neozen.core.authz.models import Permission
+
+perm = Permission.parse("user:read")
+perm = Permission.parse("document:write:own")
+wildcard = Permission.parse("*:*")  # superuser
+
+# Check if one permission matches another
+assert Permission.parse("user:read").matches(Permission.parse("user:read"))
+assert Permission.parse("*:*").matches(Permission.parse("user:read"))
+```
+
+### Roles
+
+Roles are named collections of permissions:
+
+```python
+from neozen.core.authz.models import Role
+
+admin_role = Role(
+    id="role_admin",
+    name="admin",
+    permissions=frozenset([
+        Permission.parse("user:read"),
+        Permission.parse("user:write"),
+        Permission.parse("role:manage"),
+    ]),
+    is_system=True,
+)
+
+assert admin_role.has_permission(Permission.parse("user:read"))
+```
+
+### Built-in Roles
+
+NeoZen provides three system roles:
+
+| Role | Permissions | Description |
+|------|-------------|-------------|
+| `superuser` | `*:*` | Full access to everything |
+| `admin` | `user:*`, `role:*`, `client:*` | Manage users, roles, OAuth clients |
+| `user` | `user:read:own`, `user:write:own`, `session:*:own` | Basic authenticated user |
+
+### Role Assignments
+
+Roles can be assigned globally or scoped to a team/resource:
+
+```python
+from neozen.core.authz.models import RoleAssignment, ScopeType
+
+# Global assignment
+assignment = RoleAssignment(
+    id="ra_1",
+    subject_id="user_123",
+    role_id="role_admin",
+    scope_type=ScopeType.GLOBAL,
+)
+
+# Team-scoped assignment
+assignment = RoleAssignment(
+    id="ra_2",
+    subject_id="user_456",
+    role_id="role_admin",
+    scope_type=ScopeType.TEAM,
+    scope_id="team_engineering",
+)
+
+# Time-limited assignment
+from datetime import datetime, timedelta, UTC
+assignment = RoleAssignment(
+    id="ra_3",
+    subject_id="user_789",
+    role_id="role_admin",
+    scope_type=ScopeType.GLOBAL,
+    expires_at=datetime.now(UTC) + timedelta(days=30),
+)
+```
+
+## Using the Role Service
+
+```python
+from neozen.storage.sqlalchemy import RoleServiceFactory
+
+role_service = RoleServiceFactory(session_factory)
+
+# Assign a role
+await role_service.assign_role("user_123", "admin")
+
+# Check roles
+roles = await get_subject_roles(session_factory, "user_123")
+# ["admin", "user"]
+```
+
+## Route Protection
+
+### Flask
+
+```python
+def require_permission(permission_str):
+    def decorator(f):
+        @wraps(f)
+        @login_required
+        def wrapper(*args, **kwargs):
+            if not current_user.has_role("admin"):  # simplified check
+                abort(403)
+            return f(*args, **kwargs)
+        return wrapper
+    return decorator
+
+@app.route("/admin/users")
+@require_permission("user:read")
+def admin_users():
+    ...
+```
+
+### Litestar
+
+```python
+def require_role(role_name: str):
+    async def guard(connection, _):
+        user = await get_current_user(connection)
+        roles = await get_subject_roles(session_factory, user.id)
+        if role_name not in roles:
+            raise NotAuthorizedException("Insufficient permissions")
+    return guard
+
+@get("/admin/users", guards=[login_required(), require_role("admin")])
+async def admin_users(request: Request) -> Response:
+    ...
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/groups/
+
+# Groups & Invitations
+
+NeoZen provides a group management system distinct from RBAC roles:
+
+- **Roles** grant permissions
+- **Groups** organize subjects (departments, teams, projects)
+
+## Groups
+
+```python
+from neozen.core.groups import GroupService, GroupRole
+
+service = GroupService(
+    group_repository=group_repo,
+    membership_repository=membership_repo,
+)
+
+# Create a group with the creator as owner
+group = await service.create_group(
+    name="engineering",
+    description="Engineering team",
+    owner_id="user_123",
+)
+
+# Add members
+await service.add_member(
+    group.id,
+    "user_456",
+    role=GroupRole.MEMBER,
+    actor_id="user_123",  # must be admin/owner
+)
+
+# Change role (only owners can grant ownership)
+await service.change_role(
+    group.id,
+    "user_456",
+    GroupRole.ADMIN,
+    actor_id="user_123",
+)
+
+# List members
+members = await service.list_members(group.id)
+
+# List a subject's groups
+my_groups = await service.list_groups_for_subject("user_456")
+
+# Remove (last owner cannot be removed)
+await service.remove_member(group.id, "user_456")
+```
+
+## Membership Roles
+
+| Role | Capabilities |
+|------|--------------|
+| **owner** | Full control: manage members, change roles (including ownership), delete the group |
+| **admin** | Manage members, change roles (except ownership) |
+| **member** | Regular member, no management rights |
+
+## Permission Rules
+
+- Adding/removing members and changing roles requires admin or owner
+- Only owners can grant or revoke ownership
+- The last owner of a group cannot be removed
+- Subjects can always remove themselves
+
+## Invitations
+
+The invitation system lets admins invite users via email with pre-assigned groups and roles:
+
+```python
+from neozen.core.groups import InvitationConfig, InvitationService
+
+service = InvitationService(
+    config=InvitationConfig(
+        accept_url_template="https://app.example.com/invite?token={token}",
+    ),
+    repository=invitation_repo,
+    token_hash_key="secret",
+)
+
+# Create invitation
+invitation, token = await service.create_invitation(
+    email="newuser@example.com",
+    invited_by="admin_1",
+    group_ids=["grp_engineering"],
+    role_names=["user"],
+    message="Welcome to the team!",
+)
+
+# Send the email (use NotificationService or similar)
+url = f"https://app.example.com/invite?token={token}"
+# email_sender.send(...)
+
+# Later: user clicks the link
+details = await service.accept_invitation(token, accepted_by=new_user_id)
+# details.email, details.group_ids, details.role_names
+# Now apply the group memberships and role assignments
+```
+
+## Invitation Lifecycle
+
+| Status | Description |
+|--------|-------------|
+| `pending` | Created, not yet acted upon |
+| `accepted` | Successfully accepted |
+| `declined` | Explicitly declined by recipient |
+| `expired` | Token lifetime exceeded |
+| `revoked` | Cancelled by an admin |
+
+## Security
+
+- Tokens use the standard NeoZen format with HMAC-SHA256 hashing
+- Only the hash is stored in the database
+- Single-use: accepting marks the invitation as `accepted`
+- Default lifetime: 7 days
+- Email addresses are lowercased for case-insensitive matching
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/oidc/
+
+# OpenID Connect Provider
+
+NeoZen includes a full OpenID Connect 1.0 Provider built on top of the OAuth 2.1 server. It provides discovery, JWKS, ID token signing, UserInfo, consent management, RP-initiated logout, and dynamic client registration.
+
+## Installation
+
+```bash
+uv add "neozen[oidc]"
+```
+
+This installs `pyjwt[crypto]` for JWT signing.
+
+## Quick Start
+
+```python
+from neozen.core.oidc import (
+    InMemoryKeyManager,
+    IDTokenGenerator,
+    DefaultClaimsProvider,
+)
+from neozen.core.oidc.discovery import build_metadata_from_base_url
+from neozen.web.oidc import (
+    DiscoveryEndpoint,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+)
+
+# Set up key management (rotates RSA signing keys)
+key_manager = InMemoryKeyManager()  # use a persistent backend in prod
+
+# ID token generator
+id_token_gen = IDTokenGenerator(
+    key_manager=key_manager,
+    issuer="https://auth.example.com",
+)
+
+# Claims provider (reads attributes from your subject model)
+claims_provider = DefaultClaimsProvider(my_subject_lookup)
+
+# Discovery metadata
+metadata = build_metadata_from_base_url(
+    issuer="https://auth.example.com",
+    base_url="https://auth.example.com",
+)
+
+# HTTP endpoints
+discovery = DiscoveryEndpoint(metadata)
+jwks = JWKSEndpoint(key_manager)
+userinfo = UserInfoEndpoint(
+    token_service=oauth_token_service,
+    claims_provider=claims_provider,
+)
+```
+
+Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litestar), `create_oidc_routes` (Starlette) and `create_oidc_blueprint` (Flask), from `neozen.ext.<framework>.oauth`. With a config file, `NeoZenFactory` builds the ID token generator and the discovery metadata from `[oauth_server]` (see the [configuration reference](https://neozen.lab.abilian.com/reference/configuration/#oauth-server)), so the issuer and signing keys are the same everywhere.
+
+## Endpoints
+
+| Endpoint | Path | Returns |
+|----------|------|---------|
+| Discovery | `/.well-known/openid-configuration` | Provider metadata |
+| JWKS | `/.well-known/jwks.json` | Public signing keys |
+| UserInfo | `/userinfo` | Subject claims (Bearer auth) |
+| End Session | `/oauth/end_session` | Logout flow |
+| Registration | `/oauth/register` | Dynamic client registration |
+
+## Silent Authentication
+
+With `prompt=none`, the authorization endpoint never shows a page: it sends the client `login_required` when the user isn't signed in, and `consent_required` when the grant doesn't cover the request (OIDC Core §3.1.2.1). `prompt=login` and `max_age` are not supported yet: they need the time the user signed in.
+
+## Consent Form
+
+When a user hasn't yet granted a client access, the authorization endpoint answers with `requires_consent` and a `consent_data` object, and your app renders the consent page. Its form posts back to the authorization endpoint with every field of `consent_data` as a hidden input, plus the user's answer:
+
+```html
+<form method="post" action="/oauth/authorize">
+  {% for name in ["client_id", "redirect_uri", "scope", "state",
+                  "code_challenge", "code_challenge_method", "nonce",
+                  "consent_token"] %}
+    <input type="hidden" name="{{ name }}" value="{{ consent_data[name] or '' }}">
+  {% endfor %}
+  <button name="approved" value="true">Allow</button>
+  <button name="approved" value="false">Deny</button>
+</form>
+```
+
+`consent_token` is what makes the form safe against cross-site request forgery: it is signed, expires after ten minutes, and is bound to the signed-in user and to the exact request. A submission without a valid one is refused, whatever framework serves the page. Your other forms (login, logout, settings) need your framework's CSRF protection: see the [Flask](https://neozen.lab.abilian.com/guides/flask/#csrf-protection) and [Litestar](https://neozen.lab.abilian.com/guides/litestar/#csrf-protection) guides; with Starlette, use a middleware such as [starlette-csrf](https://github.com/frankie567/starlette-csrf). Empty values are fine: missing PKCE fields count as absent.
+
+## Key Management
+
+The `KeyManager` protocol manages RSA signing keys for ID tokens:
+
+```python
+manager = InMemoryKeyManager()
+
+# Get current signing key
+key = await manager.get_active_signing_key()
+
+# Rotate (old key kept for verification of in-flight tokens)
+new_key = await manager.rotate_key()
+
+# Get all public keys (for JWKS)
+jwks = await manager.get_jwks()
+```
+
+`InMemoryKeyManager` loses its keys on restart, which logs every user out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
+
+```python
+from datetime import timedelta
+from neozen.core.oidc import FileKeyManager
+
+manager = FileKeyManager("/etc/myapp/oidc-signing-key.pem", retention=timedelta(days=1))
+```
+
+The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, where it stays in the JWKS for `retention` (set it above your ID and access token lifetimes). Back up both files.
+
+For a database or KMS, implement the `KeyManager` protocol.
+
+## ID Tokens
+
+ID tokens are returned automatically from the OAuth token endpoint when the request includes the `openid` scope:
+
+```python
+from neozen.web.oauth import TokenEndpoint
+
+endpoint = TokenEndpoint(
+    oauth_token_service,
+    oauth_client_service,  # authenticates the client on every request
+    id_token_generator=id_token_gen,
+    claims_provider=claims_provider,
+)
+# Now POST /token with scope=openid email returns id_token in the response
+```
+
+## Scopes and Claims
+
+Standard OIDC scope-to-claims mapping is built in:
+
+| Scope | Claims |
+|-------|--------|
+| `openid` | `sub` |
+| `profile` | name, family_name, given_name, preferred_username, picture, locale, ... |
+| `email` | email, email_verified |
+| `phone` | phone_number, phone_number_verified |
+| `address` | address |
+
+The ID token and UserInfo carry the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
+
+## Embedding in a Host Application
+
+An application with its own user table, sign-in and HTTP handlers can use the provider services without NeoZen's subject table, session middleware or routes:
+
+- **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
+- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` when nobody is signed in (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
+- **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
+- **Disabled accounts.** Pass `subject_status=` (any object with `async is_active(subject_id, *, client_id) -> bool`) to `OAuthTokenService`, so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token.
+- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app its own view of a subject (its role there); returning `None` refuses the subject to that client at userinfo.
+- **PKCE.** Required for every client by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with its secret at the token endpoint, and a code issued with a challenge always needs its verifier. A public client cannot be exempted.
+- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends every session of that subject. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
+- **Clients.** `OAuthClientService.create_client(...)` returns the plaintext secret once; `delete_client(client_id)` removes the client with its grants, codes and tokens.
+- **Keys.** `FileKeyManager(path)`, see [Key Management](#key-management).
+
+With Litestar, `create_oauth_router(..., login_redirect=...)` serves the same services without session middleware.
+
+## Consent Management
+
+```python
+from neozen.core.oidc.consent import ConsentService
+
+service = ConsentService(repository=consent_repo)
+
+# Check before authorization
+if not await service.has_consent(user_id, client_id, "openid email"):
+    # Show consent screen
+    ...
+
+# Grant
+await service.grant_consent(user_id, client_id, "openid email")
+
+# List trusted apps
+apps = await service.list_trusted_apps(user_id)
+
+# Revoke
+await service.revoke_consent(user_id, client_id)
+```
+
+## RP-Initiated Logout
+
+```python
+from neozen.web.oidc import EndSessionEndpoint
+
+endpoint = EndSessionEndpoint(
+    client_service, id_token_verifier=IDTokenVerifier(key_manager, issuer)
+)
+result = await endpoint(query_params)
+
+if result.require_confirmation:
+    ...  # ask the user, then log out
+elif result.post_logout_redirect_uri:
+    # Destroy session, then redirect
+    ...
+```
+
+`require_confirmation` is set unless the request has an `id_token_hint` that the verifier accepts (an expired one is fine): otherwise any site could log users out with a link. A `client_id` that isn't the hint's audience is refused.
+
+## Dynamic Client Registration
+
+```python
+from neozen.web.oidc import RegistrationEndpoint
+
+endpoint = RegistrationEndpoint(client_service)
+response = await endpoint({
+    "redirect_uris": ["https://app.example.com/callback"],
+    "client_name": "My App",
+})
+# Returns client_id, client_secret, etc.
+```
+
+`registration_reply(endpoint, body)` gives the HTTP answer: 201 with the credentials and `Cache-Control: no-store`, or 400 with the RFC 7591 error.
+
+Registration accepts only the `code` response type and the `client_secret_basic` and `client_secret_post` authentication methods (`none` for native clients). It accepts https redirect URIs, and http ones only on a loopback host (`localhost`, `127.0.0.1`, `::1`). A native client (`"application_type": "native"`) can also use a private-use scheme in reverse-domain form, such as `com.example.app:/callback`. A client can register only for the scopes in `allowed_scopes` (by default `openid profile email`), and gets all of them when it asks for none.
+
+The endpoint is not authenticated: restrict access to it, for instance with an initial access token, before exposing it.
+
+## CORS
+
+```python
+from neozen.web.oidc.cors import collect_allowed_origins
+
+origins = await collect_allowed_origins(client_service)
+# Use as CORS middleware allowed_origins
+```
+
+Every active client's redirect URIs become allowed origins, including those of dynamically registered clients. Don't allow credentials (cookies) in that CORS configuration: the token, UserInfo and JWKS endpoints don't need them.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/scim/
+
+# SCIM 2.0
+
+NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management) for enterprise identity provisioning. This lets external identity providers (Okta, Azure AD, OneLogin, etc.) automatically create, update, and deprovision users in your application.
+
+[scim]: https://datatracker.ietf.org/doc/html/rfc7644
+
+## Quick Start
+
+```python
+from neozen.core.scim import SCIMUserService, SCIMGroupService
+from neozen.web.scim import (
+    UsersEndpoint,
+    GroupsEndpoint,
+    DiscoveryEndpoints,
+)
+
+# Implement adapters that bridge your User/Group models to SCIM
+class MyUserAdapter:
+    async def create(self, user): ...
+    async def get(self, user_id): ...
+    async def get_by_username(self, user_name): ...
+    async def update(self, user_id, user): ...
+    async def delete(self, user_id): ...
+    async def list_all(self): ...
+
+# Wire it up
+user_service = SCIMUserService(
+    adapter=MyUserAdapter(),
+    base_url="https://api.example.com/scim/v2",
+)
+
+users_endpoint = UsersEndpoint(user_service)
+discovery = DiscoveryEndpoints()
+
+# Use in your framework's routes:
+#   GET /Users -> users_endpoint.list(query_params)
+#   GET /Users/{id} -> users_endpoint.get(id)
+#   POST /Users -> users_endpoint.create(json_body)
+#   PUT /Users/{id} -> users_endpoint.replace(id, json_body)
+#   DELETE /Users/{id} -> users_endpoint.delete(id)
+#   GET /ServiceProviderConfig -> discovery.service_provider_config_handler()
+```
+
+## Resources
+
+NeoZen ships with the standard SCIM 2.0 User and Group schemas:
+
+```python
+from neozen.core.scim import User, Group, Email, Name, GroupMember
+
+user = User(
+    user_name="alice",
+    display_name="Alice Smith",
+    name=Name(given_name="Alice", family_name="Smith"),
+    emails=[Email(value="alice@example.com", primary=True)],
+    active=True,
+)
+
+group = Group(
+    display_name="Engineers",
+    members=[GroupMember(value="user_1", display="Alice", type="User")],
+)
+```
+
+## Filtering
+
+NeoZen includes a SCIM filter parser that supports:
+
+| Operator | Meaning | Example |
+|----------|---------|---------|
+| `eq` | equals (case-insensitive for strings) | `userName eq "alice"` |
+| `ne` | not equals | `active ne false` |
+| `co` | contains | `userName co "ali"` |
+| `sw` | starts with | `userName sw "ali"` |
+| `ew` | ends with | `userName ew "ice"` |
+| `gt`, `ge`, `lt`, `le` | comparison | `count gt 5` |
+| `pr` | present | `displayName pr` |
+| `and`, `or`, `not` | logical | `active eq true and userName sw "a"` |
+
+```python
+result = await user_service.list_users(
+    filter_expr='userName sw "alice" and active eq true',
+    start_index=1,
+    count=10,
+)
+```
+
+## Discovery
+
+The discovery endpoints expose:
+
+- `/ServiceProviderConfig` -- features (filter, patch, sort, bulk, ...)
+- `/ResourceTypes` -- User and Group resource type descriptors
+- `/Schemas` -- attribute schemas for each resource type
+
+```python
+from neozen.web.scim import DiscoveryEndpoints, ServiceProviderConfig
+
+config = ServiceProviderConfig(
+    patch_supported=False,
+    bulk_supported=False,
+    filter_supported=True,
+    change_password_supported=True,
+)
+discovery = DiscoveryEndpoints(service_provider_config=config)
+```
+
+## Errors
+
+SCIM errors follow [RFC 7644 Section 3.12][scim-errors]:
+
+[scim-errors]: https://datatracker.ietf.org/doc/html/rfc7644#section-3.12
+
+```python
+from neozen.core.scim import SCIMNotFoundError, SCIMUniquenessError
+
+try:
+    user = await users_endpoint.get("missing")
+except SCIMNotFoundError as e:
+    body = e.to_response()  # SCIM error JSON
+    status = e.status        # 404
+```
+
+## Authentication
+
+SCIM endpoints should be protected with OAuth 2.0 bearer token authentication. Use `OAuthTokenService.introspect_access_token` to verify tokens before passing requests to the SCIM endpoints.
+
+---
+
+Source: https://neozen.lab.abilian.com/guides/ldap/
+
+# LDAP Backend
+
+NeoZen can use LDAP/Active Directory as a read-mostly subject store with bind-based password authentication. The LDAP backend is built on [ldap3][ldap3] (pure Python, no C dependencies).
+
+[ldap3]: https://ldap3.readthedocs.io/
+
+## Installation
+
+```bash
+uv add "neozen[ldap]"
+```
+
+## Configuration
+
+```python
+from neozen.storage.ldap import LDAPConfig, LDAPAttributeMap
+
+config = LDAPConfig(
+    url="ldap://ldap.example.com",
+    bind_dn="cn=admin,dc=example,dc=com",
+    bind_password="secret",
+    base_dn="ou=people,dc=example,dc=com",
+    user_filter="(objectClass=inetOrgPerson)",
+)
+```
+
+For non-standard schemas (e.g., Active Directory), override the attribute map:
+
+```python
+ad_config = LDAPConfig(
+    url="ldaps://ad.example.com",
+    bind_dn="CN=svc,OU=Service Accounts,DC=example,DC=com",
+    bind_password="secret",
+    base_dn="OU=Users,DC=example,DC=com",
+    user_filter="(&(objectClass=user)(objectCategory=person))",
+    attribute_map=LDAPAttributeMap(
+        id="objectGUID",
+        username="sAMAccountName",
+        email="mail",
+        display_name="displayName",
+        given_name="givenName",
+        family_name="sn",
+    ),
+)
+```
+
+## Looking Up Users
+
+`LDAPSubjectRepository` implements `ReadableRepositoryProtocol`:
+
+```python
+from neozen.storage.ldap import LDAPSubjectRepository
+
+repository = LDAPSubjectRepository(config)
+
+# Look up by email
+user = await repository.get_one_by(email="alice@example.com")
+print(user.display_name, user.dn)
+
+# Look up by username
+user = await repository.get_one_by(username="alice")
+
+# List all users
+users = await repository.get_many_by(limit=100)
+
+# Count
+total = await repository.count()
+```
+
+## Authentication
+
+The `authenticate_user` helper performs LDAP bind authentication:
+
+```python
+from neozen.storage.ldap import authenticate_user
+
+user = await authenticate_user(
+    config,
+    "alice@example.com",
+    "user-password",
+)
+
+if user is None:
+    # Either unknown user or wrong password.
+    # The function returns None for both to prevent enumeration.
+    raise InvalidCredentialsError()
+
+# user.email, user.username, user.dn are populated
+```
+
+## How It Works
+
+1. The bind DN/password are used to search the directory for the user
+2. If found, NeoZen attempts to bind as that user with the supplied password
+3. A successful bind means the password is correct
+4. The bound connection is then closed (no session is kept open)
+
+## Read-Only by Default
+
+Write operations (`create`, `update_obj`, `delete`) raise `NotImplementedError` by default. Many LDAP deployments are read-only from the application's perspective. To add write support, subclass `LDAPSubjectRepository` and implement the methods using ldap3's `add()`, `modify()`, and `delete()` operations.
+
+## Filter Building
+
+`LDAPSubjectRepository` turns keyword arguments into RFC 4515 search filters, as follows:
+
+| Kwarg | LDAP filter |
+|-------|-------------|
+| `email="a@b.com"` | `(mail=a@b.com)` |
+| `username="alice"` | `(uid=alice)` |
+| `id="alice"` | `(uid=alice)` |
+
+Special characters in values (`*`, `(`, `)`, `\`, `\x00`) are escaped per RFC 4515 to prevent LDAP injection.
+
+## Limitations and Future Work
+
+- **Read-only by default** -- override for write support
+- **No connection pooling** -- each operation opens a fresh connection. For high-throughput use, wrap in a pooling layer.
+- **No group support yet** -- only Subject lookups
+- **No schema discovery** -- attribute mapping is configured manually
+
+---
+
+Source: https://neozen.lab.abilian.com/developers/
+
+# Developers
+
+How NeoZen is built, for contributors and for anyone extending it with their own factors or storage.
+
+- [Architecture](https://neozen.lab.abilian.com/developers/overview/): design principles and package structure
+- [Factor Protocols](https://neozen.lab.abilian.com/developers/factors/): the protocols a sign-in factor implements
+- [Storage Abstraction](https://neozen.lab.abilian.com/developers/storage/): the repository protocol and its backends
+
+---
+
+Source: https://neozen.lab.abilian.com/developers/overview/
+
+# Architecture Overview
+
+## Design Principles
+
+1. **Framework-agnostic core** -- All authentication logic lives in `neozen.core`, with no framework imports. Framework-specific code lives in `neozen.ext`.
+
+2. **Protocol-based** -- Components depend on protocols (interfaces), not implementations. Storage, email sending, password hashing are all pluggable.
+
+3. **Functional core / imperative shell** -- Pure logic in the core, I/O at the edges. Factors, policies, and validators are stateless functions operating on data.
+
+4. **Frozen dataclasses** -- Configuration and models use `@dataclass(frozen=True)` for immutability.
+
+## Package Structure
+
+```
+src/neozen/
+├── core/                   # Framework-agnostic core
+│   ├── factors/            # Password, TOTP, WebAuthn, Magic Link
+│   ├── identifiers/        # Email, Username, Phone
+│   ├── session/            # Session management
+│   ├── authz/              # RBAC, permissions, policies
+│   ├── oauth/              # OAuth 2.1 server
+│   ├── oauth_client/       # Social login (Google, GitHub)
+│   ├── email/              # Email sender protocol + implementations
+│   ├── security/           # Rate limiting, account lockout
+│   ├── audit/              # Audit logging
+│   ├── events/             # Event bus
+│   ├── recovery/           # Password reset
+│   ├── verification/       # Email verification
+│   └── crypto.py           # Token generation, HMAC hashing
+├── storage/
+│   └── sqlalchemy/         # SQLAlchemy repositories + models
+├── ext/
+│   ├── flask/              # Flask extension
+│   ├── starlette/          # Starlette middleware
+│   └── litestar/           # Litestar plugin
+├── admin/                  # Admin console (services + UI)
+└── cli/                    # Command-line interface
+```
+
+## Data Flow
+
+```
+Request ──> Framework Extension ──> Core Factor ──> Storage
+                   │                    │               │
+                   │                    ▼               │
+                   │              Verify / Create       │
+                   │                    │               │
+                   ◀────────────────────◀───────────────┘
+                   │
+              Response (session token, redirect, etc.)
+```
+
+## Key Abstractions
+
+### RepositoryProtocol
+
+All storage operations go through protocols:
+
+```python
+class ReadableRepositoryProtocol[Model](Protocol):
+    async def get_one_by(self, **filters) -> Model: ...
+    async def get_many_by(self, **filters) -> list[Model]: ...
+
+class WritableRepositoryProtocol[Model](Protocol):
+    async def create(self, **data) -> Model: ...
+    async def update_obj(self, obj, **data) -> Model: ...
+
+class RepositoryProtocol[Model](
+    ReadableRepositoryProtocol[Model],
+    WritableRepositoryProtocol[Model],
+): ...
+```
+
+### FactorProtocol
+
+Authentication methods implement one of three protocols:
+
+- `AuthenticatingFactorProtocol` -- single-step (password)
+- `ChallengingFactorProtocol` -- two-step (WebAuthn, magic link)
+- `EnrollableFactorProtocol` -- requires setup (TOTP)
+
+See [Factor Protocols](https://neozen.lab.abilian.com/developers/factors/) for details.
+
+### EmailSenderProtocol
+
+```python
+class EmailSenderProtocol(Protocol):
+    async def send(self, message: EmailMessage) -> None: ...
+```
+
+Implementations: `ConsoleEmailSender` (dev), `SMTPEmailSender` (prod).
+
+## Token Format
+
+All tokens follow a GitHub-inspired format:
+
+- 37 random characters (base62)
+- 6-character CRC32 checksum
+- Prefix identifying the token type
+
+| Prefix | Purpose |
+|--------|---------|
+| `nz_session_` | Session token |
+| `nz_ev_` | Email verification |
+| `nz_ml_` | Magic link |
+| `nz_pr_` | Password reset |
+| `nz_at_` | OAuth access token |
+| `nz_rt_` | OAuth refresh token |
+
+Only the HMAC-SHA256 hash is stored in the database.
+
+## Roadmap
+
+Planned for later 0.x releases:
+
+- SAML 2.0 service provider
+- Approval workflows
+- Temporal RBAC and just-in-time elevation
+- OIDC and SCIM endpoints mounted into `neozen serve` (the library supports both today)
+
+Planned for a future major version: multi-tenancy, and a SAML 2.0 identity provider.
+
+---
+
+Source: https://neozen.lab.abilian.com/developers/factors/
+
+# Factor Protocols
+
+Authentication factors are the pluggable methods NeoZen uses to verify identity. Each factor implements one of three protocols depending on its authentication flow.
+
+## Protocol Hierarchy
+
+```
+FactorProtocol (base)
+├── AuthenticatingFactorProtocol    -- single-step auth
+├── ChallengingFactorProtocol       -- two-step challenge-response
+└── EnrollableFactorProtocol        -- requires setup before use
+```
+
+## FactorProtocol (Base)
+
+All factors share these properties and methods:
+
+```python
+class FactorProtocol(Protocol):
+    @property
+    def factor_id(self) -> str:
+        """Unique ID: 'password', 'totp', 'magic_link', etc."""
+
+    @property
+    def display_name(self) -> str:
+        """Human-readable: 'Password', 'Authenticator App', etc."""
+
+    @property
+    def factor_type(self) -> str:
+        """'knowledge' | 'possession' | 'inherence'"""
+
+    async def is_enrolled(self, subject_id: str) -> bool:
+        """Whether the subject has this factor set up."""
+
+    async def supports_subject(self, subject_id: str) -> bool:
+        """Whether this factor can be used by the subject."""
+```
+
+## AuthenticatingFactorProtocol
+
+Single-step factors implement this protocol: the credential exists before sign-in.
+
+```python
+class AuthenticatingFactorProtocol(FactorProtocol, Protocol):
+    async def authenticate(
+        self, subject_id: str, credential: Any, **kwargs
+    ) -> bool:
+        """Verify the credential. Returns True on success."""
+```
+
+**Used by**: `PasswordFactor`
+
+## ChallengingFactorProtocol
+
+For two-step flows where a challenge must be issued before authentication can proceed.
+
+```python
+class ChallengingFactorProtocol(FactorProtocol, Protocol):
+    async def begin_authentication(
+        self, subject_id: str, **kwargs
+    ) -> dict[str, Any]:
+        """Issue a challenge. Returns challenge data."""
+
+    async def complete_authentication(
+        self, subject_id: str, response: Any, **kwargs
+    ) -> bool:
+        """Verify the response to the challenge."""
+```
+
+**Used by**: `MagicLinkFactor`, `WebAuthnFactor`
+
+## EnrollableFactorProtocol
+
+Factors that need explicit setup before use implement this protocol.
+
+```python
+class EnrollableFactorProtocol(FactorProtocol, Protocol):
+    async def begin_enrollment(
+        self, subject_id: str, **kwargs
+    ) -> dict[str, Any]:
+        """Start enrollment. Returns setup data (QR code, etc.)."""
+
+    async def complete_enrollment(
+        self, subject_id: str, verification: Any, **kwargs
+    ) -> bool:
+        """Verify and finalize enrollment."""
+
+    async def unenroll(self, subject_id: str) -> None:
+        """Remove this factor from a subject."""
+```
+
+**Used by**: `TOTPFactor`, `WebAuthnFactor`
+
+!!! note "Multiple protocols"
+    A factor can implement multiple protocols. `WebAuthnFactor` implements both `EnrollableFactorProtocol` (registration) and `ChallengingFactorProtocol` (authentication).
+
+## Built-in Factors
+
+| Factor | Protocols | Type | Description |
+|--------|-----------|------|-------------|
+| `PasswordFactor` | Authenticating | knowledge | Argon2id password verification |
+| `TOTPFactor` | Enrollable | possession | Authenticator app codes |
+| `WebAuthnFactor` | Enrollable + Challenging | possession | Passkeys / security keys |
+| `MagicLinkFactor` | Challenging | possession | Passwordless email links |
+
+## Factor Registry
+
+Register factors for discovery:
+
+```python
+from neozen.core.factors.registry import FactorRegistry
+
+registry = FactorRegistry()
+registry.register(password_factor)
+registry.register(totp_factor)
+registry.register(magic_link_factor)
+
+# Look up by ID
+factor = registry.get("password")
+challenging = registry.get_challenging_factor("magic_link")
+```
+
+## Creating a Custom Factor
+
+```python
+from neozen.core.factors.protocol import AuthenticatingFactorProtocol
+
+class PINFactor:
+    @property
+    def factor_id(self) -> str:
+        return "pin"
+
+    @property
+    def display_name(self) -> str:
+        return "PIN Code"
+
+    @property
+    def factor_type(self) -> str:
+        return "knowledge"
+
+    async def is_enrolled(self, subject_id: str) -> bool:
+        return await self.pin_repo.exists(subject_id=subject_id)
+
+    async def supports_subject(self, subject_id: str) -> bool:
+        return True
+
+    async def authenticate(
+        self, subject_id: str, credential: str, **kwargs
+    ) -> bool:
+        stored = await self.pin_repo.get_one_by(subject_id=subject_id)
+        return hmac.compare_digest(credential, stored.pin_hash)
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/developers/storage/
+
+# Storage Abstraction
+
+NeoZen uses protocol-based storage so any database backend can be used. The primary implementation is SQLAlchemy 2.0 with async support.
+
+## Repository Protocols
+
+The repository abstraction is split into three levels:
+
+### ReadableRepositoryProtocol
+
+Components that only need lookups depend on this protocol:
+
+```python
+class ReadableRepositoryProtocol[Model](Protocol):
+    async def get_one_by(self, **filters) -> Model:
+        """Get one object. Raises DoesNotExist if not found."""
+
+    async def get_many_by(
+        self, *, offset: int = 0, limit: int | None = None, **filters
+    ) -> list[Model]:
+        """Get multiple objects with pagination."""
+
+    async def count(self, **filters) -> int:
+        """Count matching objects."""
+
+    async def exists(self, **filters) -> bool:
+        """Check existence."""
+```
+
+### WritableRepositoryProtocol
+
+Components that need mutations depend on this protocol:
+
+```python
+class WritableRepositoryProtocol[Model](Protocol):
+    async def create(self, **data) -> Model: ...
+    async def update_obj(self, obj: Model, **data) -> Model: ...
+    async def delete(self, obj: Model) -> None: ...
+```
+
+### RepositoryProtocol
+
+This protocol combines the two, and stays backwards compatible:
+
+```python
+class RepositoryProtocol[Model](
+    ReadableRepositoryProtocol[Model],
+    WritableRepositoryProtocol[Model],
+    Protocol,
+):
+    model_type: type[Model]
+```
+
+All three are `@runtime_checkable`, so you can use `isinstance()` checks at runtime.
+
+## Why Split?
+
+The split addresses a common integration pain point: `PasswordFactor` only calls `get_one_by` and `update_obj`, but the old monolithic protocol required implementing 7 methods. Now consumers can implement just `ReadableRepositoryProtocol` or `WritableRepositoryProtocol` depending on what's needed.
+
+## SQLAlchemy Implementation
+
+NeoZen ships with a full SQLAlchemy implementation using Advanced Alchemy's repository pattern:
+
+```python
+from neozen.storage.sqlalchemy.repositories import (
+    SubjectRepository,
+    SessionRepository,
+    RoleRepository,
+)
+from neozen.storage.sqlalchemy.base import Base
+
+# Create tables
+async with engine.begin() as conn:
+    await conn.run_sync(Base.metadata.create_all)
+
+# Use repositories
+async with session_factory() as db_session:
+    repo = SubjectRepository(session=db_session)
+    subject = await repo.get_one_by(email="alice@example.com")
+```
+
+### Available Repositories
+
+| Repository | Model | Table |
+|-----------|-------|-------|
+| `SubjectRepository` | `Subject` | `subjects` |
+| `SessionRepository` | `Session` | `sessions` |
+| `RoleRepository` | `Role` | `roles` |
+| `RoleAssignmentRepository` | `RoleAssignment` | `role_assignments` |
+| `EmailVerificationTokenRepository` | `EmailVerificationToken` | `email_verification_tokens` |
+| `PasswordResetTokenRepository` | `PasswordResetToken` | `password_reset_tokens` |
+| `MagicLinkTokenRepository` | `MagicLinkToken` | `magic_link_tokens` |
+| `LoginAttemptRepository` | `LoginAttempt` | `login_attempts` |
+| `AuditLogRepository` | `AuditLog` | `audit_logs` |
+
+## Writing an Adapter
+
+If you have your own ORM models, write an adapter:
+
+```python
+from neozen.core.repository import DoesNotExist
+
+class UserRepoAdapter:
+    def __init__(self, my_repo):
+        self._repo = my_repo
+
+    async def get_one_by(self, **filters):
+        result = await self._repo.find_one(**filters)
+        if result is None:
+            raise DoesNotExist()
+        return result
+
+    async def update_obj(self, obj, **data):
+        for k, v in data.items():
+            setattr(obj, k, v)
+        await self._repo.save(obj)
+        return obj
+```
+
+See [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/) for a complete example.
+
+---
+
+Source: https://neozen.lab.abilian.com/performance/
+
+# Performance
+
+NeoZen's hot paths are benchmarked by `bench/run.py`, in the repository. It times each operation against SQLite on disk, so storage I/O is included, and reports the median and the 95th percentile.
+
+```bash
+uv run python bench/run.py            # every benchmark
+uv run python bench/run.py oauth scim # only those whose name matches
+```
+
+## Baseline
+
+Measured on 2026-10-29, NeoZen 0.9.1, on an Apple M1 (8 cores, 16 GB), macOS 14.8, Python 3.12.14, SQLAlchemy 2.0.49 with aiosqlite. Times are for one operation, in milliseconds.
+
+| Benchmark | What one operation does | Median | p95 |
+|-----------|-------------------------|-------:|----:|
+| `password_hash` | Hash a password with Argon2id (`PasswordHash.recommended()`) | 54.9 | 90.6 |
+| `password_verify` | Verify a password against its Argon2id hash | 54.4 | 74.5 |
+| `magic_link` | Issue a magic link (store the token, send the email), then sign in with it | 4.3 | 12.3 |
+| `oauth_code_flow` | Authorization request with an existing grant, then the token exchange, PKCE S256, public client | 3.4 | 5.4 |
+| `scim_list` | `GET /Users` with a two-clause filter over 1,000 users, one page of 100 | 2.9 | 3.3 |
+| `permission_check` | `has_permission` for a subject with five roles, the match in the last | 0.6 | 1.0 |
+
+Argon2 dominates anything that checks a password, on purpose: its cost is what makes a stolen hash expensive to crack. A confidential OAuth client pays it too, since its secret is stored the same way, so its token exchange takes about 55 ms more than the public client's above.
+
+Run the benchmarks on your own hardware before sizing a deployment: the numbers above only compare one NeoZen version with the next.
+
+## Database queries
+
+The admin console's pages and the permission check run a fixed number of queries, whatever the size of the tables: lists are filtered, sorted and paged in the database, counts are computed there, and related rows come from joins. `tests/b_integration/admin/test_admin_queries.py` checks it, by counting the statements each operation sends with small and larger data sets.
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/
+
+# Reference
+
+- [Configuration](https://neozen.lab.abilian.com/reference/configuration/): every setting, with its default
+- [Factors](https://neozen.lab.abilian.com/reference/factors/): the sign-in factors and their options
+- [Session Management](https://neozen.lab.abilian.com/reference/sessions/)
+- [Authorization](https://neozen.lab.abilian.com/reference/authorization/): roles, permissions and policies
+- [Email](https://neozen.lab.abilian.com/reference/email/): providers and templates
+- [OAuth Client](https://neozen.lab.abilian.com/reference/oauth-client/): social login providers
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/configuration/
+
+# Configuration Reference
+
+## Session Configuration
+
+Passed to `SessionService` (`SessionServiceFactory` uses the defaults):
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `token_prefix` | `nz_session_` | Prefix for session tokens |
+| `session_lifetime_seconds` | `604800` (7 days) | Maximum session duration |
+| `sliding_window_seconds` | `3600` (1 hour) | Extension on activity (None to disable) |
+| `max_sessions_per_subject` | None (unlimited) | Maximum concurrent sessions |
+
+## Password Factor
+
+`PasswordFactor` accepts a `PasswordHasherProtocol` implementation. The recommended hasher is `pwdlib.PasswordHash.recommended()` which uses Argon2id.
+
+Password policy is enforced at the application level. NeoZen provides `PasswordPolicy` for validation:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `min_length` | 8 | Minimum password length |
+| `max_length` | 128 | Maximum password length |
+| `require_uppercase` | false | Require uppercase letter |
+| `require_lowercase` | false | Require lowercase letter |
+| `require_digit` | false | Require digit |
+| `require_special` | false | Require special character |
+
+## Magic Link Configuration
+
+`MagicLinkConfig` (frozen dataclass):
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `token_lifetime` | 15 minutes | Token validity period |
+| `max_pending_per_subject` | 3 | Max pending tokens (rate limit) |
+| `rate_limit_window` | 1 hour | Rate limit window |
+| `token_prefix` | `nz_ml_` | Token prefix |
+| `link_base_url` | `""` (required) | Base URL for verify endpoint |
+
+## TOTP Configuration
+
+`TOTPConfig` (frozen dataclass):
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `issuer` | (required) | App name in authenticator |
+| `digits` | 6 | OTP code length |
+| `interval` | 30 | Code rotation (seconds) |
+| `backup_code_count` | 8 | Number of backup codes |
+| `backup_code_length` | 8 | Backup code length |
+
+## Password Reset Configuration
+
+`PasswordResetConfig` (frozen dataclass):
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `token_lifetime` | 1 hour | Reset token validity |
+| `max_pending_requests` | 3 | Max pending resets per subject |
+| `rate_limit_window` | 24 hours | Rate limit window |
+| `token_prefix` | `nz_pr_` | Token prefix |
+
+## Rate Limiting
+
+`RateLimitConfig`:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `max_attempts` | 5 | Max attempts in window |
+| `window_seconds` | 60 | Time window |
+
+## Account Lockout
+
+`LockoutConfig`:
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `max_attempts` | 5 | Failures before lockout |
+| `lockout_duration_seconds` | 300 | Lockout period |
+| `progressive` | true | Increase duration on repeat lockouts |
+
+## OAuth Server
+
+The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into configured services: `create_oauth_token_service(...)`, `create_authorization_endpoint(...)`, `create_id_token_generator()` and `create_discovery_metadata(base_url)`. They raise `ConfigError` unless `enabled = true`. Token and code hashes are keyed with `security.secret_key`.
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `enabled` | false | Allow the factory to build OAuth services |
+| `issuer` | unset | The server's identifier: `iss` of ID tokens and JWT access tokens, and the discovery issuer |
+| `access_token_lifetime` | `1h` | Access token validity |
+| `refresh_token_lifetime` | `30d` | Refresh token validity |
+| `authorization_code_lifetime` | `10m` | Authorization code validity |
+| `require_pkce` | true | When false, confidential clients may skip PKCE. Public clients always need S256 |
+| `allow_refresh_token_rotation` | true | Issue a new refresh token on each refresh and revoke the old one. Public clients always rotate |
+| `jwt_access_tokens` | false | Issue RFC 9068 JWT access tokens (`typ: at+jwt`) instead of opaque ones; needs `issuer` and `jwt_audience` |
+| `jwt_audience` | unset | `aud` claim of JWT access tokens |
+| `jwt_algorithm` | `RS256` | Signing algorithm for ID tokens and JWT access tokens: `RS256` or `ES256` |
+
+One key manager signs ID tokens and JWT access tokens and backs the JWKS: the factory's `key_manager`. Pass a persistent `KeyManager` (signing with `jwt_algorithm`) to `NeoZenFactory(config, key_manager=...)` in production; the default in-memory one loses its keys on restart. JWT access tokens are still stored hashed, so introspection and revocation work as for opaque tokens.
+
+```toml
+[oauth_server]
+enabled = true
+issuer = "https://auth.example.com"
+access_token_lifetime = "15m"
+jwt_access_tokens = true
+jwt_audience = "https://api.example.com"
+jwt_algorithm = "ES256"
+```
+
+```python
+from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
+from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
+
+factory = NeoZenFactory(load_config(), key_manager=my_persistent_key_manager)
+token_service = factory.create_oauth_token_service(
+    client_repo, code_repo, access_token_repo, refresh_token_repo
+)
+authorization_endpoint = factory.create_authorization_endpoint(
+    client_service, grant_repo, code_repo
+)
+# Discovery and JWKS under /.well-known, so resource servers can verify tokens
+oidc_router = create_oidc_router(
+    DiscoveryEndpoint(factory.create_discovery_metadata("https://auth.example.com")),
+    JWKSEndpoint(factory.key_manager),
+)
+```
+
+Starlette and Flask have the same pair: `create_oauth_routes` / `create_oidc_routes` and `create_oauth_blueprint` / `create_oidc_blueprint`.
+
+## Token Prefixes
+
+| Prefix | Purpose |
+|--------|---------|
+| `nz_session_` | Session token |
+| `nz_ev_` | Email verification |
+| `nz_ml_` | Magic link |
+| `nz_pr_` | Password reset |
+| `nz_at_` | OAuth access token |
+| `nz_rt_` | OAuth refresh token |
+| `nz_ac_` | OAuth authorization code |
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/factors/
+
+# Factors Reference
+
+## PasswordFactor
+
+**Module**: `neozen.core.factors.password`
+
+**Protocol**: `AuthenticatingFactorProtocol`
+
+```python
+from neozen.core.factors.password import PasswordFactor, create_password_factor
+
+# Generic (type-safe with NeoZen models)
+factor = PasswordFactor(identifier, subject_storage, hasher)
+
+# Non-generic (for custom models)
+factor = create_password_factor(identifier, subject_storage, hasher)
+```
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `authenticate(payload)` | Verify `{"identifier": ..., "password": ...}` |
+| `enroll(subject, payload)` | Set initial password |
+| `change_password(subject, old, new)` | Change password (verifies old) |
+
+### Exceptions
+
+- `InvalidCredentialsError` -- wrong password or user not found
+- `PasswordFactorError` -- base exception for password errors
+
+### Security
+
+- Timing-safe comparison via `hmac.compare_digest`
+- Dummy hash on user-not-found to prevent timing attacks
+- Automatic hash upgrade on successful login
+
+---
+
+## MagicLinkFactor
+
+**Module**: `neozen.core.factors.magic_link`
+
+**Protocol**: `ChallengingFactorProtocol`
+
+```python
+from neozen.core.factors.magic_link import MagicLinkFactor, MagicLinkConfig
+
+factor = MagicLinkFactor(
+    config=MagicLinkConfig(link_base_url="https://app.com/verify"),
+    token_repository=token_repo,
+    subject_email_lookup=email_lookup,
+    email_sender=email_sender,
+    token_hash_key="secret",
+)
+```
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `begin_authentication(subject_id)` | Generate token, send email |
+| `complete_authentication(subject_id, response=token)` | Verify token |
+| `is_enrolled(subject_id)` | True if subject has an email |
+
+### Required Protocols
+
+- `MagicLinkTokenRepository` -- `create`, `get_by_hash`, `mark_used`, `count_pending`, `invalidate_all`
+- `SubjectEmailLookup` -- `get_email(subject_id)`, `subject_exists(subject_id)`
+- `EmailSenderProtocol` -- `send(EmailMessage)`
+
+---
+
+## TOTPFactor
+
+**Module**: `neozen.core.factors.totp`
+
+**Protocols**: `EnrollableFactorProtocol`
+
+```python
+from neozen.core.factors.totp import TOTPFactor, TOTPConfig
+
+factor = TOTPFactor(
+    config=TOTPConfig(issuer="My App"),
+    subject_repository=repo,
+    backup_code_repository=backup_repo,
+    hasher=password_hasher,
+)
+```
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `begin_enrollment(subject, account_name)` | Generate secret + QR code |
+| `confirm_enrollment(subject, code)` | Verify code and enable TOTP |
+| `authenticate(subject, code)` | Verify TOTP or backup code |
+| `unenroll(subject)` | Disable TOTP |
+
+### Dependencies
+
+Requires `pyotp` (`uv add "neozen[totp]"`). QR data URIs also need `qrcode`, which is optional.
+
+---
+
+## WebAuthnFactor
+
+**Module**: `neozen.core.factors.webauthn`
+
+**Protocols**: `EnrollableFactorProtocol` + `ChallengingFactorProtocol`
+
+```python
+from neozen.core.factors.webauthn import WebAuthnFactor, WebAuthnConfig
+
+factor = WebAuthnFactor(
+    config=WebAuthnConfig(
+        rp_id="localhost",
+        rp_name="My App",
+        origin="http://localhost:8000",
+    ),
+    credential_repository=cred_repo,
+    challenge_repository=challenge_repo,
+)
+```
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `begin_registration(subject_id)` | Generate registration options |
+| `complete_registration(subject_id, credential)` | Store credential |
+| `begin_authentication(subject_id)` | Generate authentication challenge |
+| `complete_authentication(subject_id, response)` | Verify assertion |
+
+### Dependencies
+
+Requires `py-webauthn` (`uv add "neozen[webauthn]"`).
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/sessions/
+
+# Session Management Reference
+
+**Module**: `neozen.core.session.service`
+
+## SessionService
+
+```python
+from neozen.core.session.service import SessionService
+
+service = SessionService(
+    storage=session_repo,
+    hash_key="your-secret-key",
+    token_prefix="nz_session_",
+    session_lifetime_seconds=604800,     # 7 days
+    sliding_window_seconds=3600,          # 1 hour
+    max_sessions_per_subject=None,        # unlimited
+)
+```
+
+In production, set `max_sessions_per_subject` to 5–10: enough for a user's devices, while a stolen password can't open sessions without limit. When a subject reaches the limit, signing in again ends its oldest session.
+
+### Methods
+
+| Method | Description | Returns |
+|--------|-------------|---------|
+| `create_session(subject_id, *, ip_address, user_agent)` | Start a new session | Plaintext token |
+| `validate_session(token, *, update_activity)` | Verify token, check expiry | Session record |
+| `revoke_session(token_hash)` | Revoke by hash | None |
+| `revoke_session_by_token(token)` | Revoke by plaintext token | None |
+| `revoke_all_sessions(subject_id)` | Revoke all for subject | Count revoked |
+| `list_sessions(subject_id, *, include_expired, include_revoked)` | List sessions | List of sessions |
+
+### Exceptions
+
+- `SessionNotFoundError` -- token not in storage
+- `SessionExpiredError` -- session past expiration
+- `SessionRevokedError` -- session was revoked
+
+## SessionServiceFactory
+
+This convenience wrapper manages the database session lifecycle:
+
+```python
+from neozen.storage.sqlalchemy import SessionServiceFactory
+
+factory = SessionServiceFactory(session_factory, secret_key)
+
+# Create
+token = await factory.create_session("user_123", ip_address="1.2.3.4")
+
+# Validate
+session = await factory.validate_session(token)
+
+# Revoke
+await factory.revoke_session_by_token(token)
+```
+
+## Session Model
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `token_hash` | str | HMAC-SHA256 hash (primary key) |
+| `subject_id` | str | Authenticated subject |
+| `ip_address` | str \| None | Client IP at creation |
+| `user_agent` | str \| None | Client user agent |
+| `created_at` | datetime | Session start |
+| `expires_at` | datetime | Expiration time |
+| `last_activity_at` | datetime | Last request |
+| `revoked_at` | datetime \| None | Revocation time |
+
+## Sliding Window
+
+When `sliding_window_seconds` is set, each successful `validate_session()` call extends `expires_at` by that duration (if the remaining time is less than the window).
+
+## Token Format
+
+Session tokens use the standard NeoZen token format:
+
+- Prefix: `nz_session_`
+- 37 random characters + 6-char CRC32 checksum
+- Only the HMAC-SHA256 hash is stored
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/authorization/
+
+# Authorization Reference
+
+**Module**: `neozen.core.authz`
+
+## Permission
+
+```python
+from neozen.core.authz.models import Permission
+
+perm = Permission.parse("user:read")
+perm = Permission.parse("document:write:own")
+wildcard = Permission.parse("*:*")
+```
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `resource` | str | Resource type (e.g., `user`, `document`) |
+| `action` | str | Action (e.g., `read`, `write`, `delete`) |
+| `scope` | str \| None | Optional scope (e.g., `own`, `team`) |
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `Permission.parse(s)` | Parse `resource:action[:scope]` string |
+| `perm.matches(other)` | Check if this permission grants `other` |
+
+Wildcards: `*:*` matches everything. `user:*` matches any user action.
+
+## Role
+
+```python
+from neozen.core.authz.models import Role
+
+role = Role(
+    id="role_editor",
+    name="editor",
+    permissions=frozenset([
+        Permission.parse("document:read"),
+        Permission.parse("document:write"),
+    ]),
+)
+```
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `id` | str | Unique identifier |
+| `name` | str | Role name |
+| `description` | str | Human-readable description |
+| `permissions` | frozenset[Permission] | Granted permissions |
+| `is_system` | bool | System role (cannot be deleted) |
+
+### Built-in Roles
+
+| Name | Permissions |
+|------|-------------|
+| `superuser` | `*:*` |
+| `admin` | `user:*`, `role:*`, `client:*` |
+| `user` | `user:read:own`, `user:write:own`, `session:*:own` |
+
+## RoleAssignment
+
+```python
+from neozen.core.authz.models import RoleAssignment, ScopeType
+
+assignment = RoleAssignment(
+    id="ra_1",
+    subject_id="user_123",
+    role_id="role_admin",
+    scope_type=ScopeType.GLOBAL,
+    granted_by="user_000",
+    expires_at=None,
+)
+```
+
+| Attribute | Type | Description |
+|-----------|------|-------------|
+| `id` | str | Unique identifier |
+| `subject_id` | str | Subject receiving the role |
+| `role_id` | str | Role being assigned |
+| `scope_type` | ScopeType | GLOBAL, TEAM, or RESOURCE |
+| `scope_id` | str \| None | Scope identifier (team/resource ID) |
+| `granted_by` | str \| None | Who granted the role |
+| `granted_at` | datetime | When granted |
+| `expires_at` | datetime \| None | Expiration (None = permanent) |
+
+### ScopeType
+
+| Value | Description |
+|-------|-------------|
+| `GLOBAL` | Applies everywhere |
+| `TEAM` | Scoped to a team |
+| `RESOURCE` | Scoped to a specific resource |
+
+## RoleServiceFactory
+
+```python
+from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
+
+role_service = RoleServiceFactory(session_factory)
+
+await role_service.assign_role("user_123", "admin")
+await role_service.revoke_role("user_123", "admin")
+
+roles = await get_subject_roles(session_factory, "user_123")
+# ["admin", "user"]
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/email/
+
+# Email Reference
+
+**Module**: `neozen.core.email`
+
+## EmailMessage
+
+```python
+from neozen.core.email.base import EmailMessage
+
+message = EmailMessage(
+    to="alice@example.com",
+    subject="Welcome!",
+    body_text="Hello, Alice!",
+    body_html="<p>Hello, <b>Alice</b>!</p>",
+)
+```
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `to` | str \| list[str] | (required) | Recipient(s) |
+| `subject` | str | (required) | Subject line |
+| `body_text` | str | (required) | Plain text body |
+| `body_html` | str \| None | None | HTML body |
+| `from_addr` | str \| None | None | Sender address |
+| `reply_to` | str \| None | None | Reply-to address |
+| `headers` | dict[str, str] | {} | Custom headers |
+
+## EmailSenderProtocol
+
+```python
+class EmailSenderProtocol(Protocol):
+    async def send(self, message: EmailMessage) -> None: ...
+```
+
+## ConsoleEmailSender
+
+Prints emails to stdout. Useful for development.
+
+```python
+from neozen.core.email.console import ConsoleEmailSender
+
+sender = ConsoleEmailSender()
+await sender.send(message)
+
+# Access sent messages (for testing)
+assert len(sender.sent_messages) == 1
+sender.clear_sent_messages()
+```
+
+Output:
+```
+============================================================
+EMAIL
+============================================================
+To: alice@example.com
+Subject: Welcome!
+------------------------------------------------------------
+Hello, Alice!
+============================================================
+```
+
+## SMTPEmailSender
+
+Sends via SMTP. Supports TLS/SSL and authentication.
+
+```python
+from neozen.core.email.smtp import SMTPEmailSender
+
+sender = SMTPEmailSender(
+    host="smtp.example.com",
+    port=587,
+    username="user",
+    password="pass",
+    use_tls=True,
+    default_from="noreply@example.com",
+)
+await sender.send(message)
+```
+
+## Custom Sender
+
+Implement `EmailSenderProtocol` for any email backend:
+
+```python
+class SESEmailSender:
+    def __init__(self, ses_client):
+        self._client = ses_client
+
+    async def send(self, message: EmailMessage) -> None:
+        await self._client.send_email(
+            Source=message.from_addr,
+            Destination={"ToAddresses": message.recipients},
+            Message={
+                "Subject": {"Data": message.subject},
+                "Body": {"Text": {"Data": message.body_text}},
+            },
+        )
+```
+
+---
+
+Source: https://neozen.lab.abilian.com/reference/oauth-client/
+
+# OAuth Client Reference
+
+**Module**: `neozen.core.oauth_client`
+
+The OAuth client handles social login flows with external providers (Google, GitHub, etc.).
+
+## OAuthClientService
+
+```python
+from neozen.core.oauth_client.service import OAuthClientService
+from neozen.core.oauth_client.providers.google import GoogleProvider
+from neozen.core.oauth_client.providers.github import GitHubProvider
+
+service = OAuthClientService(
+    social_account_repository=social_account_repo,
+    state_repository=state_repo,
+    http_client=httpx.AsyncClient(),
+)
+
+# Register providers
+service.register_provider(GoogleProvider(config=google_config, http_client=http))
+service.register_provider(GitHubProvider(config=github_config, http_client=http))
+```
+
+### Methods
+
+| Method | Description |
+|--------|-------------|
+| `begin_authorization(provider_id, redirect_uri)` | Start OAuth flow, returns URL + state |
+| `handle_callback(provider_id, code, state, redirect_uri)` | Exchange code for tokens + user info |
+| `create_social_account(subject_id, callback_result)` | Link account to subject |
+| `get_or_create_subject_id(callback_result)` | Find existing subject by social account |
+| `update_tokens(subject_id, provider_id, callback_result)` | Update stored tokens |
+| `refresh_access_token(provider_id, refresh_token)` | Refresh an expired access token |
+| `unlink_account(subject_id, provider_id)` | Remove social account link |
+| `get_linked_accounts(subject_id)` | List linked social accounts |
+
+## Authorization Flow
+
+### 1. Begin Authorization
+
+```python
+result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
+# result.authorization_url -- redirect the user here
+# result.state             -- stored for CSRF validation
+```
+
+### 2. Handle Callback
+
+```python
+callback = await service.handle_callback(
+    provider_id="google",
+    code=request.query_params["code"],
+    state=request.query_params["state"],
+    redirect_uri="https://app.com/callback",
+)
+# callback.user_info  -- OAuthUserInfo (email, name, avatar, etc.)
+# callback.tokens     -- OAuthTokens (access_token, refresh_token, etc.)
+```
+
+### 3. Link or Create Account
+
+```python
+subject_id, is_new = await service.get_or_create_subject_id(callback)
+
+if is_new:
+    # Create a new user in your app
+    subject_id = await create_user(callback.user_info)
+    await service.create_social_account(subject_id, callback)
+else:
+    # Update tokens for existing user
+    await service.update_tokens(subject_id, "google", callback)
+```
+
+## Token Refresh
+
+When an access token expires:
+
+```python
+new_tokens = await service.refresh_access_token("google", old_refresh_token)
+# new_tokens.access_token   -- fresh access token
+# new_tokens.refresh_token  -- new or original refresh token
+# new_tokens.expires_in     -- seconds until expiration
+```
+
+## Provider Configuration
+
+```python
+from neozen.core.oauth_client.models import OAuthProviderConfig
+
+config = OAuthProviderConfig(
+    provider_id="google",
+    display_name="Google",
+    authorization_endpoint="https://accounts.google.com/o/oauth2/v2/auth",
+    token_endpoint="https://oauth2.googleapis.com/token",
+    userinfo_endpoint="https://www.googleapis.com/oauth2/v3/userinfo",
+    client_id="your-client-id",
+    client_secret="your-client-secret",
+    scopes=["openid", "email", "profile"],
+    use_pkce=True,
+)
+```
+
+## Built-in Providers
+
+| Provider | Module | Scopes |
+|----------|--------|--------|
+| Google | `neozen.core.oauth_client.providers.google` | openid, email, profile |
+| GitHub | `neozen.core.oauth_client.providers.github` | user:email, read:user |
+
+## OAuthUserInfo
+
+Returned from `handle_callback()`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `provider_id` | str | Provider name |
+| `provider_user_id` | str | User ID at provider |
+| `email` | str \| None | Email address |
+| `email_verified` | bool | Whether email is verified |
+| `display_name` | str \| None | User's display name |
+| `avatar_url` | str \| None | Profile picture URL |
+| `raw_data` | dict | Full provider response |

@@ -1,0 +1,53 @@
+# NeoZen
+
+> NeoZen (AuthN + AuthZ) is an open-source authentication and authorization toolkit for Python. Embed it in a Flask, Litestar or Starlette app, or run it as a self-hosted identity provider (OpenID Connect, SCIM 2.0, admin console) in front of several apps.
+
+Things to know before writing code against NeoZen:
+
+- Status: 0.9.x. The API can still change before 1.0. Python 3.12.4 or later.
+- Install with `uv add neozen`. Extras add optional features: `postgres`, `password` (bcrypt migration), `totp`, `webauthn`, `phone`, `oauth-client` (social login), `oidc`, `ldap`, `flask`, `starlette`, `all`. SQLAlchemy, Litestar and Argon2 password hashing are in the core.
+- Framework adapters live in `neozen.ext.flask`, `neozen.ext.litestar` and `neozen.ext.starlette`. Business logic lives in `neozen.core`, framework-neutral HTTP handling in `neozen.web`, storage in `neozen.storage` (SQLAlchemy 2.0 async is the main backend).
+- Sessions are server-side database rows with sliding expiry, sent as an `HttpOnly` cookie or, for API clients on Litestar, as `Authorization: Bearer <session token>`.
+- Factors and identifiers work on your own user model through structural protocols. NeoZen's SQLAlchemy tables (sessions, roles, audit log, tokens) reference its `subjects` table, so an app that keeps its own user table links it to a subject by id.
+- Authorization is role-based, with permissions, roles scoped to a team or resource, and policies. NeoZen checks who may call a route; filtering queries by tenant stays with the application.
+- Async throughout; tests use `anyio`.
+
+## Get Started
+
+- [Get Started](https://neozen.lab.abilian.com/get-started/): the two ways to use NeoZen, as a library or as a service
+- [Installation](https://neozen.lab.abilian.com/get-started/installation/): the package, its extras and what each brings
+- [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/): password sign-in and sessions inside your own app, in five minutes
+- [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/): NeoZen as a standalone service with Docker Compose and its admin console
+
+## Guides
+
+- [Cheat Sheet](https://neozen.lab.abilian.com/guides/cheat-sheet/): the essential calls of the library path on one page
+- [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/): use your own user model and repositories, or keep your user table next to NeoZen's subjects
+- [Flask](https://neozen.lab.abilian.com/guides/flask/): the Flask extension, sign-in helpers, route protection and CSRF
+- [Litestar](https://neozen.lab.abilian.com/guides/litestar/): the Litestar plugin, guards, API clients with bearer tokens, CSRF and reverse proxies
+- [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles, permissions, scoped role assignments and policies
+- [Magic Links](https://neozen.lab.abilian.com/guides/magic-link/): passwordless sign-in by email link
+- [TOTP / MFA](https://neozen.lab.abilian.com/guides/totp/): authenticator-app codes as a second factor, with backup codes
+- [Email OTP](https://neozen.lab.abilian.com/guides/email-otp/): sign-in or step-up with codes sent by email
+- [Groups & Invitations](https://neozen.lab.abilian.com/guides/groups/): groups with owner, admin and member roles, and email invitations
+- [OpenID Connect Provider](https://neozen.lab.abilian.com/guides/oidc/): OAuth 2.1 and OIDC provider (discovery, JWKS, ID tokens, consent, logout, client registration), and embedding it in a host application
+
+## Reference
+
+- [Configuration](https://neozen.lab.abilian.com/reference/configuration/): every setting, with its default
+- [Factors](https://neozen.lab.abilian.com/reference/factors/): the API of each sign-in factor
+- [Session Management](https://neozen.lab.abilian.com/reference/sessions/): `SessionService`, its methods and exceptions
+- [Authorization](https://neozen.lab.abilian.com/reference/authorization/): `RoleService`, permissions, scopes and policies
+- [Email](https://neozen.lab.abilian.com/reference/email/): email messages and senders (console, SMTP, your own)
+- [OAuth Client](https://neozen.lab.abilian.com/reference/oauth-client/): social login: the authorization flow, token refresh and provider configuration
+
+## Optional
+
+- [Features](https://neozen.lab.abilian.com/features/): what NeoZen does, feature by feature
+- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): user and group provisioning from Okta, Azure AD and other identity providers
+- [LDAP Backend](https://neozen.lab.abilian.com/guides/ldap/): LDAP or Active Directory as a subject store with bind authentication
+- [Architecture](https://neozen.lab.abilian.com/developers/overview/): how the core, web, adapter and storage layers fit together
+- [Factor Protocols](https://neozen.lab.abilian.com/developers/factors/): the protocols to implement a new sign-in factor
+- [Storage Abstraction](https://neozen.lab.abilian.com/developers/storage/): the repository protocols, to add a storage backend
+- [Performance](https://neozen.lab.abilian.com/performance/): benchmarks of the hot paths
+- [Full documentation in one file](https://neozen.lab.abilian.com/llms-full.txt): every page above, as Markdown

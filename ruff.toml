@@ -66,6 +66,9 @@ lint.extend-ignore = [
     "DTZ005",
     "S603",
 ]
+"docs/*.py" = [
+    "INP001",  # build scripts, not a package
+]
 "bench/**/*.py" = [
     "INP001",  # a script directory, not a package
     "RUF029",  # every benchmark shares one async signature
