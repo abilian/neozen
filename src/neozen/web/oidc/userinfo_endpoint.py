@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from neozen.core.oidc.claims import filter_claims_by_scopes
-
 if TYPE_CHECKING:
     from neozen.core.oauth.models import (
         OAuthAccessTokenModel,
@@ -140,7 +138,9 @@ class UserInfoEndpoint:
             )
 
         # Look up claims
-        subject_claims = await self.claims_provider.get_claims(subject_id, scopes)
+        subject_claims = await self.claims_provider.get_claims(
+            subject_id, scopes, client_id=str(introspection.get("client_id"))
+        )
         if subject_claims is None:
             raise UserInfoError(
                 error="invalid_token",
@@ -148,9 +148,7 @@ class UserInfoEndpoint:
                 status_code=401,
             )
 
-        # Convert and filter by scopes
-        all_claims = subject_claims.to_dict()
-        return filter_claims_by_scopes(all_claims, scopes)
+        return subject_claims.for_scopes(scopes)
 
     def _extract_bearer_token(self, authorization: str | None) -> str:
         """Extract the bearer token from the Authorization header."""

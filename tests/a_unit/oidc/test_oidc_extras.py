@@ -205,6 +205,8 @@ class MockClient(OAuthClientModel):
     is_active: bool = True
     created_at: datetime = dataclasses.field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime | None = None
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @pytest.fixture

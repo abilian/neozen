@@ -30,6 +30,8 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
+from neozen.core.oidc.claims import ClaimsProvider
+from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -118,10 +120,26 @@ def _create_revoke_handler(revocation_ep: RevocationEndpoint) -> typing.Callable
     return revoke_handler
 
 
+LoginRedirect = typing.Callable[[Request, dict[str, typing.Any]], Response]
+
+
+def _session_login_redirect(login_url: str) -> LoginRedirect:
+    """Default: stash the request in the session, redirect to `login_url`.
+
+    Requires session middleware (NeoZen's or Litestar's).
+    """
+
+    def redirect(request: Request, params: dict[str, typing.Any]) -> Response:
+        request.session["oauth_params"] = params
+        return Redirect(path=login_url)
+
+    return redirect
+
+
 def _create_authorize_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: SubjectGetter | None,
-    login_url: str,
+    login_redirect: LoginRedirect,
     consent_template_func: typing.Callable[[Request, typing.Any], Response] | None,
 ) -> typing.Callable:
     """Create the authorization endpoint GET handler."""
@@ -135,8 +153,7 @@ def _create_authorize_handler(
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            request.session["oauth_params"] = payload
-            return Redirect(path=login_url)
+            return login_redirect(request, payload)
         if isinstance(outcome, ConsentNeeded):
             if consent_template_func:
                 return consent_template_func(request, outcome.data)
@@ -186,8 +203,11 @@ def create_oauth_router[
     *,
     get_current_subject: SubjectGetter | None = None,
     login_url: str = "/login",
+    login_redirect: LoginRedirect | None = None,
     consent_template_func: typing.Callable[[Request, typing.Any], Response]
     | None = None,
+    id_token_generator: IDTokenGenerator | None = None,
+    claims_provider: ClaimsProvider | None = None,
     path: str = "/oauth",
 ) -> Router:
     """Create a Litestar Router for OAuth 2.1 server endpoints.
@@ -197,15 +217,32 @@ def create_oauth_router[
         token_service: Service for token operations.
         authorization_endpoint: Optional authorization endpoint.
         get_current_subject: Function to get current subject from request.
-        login_url: URL to redirect unauthenticated users.
+            It may return a `Subject` or the subject id as a string.
+        login_url: URL to redirect unauthenticated users (used by the
+            default `login_redirect`).
+        login_redirect: `(request, authorization_params) -> Response`,
+            called when nobody is signed in. The default stores the
+            parameters in `request.session["oauth_params"]` and redirects
+            to `login_url`, which needs session middleware; pass your own
+            to carry the request another way (for instance in a `next`
+            query parameter).
         consent_template_func: Function to render consent page.
+        id_token_generator: When set, the token endpoint returns an
+            `id_token` for requests with the `openid` scope.
+        claims_provider: Claims for the ID token (scope-filtered standard
+            claims plus the provider's `extra` claims).
         path: Router path prefix.
 
     Returns:
         Litestar Router with OAuth endpoints.
     """
     # Create endpoint adapters
-    token_ep = TokenEndpoint(token_service, client_service)
+    token_ep = TokenEndpoint(
+        token_service,
+        client_service,
+        id_token_generator=id_token_generator,
+        claims_provider=claims_provider,
+    )
     introspection_ep = IntrospectionEndpoint(
         client_service=client_service, token_service=token_service
     )
@@ -226,7 +263,7 @@ def create_oauth_router[
             _create_authorize_handler(
                 authorization_endpoint,
                 get_current_subject,
-                login_url,
+                login_redirect or _session_login_redirect(login_url),
                 consent_template_func,
             ),
             _create_authorize_consent_handler(
@@ -256,6 +293,7 @@ def create_oidc_router(discovery: DiscoveryEndpoint, jwks: JWKSEndpoint) -> Rout
 
 
 __all__ = [
+    "LoginRedirect",
     "create_oauth_router",
     "create_oidc_router",
     "parse_basic_auth",

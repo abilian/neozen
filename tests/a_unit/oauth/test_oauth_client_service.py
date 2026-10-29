@@ -43,6 +43,7 @@ class MockOAuthClient:
         self.is_active = is_active
         self.created_at = kwargs.get("created_at")
         self.updated_at = kwargs.get("updated_at")
+        self.backchannel_logout_uri = kwargs.get("backchannel_logout_uri")
 
     def get_redirect_uris(self) -> list[str]:
         return json.loads(self.redirect_uris)
@@ -165,6 +166,47 @@ class TestClientCreation:
         )
 
         assert client.allowed_grant_types == "authorization_code"
+
+
+@pytest.mark.anyio
+class TestBackchannelLogoutUri:
+    """A client's back-channel logout URI: set, replaced, removed, checked."""
+
+    async def test_set_replaced_and_removed(
+        self, client_service: OAuthClientService[MockOAuthClient]
+    ) -> None:
+        client, _ = await client_service.create_client(
+            client_name="Files",
+            redirect_uris=["https://app.com/callback"],
+            backchannel_logout_uri="https://app.com/logout",
+        )
+        assert client.backchannel_logout_uri == "https://app.com/logout"
+
+        kept = await client_service.update_client(client.client_id)
+        assert kept.backchannel_logout_uri == "https://app.com/logout"
+
+        moved = await client_service.update_client(
+            client.client_id, backchannel_logout_uri="https://app.com/bcl?x=1"
+        )
+        assert moved.backchannel_logout_uri == "https://app.com/bcl?x=1"
+
+        removed = await client_service.update_client(
+            client.client_id, backchannel_logout_uri=""
+        )
+        assert removed.backchannel_logout_uri is None
+
+    @pytest.mark.parametrize(
+        "uri", ["/logout", "ftp://app.com/logout", "https://app.com/logout#x"]
+    )
+    async def test_not_absolute_http_or_with_fragment_is_refused(
+        self, client_service: OAuthClientService[MockOAuthClient], uri: str
+    ) -> None:
+        with pytest.raises(ValueError, match="backchannel_logout_uri"):
+            await client_service.create_client(
+                client_name="Files",
+                redirect_uris=["https://app.com/callback"],
+                backchannel_logout_uri=uri,
+            )
 
 
 @pytest.mark.anyio

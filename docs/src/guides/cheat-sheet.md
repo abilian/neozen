@@ -18,7 +18,9 @@ from neozen.storage.sqlalchemy.base import Base
 engine = create_async_engine("sqlite+aiosqlite:///data/app.db")
 async with engine.begin() as conn:
     await conn.run_sync(Base.metadata.create_all)
-session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+session_factory = async_sessionmaker(
+    engine, class_=AsyncSession, expire_on_commit=False
+)
 ```
 
 ## Register a User
@@ -153,7 +155,13 @@ Permission.parse("*:*")  # superuser
 
 ```python
 from flask import Flask
-from neozen.ext.flask import NeoZen, current_user, login_required, login_user, logout_user
+from neozen.ext.flask import (
+    NeoZen,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
 from neozen.storage.sqlalchemy import create_subject_loader
 
 app = Flask(__name__)
@@ -165,6 +173,7 @@ neozen = NeoZen(
     subject_loader=create_subject_loader(session_factory),
 )
 
+
 @app.route("/login", methods=["POST"])
 def login():
     user = User.get_by_email(request.form["email"])
@@ -172,10 +181,12 @@ def login():
         login_user(user, remember=True)
         return redirect("/dashboard")
 
+
 @app.route("/dashboard")
 @login_required
 def dashboard():
     return f"Hello {current_user.email}"
+
 
 @app.route("/logout", methods=["POST"])
 @login_required
@@ -190,8 +201,12 @@ def logout():
 from litestar import Litestar, Request, get, post
 from litestar.response import Redirect
 from neozen.ext.litestar import (
-    NeoZenConfig, NeoZenPlugin,
-    get_current_user, login_required, login_user, logout_user,
+    NeoZenConfig,
+    NeoZenPlugin,
+    get_current_user,
+    login_required,
+    login_user,
+    logout_user,
 )
 
 neozen_config = NeoZenConfig(
@@ -199,6 +214,7 @@ neozen_config = NeoZenConfig(
     subject_loader=create_subject_loader(session_factory),
     cookie_secure=False,
 )
+
 
 @post("/login")
 async def login_submit(request: Request) -> Response:
@@ -208,10 +224,12 @@ async def login_submit(request: Request) -> Response:
     await login_user(request, response, subject)
     return response
 
+
 @get("/dashboard", guards=[login_required()])
 async def dashboard(request: Request) -> Response:
     user = await get_current_user(request)
     return Response(content=f"Hello {user.email}")
+
 
 app = Litestar(route_handlers=[...], plugins=[NeoZenPlugin(neozen_config)])
 ```
@@ -222,7 +240,9 @@ app = Litestar(route_handlers=[...], plugins=[NeoZenPlugin(neozen_config)])
 from neozen.core.oauth_client.service import OAuthClientService
 from neozen.core.oauth_client.providers.google import GoogleProvider
 
-service = OAuthClientService(social_account_repo, state_repo, http_client=httpx.AsyncClient())
+service = OAuthClientService(
+    social_account_repo, state_repo, http_client=httpx.AsyncClient()
+)
 service.register_provider(GoogleProvider(config=google_config, http_client=http))
 
 # Step 1: redirect user to provider
@@ -230,7 +250,9 @@ result = service.begin_authorization("google", redirect_uri="https://app.com/cal
 return redirect(result.authorization_url)
 
 # Step 2: handle callback
-callback = await service.handle_callback("google", code=code, state=state, redirect_uri=...)
+callback = await service.handle_callback(
+    "google", code=code, state=state, redirect_uri=...
+)
 subject_id, is_new = await service.get_or_create_subject_id(callback)
 
 # Refresh expired tokens
@@ -254,10 +276,12 @@ Adapter only needs `get_one_by(**filters)` and `update_obj(obj, **data)` for `Pa
 
 ```python
 from neozen.core.email.base import EmailMessage
-from neozen.core.email.console import ConsoleEmailSender   # dev
-from neozen.core.email.smtp import SMTPEmailSender         # prod
+from neozen.core.email.console import ConsoleEmailSender  # dev
+from neozen.core.email.smtp import SMTPEmailSender  # prod
 
-sender = SMTPEmailSender(host="smtp.example.com", port=587, username="u", password="p", use_tls=True)
+sender = SMTPEmailSender(
+    host="smtp.example.com", port=587, username="u", password="p", use_tls=True
+)
 await sender.send(EmailMessage(to="user@example.com", subject="Hello", body_text="Hi!"))
 ```
 
@@ -347,14 +371,18 @@ details = await service.accept_invitation(token, accepted_by=new_user_id)
 ```python
 from neozen.core.oidc import InMemoryKeyManager, IDTokenGenerator
 from neozen.web.oidc import (
-    DiscoveryEndpoint, JWKSEndpoint, UserInfoEndpoint,
-    EndSessionEndpoint, RegistrationEndpoint,
+    DiscoveryEndpoint,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+    EndSessionEndpoint,
+    RegistrationEndpoint,
 )
 from neozen.core.oidc.discovery import build_metadata_from_base_url
 
 key_manager = InMemoryKeyManager()
 id_token_gen = IDTokenGenerator(
-    key_manager=key_manager, issuer="https://auth.example.com",
+    key_manager=key_manager,
+    issuer="https://auth.example.com",
 )
 
 # Wire OIDC into the OAuth token endpoint
@@ -478,8 +506,11 @@ from neozen.core.oauth_client.providers.github import GitHubProvider
 from neozen.core.oidc import InMemoryKeyManager, IDTokenGenerator, DefaultClaimsProvider
 from neozen.core.oidc.discovery import build_metadata_from_base_url
 from neozen.web.oidc import (
-    DiscoveryEndpoint, JWKSEndpoint, UserInfoEndpoint,
-    EndSessionEndpoint, RegistrationEndpoint,
+    DiscoveryEndpoint,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+    EndSessionEndpoint,
+    RegistrationEndpoint,
 )
 
 # SCIM
@@ -495,9 +526,25 @@ from neozen.core.i18n import Translator, Catalog, builtin_translator, negotiate_
 # Storage
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
 from neozen.storage.sqlalchemy.base import Base
-from neozen.core.repository import DoesNotExist, ReadableRepositoryProtocol, WritableRepositoryProtocol
+from neozen.core.repository import (
+    DoesNotExist,
+    ReadableRepositoryProtocol,
+    WritableRepositoryProtocol,
+)
 
 # Framework extensions
-from neozen.ext.flask import NeoZen, current_user, login_required, login_user, logout_user
-from neozen.ext.litestar import NeoZenConfig, NeoZenPlugin, login_required, login_user, logout_user
+from neozen.ext.flask import (
+    NeoZen,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+from neozen.ext.litestar import (
+    NeoZenConfig,
+    NeoZenPlugin,
+    login_required,
+    login_user,
+    logout_user,
+)
 ```

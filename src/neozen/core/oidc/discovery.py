@@ -97,6 +97,11 @@ class OIDCProviderMetadata:
     request_uri_parameter_supported: bool = False
     require_request_uri_registration: bool = False
 
+    # OIDC Back-Channel Logout 1.0 §2.1: logout tokens identify the subject
+    # (`sub`), never a session (`sid`).
+    backchannel_logout_supported: bool = False
+    backchannel_logout_session_supported: bool = False
+
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable dictionary (omits None fields)."""
         result: dict[str, Any] = {}

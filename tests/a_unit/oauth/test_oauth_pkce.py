@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
+
 import pytest
 
 from neozen.core.oauth import (
+    CodeChallengeMethod,
     PKCEVerificationFailedError,
     compute_s256_challenge,
     verify_pkce,
@@ -70,3 +73,41 @@ class TestVerifyPkce:
     def test_unsupported_method_raises_error(self) -> None:
         with pytest.raises(PKCEVerificationFailedError):
             verify_pkce("verifier", "challenge", "unsupported")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("method", "challenge"),
+        [
+            ("plain", "test_verifier_43_chars_long_xxxxxxxxxxxx"),
+            ("S256", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+        ],
+    )
+    def test_comparison_is_constant_time(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        method: CodeChallengeMethod,
+        challenge: str,
+    ) -> None:
+        """Audit 0.9 #2: both branches compare with hmac.compare_digest."""
+        calls: list[tuple[object, object]] = []
+        real = hmac.compare_digest
+
+        def spy(a: bytes, b: bytes) -> bool:
+            calls.append((a, b))
+            return real(a, b)
+
+        monkeypatch.setattr(hmac, "compare_digest", spy)
+        with pytest.raises(PKCEVerificationFailedError):
+            verify_pkce(
+                "wrong_verifier_43_chars_xxxxxxxxxxxxxxxxxxxx", challenge, method
+            )
+        assert len(calls) == 1
+
+    @pytest.mark.parametrize("method", ["plain", "S256"])
+    def test_non_ascii_input_fails_verification(
+        self, method: CodeChallengeMethod
+    ) -> None:
+        """A non-ASCII verifier or challenge is a failed check, not a crash."""
+        with pytest.raises(PKCEVerificationFailedError):
+            verify_pkce("vérifier" * 6, "vérifier" * 6, method)
+        with pytest.raises(PKCEVerificationFailedError):
+            verify_pkce("verifier" * 6, "chällenge" * 5, method)

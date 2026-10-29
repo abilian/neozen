@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Column, MetaData, PrimaryKeyConstraint, String, Table
 
-# The package's __init__, imported with this module, registers every table.
+# Every model module, so Base.metadata holds NeoZen's whole schema.
+from neozen.storage.sqlalchemy import (  # noqa: F401  side-effect: register models
+    models,
+    oauth_models,
+    security_models,
+)
 from neozen.storage.sqlalchemy.base import Base
 
 if TYPE_CHECKING:
@@ -16,7 +21,7 @@ if TYPE_CHECKING:
 
 # The Alembic revision the models describe. A test keeps it equal to the
 # head of `migrations/versions/`.
-SCHEMA_REVISION = "0_9_1_rate_limit_locks"
+SCHEMA_REVISION = "0_10_oauth_client_options"
 
 # Alembic's own bookkeeping table, as `alembic stamp` creates it.
 _VERSION_TABLE = Table(

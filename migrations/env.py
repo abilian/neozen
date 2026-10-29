@@ -21,7 +21,7 @@ from sqlalchemy import engine_from_config, pool
 
 # Import all models so Base.metadata reflects every table.
 # This is the entire SQLAlchemy schema NeoZen ships.
-import neozen.storage.sqlalchemy  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
 from neozen.storage.sqlalchemy.base import Base
 
 config = context.config

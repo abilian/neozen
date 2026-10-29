@@ -29,6 +29,7 @@ from neozen.core.oauth.exceptions import (
     RefreshTokenNotFoundError,
     RefreshTokenRevokedError,
     ScopeExceedsGrantError,
+    SubjectInactiveError,
     TokenError,
     TokenInvalidClientError,
     TokenInvalidGrantError,
@@ -50,6 +51,7 @@ from neozen.core.oauth.pkce import compute_s256_challenge, verify_pkce
 from neozen.core.oauth.services import (
     AccessTokenResult,
     OAuthTokenService,
+    SubjectStatusProtocol,
     TokenPair,
 )
 from neozen.core.oauth.types import CodeChallengeMethod
@@ -69,6 +71,7 @@ __all__ = [
     "JWTAccessTokenSigner",
     "OAuthClientService",
     "OAuthTokenService",
+    "SubjectStatusProtocol",
     "TokenPair",
     # PKCE
     "compute_s256_challenge",
@@ -98,6 +101,7 @@ __all__ = [
     "RefreshTokenExpiredError",
     "RefreshTokenNotFoundError",
     "RefreshTokenRevokedError",
+    "SubjectInactiveError",
     "ScopeExceedsGrantError",
     # Exceptions - Client
     "ClientAuthenticationError",

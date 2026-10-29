@@ -14,6 +14,8 @@ import json
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlsplit
 
 from neozen.core.factors.password import PasswordHasherProtocol
 from neozen.core.oauth.exceptions import (
@@ -54,6 +56,10 @@ class OAuthClientService[OC: OAuthClientModel]:
         *,
         client_id_length: int = 32,
         client_secret_length: int = 48,
+        grant_repository: RepositoryProtocol[Any] | None = None,
+        authorization_code_repository: RepositoryProtocol[Any] | None = None,
+        access_token_repository: RepositoryProtocol[Any] | None = None,
+        refresh_token_repository: RepositoryProtocol[Any] | None = None,
     ) -> None:
         """Initialize the client service.
 
@@ -62,9 +68,20 @@ class OAuthClientService[OC: OAuthClientModel]:
             hasher: Password hasher for client secrets.
             client_id_length: Length of generated client IDs in bytes.
             client_secret_length: Length of generated client secrets in bytes.
+            grant_repository: Grants, needed by `delete_client` only (as
+                are the three token and code repositories below).
+            authorization_code_repository: Authorization codes.
+            access_token_repository: Access tokens.
+            refresh_token_repository: Refresh tokens.
         """
         self.client_repository = client_repository
         self.hasher = hasher
+        self._dependent_repositories = {
+            "grant_repository": grant_repository,
+            "authorization_code_repository": authorization_code_repository,
+            "access_token_repository": access_token_repository,
+            "refresh_token_repository": refresh_token_repository,
+        }
         self.client_id_length = client_id_length
         self.client_secret_length = client_secret_length
 
@@ -85,6 +102,8 @@ class OAuthClientService[OC: OAuthClientModel]:
         allowed_scopes: list[str] | None = None,
         allowed_grant_types: list[str] | None = None,
         token_endpoint_auth_method: str = "client_secret_basic",
+        require_pkce: bool = True,
+        backchannel_logout_uri: str | None = None,
     ) -> tuple[OC, ClientCredentials]:
         """Create a new OAuth client.
 
@@ -95,10 +114,15 @@ class OAuthClientService[OC: OAuthClientModel]:
             allowed_scopes: List of allowed scopes (None means all).
             allowed_grant_types: List of allowed grant types.
             token_endpoint_auth_method: Auth method for token endpoint.
+            backchannel_logout_uri: Where the client receives logout tokens
+                (OIDC Back-Channel Logout 1.0), if it takes them.
 
         Returns:
             Tuple of (client, credentials).
         """
+        _check_pkce_exemption(client_type, require_pkce=require_pkce)
+        if backchannel_logout_uri is not None:
+            _check_backchannel_logout_uri(backchannel_logout_uri)
         client_id = self._generate_client_id()
 
         # Generate secret for confidential clients
@@ -126,6 +150,8 @@ class OAuthClientService[OC: OAuthClientModel]:
             is_active=True,
             created_at=now,
             updated_at=None,
+            require_pkce=require_pkce,
+            backchannel_logout_uri=backchannel_logout_uri,
         )
 
         credentials = ClientCredentials(
@@ -306,6 +332,34 @@ class OAuthClientService[OC: OAuthClientModel]:
             updated_at=datetime.now(UTC),
         )
 
+    async def delete_client(self, client_id: str) -> None:
+        """Delete a client with its grants, authorization codes and tokens.
+
+        Needs the four dependent repositories passed to the constructor.
+
+        Raises:
+            ClientNotFoundError: If client not found.
+            TypeError: If a dependent repository was not configured
+                (nothing is deleted).
+        """
+        missing = [k for k, v in self._dependent_repositories.items() if v is None]
+        if missing:
+            msg = (
+                f"OAuthClientService.delete_client needs {', '.join(missing)}; "
+                "pass them to the constructor"
+            )
+            raise TypeError(msg)
+        client = await self.get_client(client_id)
+        for repository in self._dependent_repositories.values():
+            assert repository is not None
+            # Loop: a repository may cap `get_many_by` (NeoZen's at 10000).
+            # ponytail: one DELETE per row; add a bulk delete to the
+            # repository protocol if a client ever holds that many tokens.
+            while batch := await repository.get_many_by(client_id=client_id):
+                for obj in batch:
+                    await repository.delete(obj)
+        await self.client_repository.delete(client)
+
     async def activate_client(self, client_id: str) -> OC:
         """Activate a client.
 
@@ -334,6 +388,8 @@ class OAuthClientService[OC: OAuthClientModel]:
         redirect_uris: list[str] | None = None,
         allowed_scopes: list[str] | None = None,
         allowed_grant_types: list[str] | None = None,
+        require_pkce: bool | None = None,
+        backchannel_logout_uri: str | None = None,
     ) -> OC:
         """Update client settings.
 
@@ -343,6 +399,8 @@ class OAuthClientService[OC: OAuthClientModel]:
             redirect_uris: New redirect URIs (if provided).
             allowed_scopes: New allowed scopes (if provided).
             allowed_grant_types: New allowed grant types (if provided).
+            backchannel_logout_uri: New back-channel logout URI (if provided);
+                an empty string removes it.
 
         Returns:
             The updated client.
@@ -352,7 +410,16 @@ class OAuthClientService[OC: OAuthClientModel]:
         """
         client = await self.get_client(client_id)
 
-        updates: dict[str, str | datetime | None] = {"updated_at": datetime.now(UTC)}
+        updates: dict[str, str | bool | datetime | None] = {
+            "updated_at": datetime.now(UTC)
+        }
+        if require_pkce is not None:
+            _check_pkce_exemption(client.client_type, require_pkce=require_pkce)
+            updates["require_pkce"] = require_pkce
+        if backchannel_logout_uri is not None:
+            if backchannel_logout_uri:
+                _check_backchannel_logout_uri(backchannel_logout_uri)
+            updates["backchannel_logout_uri"] = backchannel_logout_uri or None
 
         if client_name is not None:
             updates["client_name"] = client_name
@@ -387,3 +454,21 @@ __all__ = [
     "ClientCredentials",
     "OAuthClientService",
 ]
+
+
+def _check_pkce_exemption(client_type: str, *, require_pkce: bool) -> None:
+    """Only a confidential client may skip PKCE: it proves itself with its secret."""
+    if not require_pkce and client_type != "confidential":
+        msg = "only a confidential client can be exempt from PKCE"
+        raise ValueError(msg)
+
+
+def _check_backchannel_logout_uri(uri: str) -> None:
+    """An absolute HTTP(S) URI without a fragment (Back-Channel Logout 1.0 §2.2)."""
+    parts = urlsplit(uri)
+    if parts.scheme not in {"http", "https"} or not parts.netloc or parts.fragment:
+        msg = (
+            "backchannel_logout_uri must be an absolute http(s) URI without a "
+            f"fragment, got {uri!r}"
+        )
+        raise ValueError(msg)

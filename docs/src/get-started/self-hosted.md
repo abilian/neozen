@@ -45,7 +45,7 @@ docker compose ps
 NeoZen prints a one-time admin password on first start. Grep for it:
 
 ```bash
-docker compose logs neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 6
+docker compose logs neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 7
 ```
 
 You'll see something like:
@@ -58,7 +58,8 @@ You'll see something like:
   password: gK7xQ2pN9LmBvYwFh4tRcWzA
 
   This password is shown ONCE. Copy it now and change it
-  on first login. It is not logged or stored in plain text.
+  on first login (account menu > Change password, or
+  /account/password). It is not logged or stored in plain text.
 ======================================================================
 ```
 
@@ -67,6 +68,12 @@ You'll see something like:
 ## 4. Open the admin console
 
 Browse to <http://localhost:8000/login> and sign in with `admin@localhost` and the password you just copied.
+
+Every console page requires this sign-in. The console accepts any active
+account with a password that holds the `superuser` or `admin` role globally;
+grant one with `neozen role assign -s <subject-id> -r admin`.
+
+Change the bootstrap password right away: open the account menu (top right) and choose **Change password**, or browse to <http://localhost:8000/account/password>. Changing it signs out your other console sessions.
 
 You should land on the dashboard. From here you can:
 
@@ -163,7 +170,7 @@ helm install neozen ./deploy/helm \
   --set secrets.secretKey="$(openssl rand -hex 32)" \
   --set secrets.databaseUrl="postgresql+asyncpg://neozen:password@my-postgres:5432/neozen"
 
-kubectl logs deployment/neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 6
+kubectl logs deployment/neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 7
 ```
 
 The chart is minimal: a single replica and an externally managed PostgreSQL, without autoscaling or network policies. See `deploy/helm/README.md` for the full configuration reference and for what the chart leaves out.

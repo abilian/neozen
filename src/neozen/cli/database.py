@@ -70,12 +70,8 @@ async def init_database(db_url: str | None = None) -> AsyncEngine:
 
     engine = create_async_engine(db_url, echo=False)
 
-    # Import models to register them with Base
-    from neozen.storage.sqlalchemy import (  # noqa: F401, PLC0415
-        EmailVerificationToken,
-        Session,
-        Subject,
-    )
+    # Register every model with Base
+    import neozen.storage.sqlalchemy.schema  # noqa: F401, PLC0415
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

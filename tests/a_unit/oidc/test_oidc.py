@@ -28,6 +28,10 @@ from neozen.core.oidc.keys import (
     JWKS,
     InMemoryKeyManager,
 )
+from neozen.core.oidc.logout_token import (
+    BACKCHANNEL_LOGOUT_EVENT,
+    LogoutTokenGenerator,
+)
 
 # =============================================================================
 # Key Management
@@ -364,7 +368,9 @@ class TestClaimsProvider:
         })
         provider = DefaultClaimsProvider(lookup)
 
-        claims = await provider.get_claims("u1", ["openid", "email", "profile"])
+        claims = await provider.get_claims(
+            "u1", ["openid", "email", "profile"], client_id="c1"
+        )
         assert claims is not None
         assert claims.sub == "u1"
         assert claims.email == "alice@example.com"
@@ -376,14 +382,14 @@ class TestClaimsProvider:
     @pytest.mark.anyio
     async def test_get_claims_unknown_subject(self) -> None:
         provider = DefaultClaimsProvider(MockSubjectLookup())
-        assert await provider.get_claims("nope", ["openid"]) is None
+        assert await provider.get_claims("nope", ["openid"], client_id="c1") is None
 
     @pytest.mark.anyio
     async def test_get_claims_missing_attributes(self) -> None:
         # Subject without name/username
         lookup = MockSubjectLookup({"u1": MockSubject(id="u1", email="a@e.com")})
         provider = DefaultClaimsProvider(lookup)
-        claims = await provider.get_claims("u1", ["openid", "email"])
+        claims = await provider.get_claims("u1", ["openid", "email"], client_id="c1")
         assert claims is not None
         assert claims.email == "a@e.com"
         assert claims.name is None
@@ -510,6 +516,48 @@ class TestBuildMetadataFromBaseURL:
             base_url="https://auth.example.com/",
         )
         assert "//" not in meta.token_endpoint.replace("https://", "")
+
+
+# =============================================================================
+# Logout tokens
+# =============================================================================
+
+
+class TestLogoutToken:
+    @pytest.mark.anyio
+    async def test_claims_a_client_validates(
+        self, key_manager: InMemoryKeyManager
+    ) -> None:
+        """What Back-Channel Logout 1.0 §2.6 has the client check."""
+        import jwt  # noqa: PLC0415
+
+        token = await LogoutTokenGenerator(
+            key_manager, "https://auth.example.com"
+        ).generate("user_123", "client_abc")
+
+        header = jwt.get_unverified_header(token)
+        assert header["typ"] == "logout+jwt"
+        verifier = IDTokenVerifier(key_manager, "https://auth.example.com")
+        claims = await verifier.verify(token, audience="client_abc")
+        assert claims["sub"] == "user_123"
+        assert claims["events"] == {BACKCHANNEL_LOGOUT_EVENT: {}}
+        assert claims["jti"]
+        assert 0 < claims["exp"] - claims["iat"] <= 120
+        assert "nonce" not in claims
+        assert "sid" not in claims
+
+    @pytest.mark.anyio
+    async def test_each_token_is_unique(self, key_manager: InMemoryKeyManager) -> None:
+        import jwt  # noqa: PLC0415
+
+        generator = LogoutTokenGenerator(key_manager, "https://auth.example.com")
+        first = await generator.generate("user_123", "client_abc")
+        second = await generator.generate("user_123", "client_abc")
+        jti = [
+            jwt.decode(t, options={"verify_signature": False})["jti"]
+            for t in (first, second)
+        ]
+        assert jti[0] != jti[1]
 
 
 def test_discovery_advertises_the_signing_algorithm() -> None:

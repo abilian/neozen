@@ -68,6 +68,13 @@ class PasswordFactor[S: PasswordSubjectModel]:
     - Password verification with timing-safe error handling
     - Automatic password hash upgrades
     - Password enrollment for new users
+    - Refusal of inactive subjects
+
+    `active_attribute` names the subject's boolean "account enabled"
+    attribute (`is_active` by default, `None` to skip the check). An
+    inactive subject gets the same error, after the same hashing work,
+    as a wrong password, so the response does not reveal that the
+    account exists but is disabled.
     """
 
     def __init__(
@@ -75,10 +82,13 @@ class PasswordFactor[S: PasswordSubjectModel]:
         identifier: IdentifierProtocol[S],
         subject_storage: RepositoryProtocol[S],
         hasher: PasswordHasherProtocol,
+        *,
+        active_attribute: str | None = "is_active",
     ) -> None:
         self.identifier = identifier
         self.subject_storage = subject_storage
         self.hasher = hasher
+        self.active_attribute = active_attribute
 
     async def authenticate(self, payload: dict[str, typing.Any]) -> S:
         """Authenticate a subject using their identifier and password.
@@ -129,7 +139,9 @@ class PasswordFactor[S: PasswordSubjectModel]:
             request.password, hashed_password
         )
 
-        if not is_valid:
+        # Checked after the hash, so that an inactive subject costs the
+        # same as a wrong password.
+        if not is_valid or not self._is_active(subject):
             raise InvalidCredentialsError
 
         # Update the password hash if needed
@@ -167,6 +179,19 @@ class PasswordFactor[S: PasswordSubjectModel]:
 
         return subject
 
+    def _is_active(self, subject: S) -> bool:
+        if self.active_attribute is None:
+            return True
+        try:
+            return bool(getattr(subject, self.active_attribute))
+        except AttributeError as e:
+            msg = (
+                f"PasswordFactor: subject {type(subject).__name__} has no "
+                f"{self.active_attribute!r} attribute; pass "
+                "active_attribute=<name> (or None to skip the check)"
+            )
+            raise AttributeError(msg) from e
+
     def _raise_invalid_credentials_timing_safe(self, password: str) -> typing.Never:
         """Raise InvalidCredentialsError while running the hasher to mitigate timing attacks.
 
@@ -180,6 +205,8 @@ def create_password_factor(
     identifier: IdentifierProtocol[typing.Any],
     subject_storage: RepositoryProtocol[typing.Any],
     hasher: PasswordHasherProtocol,
+    *,
+    active_attribute: str | None = "is_active",
 ) -> PasswordFactor[typing.Any]:
     """Create a PasswordFactor without generic type constraints.
 
@@ -194,7 +221,10 @@ def create_password_factor(
         )
     """
     return PasswordFactor(
-        identifier=identifier, subject_storage=subject_storage, hasher=hasher
+        identifier=identifier,
+        subject_storage=subject_storage,
+        hasher=hasher,
+        active_attribute=active_attribute,
     )
 
 

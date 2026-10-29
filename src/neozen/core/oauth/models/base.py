@@ -38,6 +38,12 @@ class OAuthClientModel(NeoZenModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime | None
+    # False lets a confidential client start the code flow without PKCE, for
+    # relying parties that send none; a public client always needs it.
+    require_pkce: bool = True
+    # Where the client receives logout tokens (OIDC Back-Channel Logout 1.0),
+    # None for a client that takes none.
+    backchannel_logout_uri: str | None = None
 
     def get_redirect_uris(self) -> list[str]:
         """Parse and return the list of allowed redirect URIs."""
@@ -94,6 +100,7 @@ class OAuthAuthorizationCodeModel(NeoZenModel):
     response_type: str
     redirect_uri: str | None
     scope: str
+    # None only for a client exempt from PKCE (`require_pkce` false).
     code_challenge: str | None
     code_challenge_method: CodeChallengeMethod | None
     nonce: str | None  # OIDC: echoed in the ID token

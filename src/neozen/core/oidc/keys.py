@@ -1,19 +1,26 @@
 """Key management for OIDC ID token signing.
 
-Provides JWK/JWKS dataclasses and a `KeyManager` protocol with an
-in-memory implementation that generates RSA (RS256) or P-256 (ES256) keys
-via the `cryptography` library.
-
-Production deployments should implement `KeyManager` against a
-persistent store (database, file, KMS) and rotate keys periodically.
+Provides JWK/JWKS dataclasses, a `KeyManager` protocol, an in-memory
+implementation for tests (`InMemoryKeyManager`, RS256 or ES256 keys) and
+a file-backed one for production (`FileKeyManager`, RS256). Keys are
+generated via the `cryptography` library.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
+import os
 import secrets
+import stat
+import time
 from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
 from typing import Any, Literal, Protocol
+
+from neozen.core.exceptions import NeoZenException
 
 SigningAlgorithm = Literal["RS256", "ES256"]
 
@@ -118,39 +125,75 @@ class KeyManager(Protocol):
         ...
 
 
-def _generate_signing_key(alg: SigningAlgorithm) -> SigningKey:
-    """Generate a signing key: RSA 2048 for RS256, P-256 for ES256."""
+def _generate_rsa_private_pem() -> bytes:
+    """Generate an RSA-2048 private key, PEM-encoded (PKCS#8).
+
+    Uses the `cryptography` library, which is a dependency of
+    `pyjwt[crypto]`.
+    """
     # Lazy import: pyjwt[crypto] / cryptography is an optional extra.
     from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric import ec, rsa  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
 
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+
+
+def _signing_key_from_pem(
+    private_pem: bytes, kid: str | None = None, *, is_active: bool = True
+) -> SigningKey:
+    """Build an RS256 `SigningKey` from a PEM private key.
+
+    Without an explicit `kid`, the key ID is the RFC 7638 thumbprint of
+    the public key, so it is stable across process restarts.
+    """
+    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
+
+    private_key = serialization.load_pem_private_key(private_pem, password=None)
+    if not isinstance(private_key, rsa.RSAPrivateKey):
+        msg = "OIDC signing key must be an RSA private key"
+        raise TypeError(msg)
+    numbers = private_key.public_key().public_numbers()
+    n, e = _b64url_uint(numbers.n), _b64url_uint(numbers.e)
+    if kid is None:
+        canonical = json.dumps({"e": e, "kty": "RSA", "n": n}, separators=(",", ":"))
+        kid = _b64url(hashlib.sha256(canonical.encode()).digest())
+    return SigningKey(
+        kid=kid,
+        alg="RS256",
+        private_pem=private_pem,
+        public_jwk=JWK(kty="RSA", kid=kid, use="sig", alg="RS256", n=n, e=e),
+        is_active=is_active,
+    )
+
+
+def _generate_signing_key(alg: SigningAlgorithm) -> SigningKey:
+    """Generate a signing key: RSA 2048 for RS256, P-256 for ES256."""
     kid = secrets.token_urlsafe(16)
-    private_key: rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey
     if alg == "RS256":
-        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        rsa_numbers = private_key.public_key().public_numbers()
-        public_jwk = JWK(
-            kty="RSA",
-            kid=kid,
-            use="sig",
-            alg=alg,
-            n=_b64url_uint(rsa_numbers.n),
-            e=_b64url_uint(rsa_numbers.e),
-        )
-    else:
-        private_key = ec.generate_private_key(ec.SECP256R1())
-        ec_numbers = private_key.public_key().public_numbers()
-        # RFC 7518 §6.2.1: coordinates are the full 32 bytes for P-256.
-        public_jwk = JWK(
-            kty="EC",
-            kid=kid,
-            use="sig",
-            alg=alg,
-            crv="P-256",
-            x=_b64url(ec_numbers.x.to_bytes(32, "big")),
-            y=_b64url(ec_numbers.y.to_bytes(32, "big")),
-        )
+        return _signing_key_from_pem(_generate_rsa_private_pem(), kid)
 
+    # Lazy import: pyjwt[crypto] / cryptography is an optional extra.
+    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
+
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    ec_numbers = private_key.public_key().public_numbers()
+    # RFC 7518 §6.2.1: coordinates are the full 32 bytes for P-256.
+    public_jwk = JWK(
+        kty="EC",
+        kid=kid,
+        use="sig",
+        alg=alg,
+        crv="P-256",
+        x=_b64url(ec_numbers.x.to_bytes(32, "big")),
+        y=_b64url(ec_numbers.y.to_bytes(32, "big")),
+    )
     private_pem = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
@@ -214,10 +257,124 @@ class InMemoryKeyManager:
             self._active_kid = key.kid
 
 
+class KeyFileError(NeoZenException):
+    """A signing key file is unsafe or unreadable."""
+
+
+DEFAULT_KEY_RETENTION = timedelta(days=1)
+
+
+class FileKeyManager:
+    """`KeyManager` persisting the signing key as a PEM file.
+
+    The active key lives at `path`. The file is created with mode 0600 if
+    it does not exist; an existing file readable by others is refused, and
+    so is one readable by its group unless `group_readable` (for a host that
+    keeps its secrets `root:<service group> 0640`), as is one that does not
+    hold an RSA private key. The `kid` is
+    the key's RFC 7638 thumbprint, so it is the same after a restart.
+
+    `rotate_key()` moves the active key to `<path>.previous` and writes a
+    new one. The previous key stays in the JWKS (and in `get_key_by_id`)
+    for `retention` after the rotation, which must exceed the lifetime of
+    the tokens it signed. The rotation time is the `.previous` file's
+    mtime, so copying the key files keeps it only with `cp -p`.
+
+    The constructor reads (or creates) the files synchronously, so a bad
+    key file fails at startup rather than at the first token request.
+    """
+
+    def __init__(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        retention: timedelta = DEFAULT_KEY_RETENTION,
+        group_readable: bool = False,
+    ) -> None:
+        self.path = Path(path)
+        self._forbidden_mode = 0o037 if group_readable else 0o077
+        self.previous_path = self.path.with_name(self.path.name + ".previous")
+        self.retention = retention
+        if not self.path.exists():
+            _write_private_file(self.path, _generate_rsa_private_pem())
+        self._active = _load_key_file(
+            self.path, is_active=True, forbidden_mode=self._forbidden_mode
+        )
+        self._previous: SigningKey | None = None
+        self._rotated_at = 0.0
+        if self.previous_path.exists():
+            self._previous = _load_key_file(
+                self.previous_path,
+                is_active=False,
+                forbidden_mode=self._forbidden_mode,
+            )
+            self._rotated_at = self.previous_path.stat().st_mtime
+
+    def _live_previous(self) -> SigningKey | None:
+        expired = time.time() - self._rotated_at > self.retention.total_seconds()
+        return None if expired else self._previous
+
+    async def get_active_signing_key(self) -> SigningKey:
+        return self._active
+
+    async def get_jwks(self) -> JWKS:
+        previous = self._live_previous()
+        keys = [self._active] + ([previous] if previous else [])
+        return JWKS(keys=[k.public_jwk for k in keys])
+
+    async def get_key_by_id(self, kid: str) -> SigningKey | None:
+        for key in (self._active, self._live_previous()):
+            if key is not None and key.kid == kid:
+                return key
+        return None
+
+    async def rotate_key(self) -> SigningKey:
+        new_pem = _generate_rsa_private_pem()
+        staging = self.path.with_name(self.path.name + ".new")
+        staging.unlink(missing_ok=True)
+        _write_private_file(staging, new_pem)
+        self.path.replace(self.previous_path)
+        staging.replace(self.path)
+        os.utime(self.previous_path)
+        self._previous = _signing_key_from_pem(
+            self._active.private_pem, is_active=False
+        )
+        self._rotated_at = self.previous_path.stat().st_mtime
+        self._active = _signing_key_from_pem(new_pem)
+        return self._active
+
+
+def _write_private_file(path: Path, data: bytes) -> None:
+    """Create `path` with mode 0600 (never pre-existing) and write `data`."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+
+
+def _load_key_file(
+    path: Path, *, is_active: bool, forbidden_mode: int = 0o077
+) -> SigningKey:
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & forbidden_mode:
+        allowed = 0o777 & ~forbidden_mode & 0o640
+        msg = (
+            f"OIDC signing key {path} is too widely readable "
+            f"(mode {mode:04o}); run `chmod {allowed:o} {path}`"
+        )
+        raise KeyFileError(msg)
+    try:
+        return _signing_key_from_pem(path.read_bytes(), is_active=is_active)
+    except (ValueError, TypeError) as e:
+        msg = f"OIDC signing key {path} is not a PEM RSA private key: {e}"
+        raise KeyFileError(msg) from e
+
+
 __all__ = [
     "JWK",
     "JWKS",
+    "FileKeyManager",
     "InMemoryKeyManager",
+    "KeyFileError",
     "KeyManager",
     "SigningAlgorithm",
     "SigningKey",

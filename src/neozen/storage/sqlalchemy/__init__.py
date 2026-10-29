@@ -2,39 +2,70 @@
 
 This package provides SQLAlchemy 2.0 async storage implementation
 using Advanced-Alchemy repositories.
+
+The re-exports below are resolved lazily (PEP 562), so importing one
+submodule (for instance `oauth_models`) registers only that module's
+tables in `Base.metadata`, not NeoZen's whole schema.
 """
 
 from __future__ import annotations
 
-# Importing every model module here keeps Base.metadata complete, so
-# migrations, create_all and tests always see the whole schema.
-from neozen.storage.sqlalchemy import (  # noqa: F401  side-effect: register models
-    oauth_models,
-    security_models,
-)
+import importlib
+from typing import TYPE_CHECKING, Any
+
 from neozen.storage.sqlalchemy.base import Base
-from neozen.storage.sqlalchemy.factories import (
-    RoleServiceFactory,
-    SessionServiceFactory,
-    create_subject_loader,
-    get_subject_roles,
-    role_service,
-)
-from neozen.storage.sqlalchemy.models import (
-    EmailVerificationToken,
-    Session,
-    Subject,
-)
-from neozen.storage.sqlalchemy.provider import SQLAlchemyProvider
-from neozen.storage.sqlalchemy.repositories import (
-    EmailVerificationTokenRepository,
-    NeoZenRepository,
-    SessionRepository,
-    SubjectRepository,
-    get_email_verification_token_repository,
-    get_session_repository,
-    get_subject_repository,
-)
+
+if TYPE_CHECKING:
+    from neozen.storage.sqlalchemy.factories import (
+        RoleServiceFactory,
+        SessionServiceFactory,
+        create_subject_loader,
+        get_subject_roles,
+        role_service,
+    )
+    from neozen.storage.sqlalchemy.models import (
+        EmailVerificationToken,
+        Session,
+        Subject,
+    )
+    from neozen.storage.sqlalchemy.provider import SQLAlchemyProvider
+    from neozen.storage.sqlalchemy.repositories import (
+        EmailVerificationTokenRepository,
+        NeoZenRepository,
+        SessionRepository,
+        SubjectRepository,
+        get_email_verification_token_repository,
+        get_session_repository,
+        get_subject_repository,
+    )
+
+_LAZY = {  # noqa: RUF067  lazy re-exports, see module docstring
+    "RoleServiceFactory": "factories",
+    "SessionServiceFactory": "factories",
+    "create_subject_loader": "factories",
+    "get_subject_roles": "factories",
+    "role_service": "factories",
+    "EmailVerificationToken": "models",
+    "Session": "models",
+    "Subject": "models",
+    "SQLAlchemyProvider": "provider",
+    "EmailVerificationTokenRepository": "repositories",
+    "NeoZenRepository": "repositories",
+    "SessionRepository": "repositories",
+    "SubjectRepository": "repositories",
+    "get_email_verification_token_repository": "repositories",
+    "get_session_repository": "repositories",
+    "get_subject_repository": "repositories",
+}
+
+
+def __getattr__(name: str) -> Any:
+    module = _LAZY.get(name)
+    if module is None:
+        msg = f"module {__name__!r} has no attribute {name!r}"
+        raise AttributeError(msg)
+    return getattr(importlib.import_module(f"{__name__}.{module}"), name)
+
 
 __all__ = [
     "Base",

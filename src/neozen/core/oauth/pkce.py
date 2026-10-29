@@ -30,16 +30,21 @@ def verify_pkce(
     Raises:
         PKCEVerificationFailedError: If verification fails.
     """
-    # Constant-time comparison on both branches to avoid leaking byte
-    # positions via response-time side channel.
+    # RFC 7636 §4.1: the verifier is ASCII. Anything else fails verification
+    # (instead of escaping as an encoding error from the S256 hash).
+    if not code_verifier.isascii():
+        raise PKCEVerificationFailedError
+
     if method == "plain":
-        if not hmac.compare_digest(code_verifier, code_challenge):
-            raise PKCEVerificationFailedError
+        expected = code_verifier
     elif method == "S256":
-        computed = compute_s256_challenge(code_verifier)
-        if not hmac.compare_digest(computed, code_challenge):
-            raise PKCEVerificationFailedError
+        expected = compute_s256_challenge(code_verifier)
     else:
+        raise PKCEVerificationFailedError
+
+    # Constant-time comparison, on bytes: compare_digest() rejects non-ASCII
+    # str, and the stored challenge comes from the client.
+    if not hmac.compare_digest(expected.encode(), code_challenge.encode()):
         raise PKCEVerificationFailedError
 
 

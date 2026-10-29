@@ -6,7 +6,7 @@ that reads attributes from a subject model.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 # Standard OIDC scope-to-claims mapping (OIDC Core 1.0 Section 5.4)
@@ -56,9 +56,27 @@ class SubjectClaims:
     phone_number: str | None = None
     phone_number_verified: bool | None = None
     address: dict[str, Any] | None = None
+    # Custom claims (for instance `groups` or a role). They are not
+    # filtered by scope: the provider receives the scopes and decides.
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def standard_claims(self) -> dict[str, Any]:
+        """The standard claims that are set (excludes `extra`)."""
+        return {
+            k: v for k, v in self.__dict__.items() if k != "extra" and v is not None
+        }
 
     def to_dict(self) -> dict[str, Any]:
-        return {k: v for k, v in self.__dict__.items() if v is not None}
+        """All claims; a standard claim wins over an `extra` of the same name."""
+        return {**self.extra, **self.standard_claims()}
+
+    def for_scopes(self, scopes: list[str]) -> dict[str, Any]:
+        """The claims a token with `scopes` may carry.
+
+        Standard claims are filtered by scope (OIDC Core 5.4); `extra`
+        claims are passed through.
+        """
+        return {**self.extra, **filter_claims_by_scopes(self.standard_claims(), scopes)}
 
 
 class ClaimsProvider(Protocol):
@@ -73,10 +91,16 @@ class ClaimsProvider(Protocol):
         self,
         subject_id: str,
         scopes: list[str],
+        *,
+        client_id: str,
     ) -> SubjectClaims | None:
         """Get claims for a subject based on requested scopes.
 
-        Returns None if the subject doesn't exist.
+        `client_id` is the client the claims are for: a host may describe
+        the subject differently to each (its role in that app).
+
+        Returns None if the subject doesn't exist, or the host refuses it
+        to this client.
         """
         ...
 
@@ -127,6 +151,8 @@ class DefaultClaimsProvider:
         self,
         subject_id: str,
         scopes: list[str],
+        *,
+        client_id: str,
     ) -> SubjectClaims | None:
         subject = await self.subject_lookup.get_subject(subject_id)
         if subject is None:

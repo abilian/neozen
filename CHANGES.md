@@ -4,6 +4,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
+
+**Upgrading from 0.9.1**: run `alembic upgrade head`. It adds two columns to `oauth_clients`, and `neozen serve` refuses to start on a database that hasn't run it.
+
+### Added
+
+- `FileKeyManager`: the OIDC signing key persisted as a 0600 PEM file, with a stable `kid` (RFC 7638 thumbprint) and a rotation that keeps the previous public key in the JWKS for a retention period. It refuses a key file readable by others, and one readable by its group unless `group_readable=True`
+- The provider services work without session middleware: `AuthorizationEndpoint.handle_authorization_request` and `handle_consent` accept the subject id as a string (the host signs the user in), and Litestar's `create_oauth_router` takes `login_redirect`, `id_token_generator` and `claims_provider`
+- `OAuthTokenService(subject_status=...)`: a `SubjectStatusProtocol` (`async is_active(subject_id, *, client_id) -> bool`) asked at each code exchange and refresh, so a disabled account, or one the host no longer lets into that client, gets `invalid_grant`
+- `ClaimsProvider.get_claims` receives the `client_id` the claims are for, and returning `None` refuses the subject to that client at UserInfo
+- `SubjectClaims.extra` for custom claims (`groups`, a role), and `SubjectClaims.for_scopes()`: the ID token and UserInfo carry only the standard claims the scopes allow, plus the `extra` claims
+- `PasswordFactor` refuses inactive subjects (`active_attribute`, `is_active` by default) with the same error and hashing work as a wrong password
+- `OAuthClientService.delete_client(client_id)` deletes a client with its grants, authorization codes and tokens
+- A confidential client can be exempt from PKCE: `create_client(..., require_pkce=False)` or `update_client`. Public clients never are
+- OIDC Back-Channel Logout: a client registers `backchannel_logout_uri`, and `LogoutTokenGenerator` signs the logout token naming the subject. Sending it is up to the host
+
+### Changed
+
+- NeoZen's SQLAlchemy models live on their own `MetaData`, not Advanced Alchemy's global `orm_registry`, so they never appear in a host's `create_all` or Alembic autogenerate. `neozen.storage.sqlalchemy` resolves its re-exports lazily: importing `oauth_models` registers only the five OAuth tables. Import `neozen.storage.sqlalchemy.schema` to get the whole schema in `Base.metadata`
+- `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
+
+### Fixed
+
+- The token endpoint accepts a confidential client's secret as `client_secret` in the form (`client_secret_post`), which discovery advertised but the endpoint ignored
+- PKCE: a non-ASCII code verifier fails verification instead of raising an encoding error
+- SCIM filters are capped at 100 `and`/`or`/`not` operators: a long flat chain needs no parentheses but still ended in a `RecursionError`
+- `OAuthGrant.granted_at` defaults to the time of each insert, not the time the module was imported, and a repeated consent updates it
+
 ## [0.9.1] - 2026-10-29
 
 Maintenance release: fixes, hardening, performance and cleanup. It also breaks a few behaviors, each for a security or correctness fix (see "Changed" and "Removed").

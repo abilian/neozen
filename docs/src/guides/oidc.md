@@ -103,7 +103,18 @@ new_key = await manager.rotate_key()
 jwks = await manager.get_jwks()
 ```
 
-For production, implement `KeyManager` against a persistent store (database, file, or KMS).
+`InMemoryKeyManager` loses its keys on restart, which logs every user out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
+
+```python
+from datetime import timedelta
+from neozen.core.oidc import FileKeyManager
+
+manager = FileKeyManager("/etc/myapp/oidc-signing-key.pem", retention=timedelta(days=1))
+```
+
+The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, where it stays in the JWKS for `retention` (set it above your ID and access token lifetimes). Back up both files.
+
+For a database or KMS, implement the `KeyManager` protocol.
 
 ## ID Tokens
 
@@ -132,6 +143,24 @@ Standard OIDC scope-to-claims mapping is built in:
 | `email` | email, email_verified |
 | `phone` | phone_number, phone_number_verified |
 | `address` | address |
+
+The ID token and UserInfo carry the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
+
+## Embedding in a Host Application
+
+An application with its own user table, sign-in and HTTP handlers can use the provider services without NeoZen's subject table, session middleware or routes:
+
+- **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
+- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` when nobody is signed in (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
+- **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
+- **Disabled accounts.** Pass `subject_status=` (any object with `async is_active(subject_id, *, client_id) -> bool`) to `OAuthTokenService`, so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token.
+- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app its own view of a subject (its role there); returning `None` refuses the subject to that client at userinfo.
+- **PKCE.** Required for every client by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with its secret at the token endpoint, and a code issued with a challenge always needs its verifier. A public client cannot be exempted.
+- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends every session of that subject. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
+- **Clients.** `OAuthClientService.create_client(...)` returns the plaintext secret once; `delete_client(client_id)` removes the client with its grants, codes and tokens.
+- **Keys.** `FileKeyManager(path)`, see [Key Management](#key-management).
+
+With Litestar, `create_oauth_router(..., login_redirect=...)` serves the same services without session middleware.
 
 ## Consent Management
 

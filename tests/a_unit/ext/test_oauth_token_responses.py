@@ -153,12 +153,15 @@ def test_litestar_awaits_an_async_subject_getter() -> None:
 
     from neozen.ext.litestar.oauth import (  # noqa: PLC0415
         _create_authorize_handler as litestar_authorize,
+        _session_login_redirect,
     )
 
     async def nobody(request: object) -> None:
         return None
 
-    handler = litestar_authorize(cast("Any", _NeedsLogin()), nobody, "/login", None)
+    handler = litestar_authorize(
+        cast("Any", _NeedsLogin()), nobody, _session_login_redirect("/login"), None
+    )
     app = Litestar(
         route_handlers=[handler],
         middleware=[ServerSideSessionConfig().middleware],

@@ -8,6 +8,7 @@ import typing
 import pytest
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
 
 from neozen.core.exceptions import InvalidRequestError
 from neozen.core.factors.password import (
@@ -24,6 +25,35 @@ class MockPasswordSubject(PasswordSubjectModel):
     id: str
     username: str
     hashed_password: str | None
+    is_active: bool = True
+
+
+@dataclasses.dataclass
+class HostUser:
+    """A host model naming its flag `active` (BYOM)."""
+
+    id: str
+    username: str
+    hashed_password: str | None
+    active: bool = True
+
+
+class CountingHasher:
+    """Wraps a hasher and counts the expensive calls."""
+
+    def __init__(self) -> None:
+        self.inner = PasswordHash.recommended()
+        self.calls: list[str] = []
+
+    def verify_and_update(
+        self, password: str | bytes, hash: str | bytes
+    ) -> tuple[bool, str | None]:
+        self.calls.append("verify")
+        return self.inner.verify_and_update(password, hash)
+
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        self.calls.append("hash")
+        return self.inner.hash(password, salt=salt)
 
 
 class MockIdentifier(IdentifierProtocol[MockPasswordSubject]):
@@ -155,6 +185,91 @@ class TestAuthenticate:
         assert subject.id == "1"
         # Hash should be upgraded
         assert subject.hashed_password != hashed_password
+
+
+@pytest.mark.anyio
+class TestBcryptMigration:
+    """The two-hasher setup documented in the BYOM guide."""
+
+    async def test_bcrypt_hash_verified_and_rehashed_to_argon2(
+        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+    ) -> None:
+        factor = PasswordFactor(
+            identifier, storage, PasswordHash((Argon2Hasher(), BcryptHasher()))
+        )
+        legacy = BcryptHasher().hash("password")
+        assert legacy.startswith("$2b$")
+        await storage.create(id="1", username="john", hashed_password=legacy)
+
+        with pytest.raises(InvalidCredentialsError):
+            await factor.authenticate({"identifier": "john", "password": "nope"})
+        assert (await storage.get_one_by(id="1")).hashed_password == legacy
+
+        subject = await factor.authenticate({
+            "identifier": "john",
+            "password": "password",
+        })
+        assert subject.hashed_password is not None
+        assert subject.hashed_password.startswith("$argon2id$")
+
+
+@pytest.mark.anyio
+class TestInactiveSubject:
+    async def test_inactive_subject_refused_like_wrong_password(
+        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+    ) -> None:
+        hasher = CountingHasher()
+        factor = PasswordFactor(identifier, storage, hasher)
+        weak = Argon2Hasher(time_cost=1).hash("password")  # would be upgraded
+        await storage.create(
+            id="1", username="john", hashed_password=weak, is_active=False
+        )
+        await storage.create(
+            id="2", username="jane", hashed_password=hasher.inner.hash("password")
+        )
+
+        hasher.calls.clear()
+        with pytest.raises(InvalidCredentialsError) as inactive:
+            await factor.authenticate({"identifier": "john", "password": "password"})
+        inactive_calls = list(hasher.calls)
+
+        hasher.calls.clear()
+        with pytest.raises(InvalidCredentialsError) as wrong:
+            await factor.authenticate({"identifier": "jane", "password": "nope"})
+
+        # Same error, same hashing work, no hash upgrade persisted.
+        assert str(inactive.value) == str(wrong.value)
+        assert inactive_calls == hasher.calls == ["verify"]
+        assert (await storage.get_one_by(id="1")).hashed_password == weak
+
+    async def test_configurable_active_attribute(self) -> None:
+        storage = MockStorage(HostUser, [])
+        hasher = PasswordHash.recommended()
+        factor: PasswordFactor[typing.Any] = PasswordFactor(
+            MockIdentifier(storage),  # type: ignore[arg-type]
+            storage,
+            hasher,
+            active_attribute="active",
+        )
+        await storage.create(
+            id="1", username="john", hashed_password=hasher.hash("pw"), active=False
+        )
+        with pytest.raises(InvalidCredentialsError):
+            await factor.authenticate({"identifier": "john", "password": "pw"})
+        (await storage.get_one_by(id="1")).active = True
+        assert (await factor.authenticate({"identifier": "john", "password": "pw"})).id
+
+    async def test_missing_active_attribute_is_an_error(self) -> None:
+        storage = MockStorage(HostUser, [])
+        hasher = PasswordHash.recommended()
+        factor: PasswordFactor[typing.Any] = PasswordFactor(
+            MockIdentifier(storage),  # type: ignore[arg-type]
+            storage,
+            hasher,
+        )
+        await storage.create(id="1", username="john", hashed_password=hasher.hash("pw"))
+        with pytest.raises(AttributeError, match="is_active"):
+            await factor.authenticate({"identifier": "john", "password": "pw"})
 
 
 @pytest.mark.anyio

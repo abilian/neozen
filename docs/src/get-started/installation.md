@@ -16,6 +16,10 @@ uv add neozen
 NeoZen uses optional dependencies to keep the core lightweight. The core includes Litestar, SQLAlchemy and Argon2id password hashing.
 
 ```bash
+# Database driver and password migration
+uv add "neozen[postgres]"       # PostgreSQL driver (asyncpg)
+uv add "neozen[password]"       # bcrypt, to verify and migrate old hashes
+
 # Factors and identifiers
 uv add "neozen[totp]"          # TOTP / MFA
 uv add "neozen[webauthn]"      # WebAuthn / passkeys
@@ -53,7 +57,7 @@ async with engine.begin() as conn:
 session_factory = async_sessionmaker(engine, class_=AsyncSession)
 ```
 
-For production, use PostgreSQL:
+For production, use PostgreSQL (with the `postgres` extra):
 
 ```python
 engine = create_async_engine(
@@ -66,5 +70,6 @@ engine = create_async_engine(
 
 ```python
 import neozen
+
 print("NeoZen installed successfully")
 ```

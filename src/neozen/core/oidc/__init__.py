@@ -5,6 +5,7 @@ to provide a full OIDC Provider:
 
 - Key management (JWK/JWKS) for ID token signing
 - ID Token generation (signed JWT)
+- Logout tokens for back-channel logout
 - Discovery endpoint metadata (RFC 8414)
 - UserInfo endpoint (OIDC Core 1.0 Section 5.3)
 - Scope-to-claims mapping
@@ -34,10 +35,13 @@ from neozen.core.oidc.id_token import (
 from neozen.core.oidc.keys import (
     JWK,
     JWKS,
+    FileKeyManager,
     InMemoryKeyManager,
+    KeyFileError,
     KeyManager,
     SigningKey,
 )
+from neozen.core.oidc.logout_token import LogoutTokenGenerator
 
 __all__ = [
     "JWK",
@@ -47,11 +51,14 @@ __all__ = [
     "ConsentRepository",
     "ConsentService",
     "DefaultClaimsProvider",
+    "FileKeyManager",
     "IDTokenClaims",
     "IDTokenGenerator",
     "IDTokenVerifier",
     "InMemoryKeyManager",
+    "KeyFileError",
     "KeyManager",
+    "LogoutTokenGenerator",
     "OIDCProviderMetadata",
     "SCOPE_CLAIMS",
     "SigningKey",

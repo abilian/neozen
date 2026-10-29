@@ -338,7 +338,6 @@ class TestOAuthErrorHandling:
         token_service: OAuthTokenService,
     ) -> None:
         """Test that revoked refresh tokens are rejected."""
-        from neozen.core.crypto import get_token_hash
         from neozen.core.oauth.exceptions import RefreshTokenRevokedError
 
         client = OAuthClient()
@@ -407,6 +406,50 @@ class TestOAuthErrorHandling:
                 redirect_uri=None,
                 code_verifier=wrong_verifier,
             )
+
+    async def test_authorization_code_second_exchange_fails(
+        self,
+        session: AsyncSession,
+        client_repo: OAuthClientRepository,
+        auth_code_repo: OAuthAuthorizationCodeRepository,
+        token_service: OAuthTokenService,
+    ) -> None:
+        """OAuth 2.1 §4.1.2: a code exchanged once cannot be exchanged again."""
+        from neozen.core.oauth.exceptions import AuthorizationCodeNotFoundError
+
+        client = OAuthClient()
+        client.client_id = "replay_test_client"
+        client.client_name = "Replay Test Client"
+        client.redirect_uris = "[]"
+        await client_repo.add(client)
+
+        code_verifier = "replay_verifier_43_chars_xxxxxxxxxxxxxxxxxx"
+        auth_code = OAuthAuthorizationCode()
+        auth_code.code = get_token_hash("replay_code", key=TOKEN_HASH_KEY)
+        auth_code.client_id = "replay_test_client"
+        auth_code.subject_id = "user_replay"
+        auth_code.expires_at = datetime.now(UTC) + timedelta(minutes=10)
+        auth_code.response_type = "code"
+        auth_code.redirect_uri = None
+        auth_code.scope = "read"
+        auth_code.code_challenge = code_verifier
+        auth_code.code_challenge_method = "plain"
+        await auth_code_repo.add(auth_code)
+        await session.commit()
+
+        async def exchange() -> None:
+            validated = await token_service.validate_authorization_code(
+                code="replay_code",
+                client_id="replay_test_client",
+                redirect_uri=None,
+                code_verifier=code_verifier,
+            )
+            await token_service.exchange_authorization_code(validated, client)
+            await session.commit()
+
+        await exchange()
+        with pytest.raises(AuthorizationCodeNotFoundError):
+            await exchange()
 
 
 @pytest.mark.anyio

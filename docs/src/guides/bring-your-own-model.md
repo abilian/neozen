@@ -26,6 +26,7 @@ NeoZen provides factory functions that accept `Any`-typed storage, so you don't 
 from neozen.core.identifiers.email import create_email_identifier
 from neozen.core.factors.password import create_password_factor
 
+
 # Your model -- no NeoZen inheritance needed
 class User:
     id: str
@@ -33,16 +34,20 @@ class User:
     hashed_password: str | None
     is_active: bool
 
+
 # Your repository adapter
 class UserRepoAdapter:
     async def get_one_by(self, **filters) -> User:
         # Wrap your ORM query
         ...
+
     async def update_obj(self, obj: User, **data) -> User:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
+
     # Other methods can raise NotImplementedError if unused
+
 
 # Wire it up -- no type: ignore needed
 adapter = UserRepoAdapter()
@@ -71,7 +76,35 @@ Your model must structurally match these fields:
 | Field | Type | Used For |
 |-------|------|----------|
 | `hashed_password` | `str \| None` | Password verification |
+| `is_active` | `bool` | Refuse disabled accounts |
 | `id` | `str` | Subject identifier |
+
+If your flag has another name, pass `active_attribute="active"` to
+`create_password_factor` (or `None` to skip the check). A disabled account
+gets the same `InvalidCredentialsError`, after the same hashing work, as a
+wrong password.
+
+### Existing bcrypt hashes
+
+`PasswordHash.recommended()` knows Argon2id only and raises
+`UnknownHashError` on a bcrypt hash. To take over a user base hashed with
+bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support)
+and list both hashers, Argon2id first:
+
+```python
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
+
+hasher = PasswordHash((Argon2Hasher(), BcryptHasher()))
+factor = create_password_factor(identifier, adapter, hasher)
+```
+
+New hashes are Argon2id. A bcrypt hash still verifies, and a successful
+sign-in rewrites it as Argon2id through `update_obj`. Until every account
+has signed in once, an unknown identifier (which burns an Argon2id hash)
+and a bcrypt account do not cost the same time; write new passwords as
+Argon2id from the start so the bcrypt population only shrinks.
 
 ### For `TOTPFactor`
 
@@ -86,7 +119,11 @@ Your model must structurally match these fields:
 You only need to implement the methods that your factor actually calls. NeoZen provides split protocols to make this explicit:
 
 ```python
-from neozen.core.repository import ReadableRepositoryProtocol, WritableRepositoryProtocol
+from neozen.core.repository import (
+    ReadableRepositoryProtocol,
+    WritableRepositoryProtocol,
+)
+
 
 # PasswordFactor only needs these:
 class MinimalAdapter:

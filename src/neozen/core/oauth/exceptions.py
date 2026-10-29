@@ -191,6 +191,13 @@ class RefreshTokenRevokedError(OAuthError):
         super().__init__("Refresh token has been revoked.")
 
 
+class SubjectInactiveError(OAuthError):
+    """The subject a code or refresh token was issued to is no longer active."""
+
+    def __init__(self) -> None:
+        super().__init__("Subject is no longer active.")
+
+
 class RefreshTokenNotFoundError(OAuthError):
     """Refresh token not found."""
 
@@ -301,6 +308,7 @@ __all__ = [  # noqa: RUF022
     "RefreshTokenNotFoundError",
     "RefreshTokenRevokedError",
     "ScopeExceedsGrantError",
+    "SubjectInactiveError",
     # Client errors
     "ClientNotFoundError",
     "ClientInactiveError",

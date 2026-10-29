@@ -243,6 +243,23 @@ class TestFilterTokenizer:
         expr = parse_filter(nested)
         assert expr is not None
 
+    def test_rejects_long_operator_chain(self) -> None:
+        """DoS defense: a flat ``a or b or ...`` chain needs no parentheses.
+
+        It builds a left-deep tree whose evaluation recursed once per
+        operator, raising RecursionError at a few thousand terms.
+        """
+        chain = " or ".join(['userName eq "alice"'] * 5000)
+        with pytest.raises(SCIMFilterError, match="logical operators"):
+            parse_filter(chain)
+
+    def test_filter_at_both_caps_evaluates(self) -> None:
+        """The largest accepted filter parses and evaluates without crashing."""
+        chain = " or ".join(['userName eq "bob"'] * 100 + ['userName eq "alice"'])
+        nested = "(" * 100 + chain + ")" * 100
+        expr = parse_filter(nested)
+        assert expr.matches(User(user_name="alice"))  # type: ignore[union-attr]
+
 
 class TestFilterMatching:
     @pytest.mark.parametrize(

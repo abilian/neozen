@@ -233,8 +233,9 @@ class AuthorizationEndpoint[
                 service's `token_hash_key`, which looks them up.
             code_prefix: Prefix for generated codes.
             code_lifetime: How long codes are valid.
-            require_pkce: Require PKCE from confidential clients too. Public
-                clients must always use it.
+            require_pkce: Require PKCE from confidential clients too, except
+                those registered with `require_pkce` off. Public clients must
+                always use it.
         """
         self.client_service = client_service
         self.grant_repository = grant_repository
@@ -244,16 +245,18 @@ class AuthorizationEndpoint[
         self.code_lifetime = code_lifetime
         self.require_pkce = require_pkce
 
-    async def handle_authorization_request[S: Subject](
+    async def handle_authorization_request(
         self,
         payload: dict[str, typing.Any],
-        subject: S | None,
+        subject: Subject | str | None,
     ) -> AuthorizationResponse:
         """Handle an authorization request (typically GET /oauth/authorize).
 
         Args:
             payload: Request query parameters.
-            subject: The authenticated subject, or None if not authenticated.
+            subject: The authenticated subject (a `Subject`, or the subject
+                id as a string when the host application signs users in
+                itself), or None if nobody is signed in.
 
         Returns:
             Authorization response indicating next action.
@@ -297,7 +300,7 @@ class AuthorizationEndpoint[
             return AuthorizationResponse(requires_login=True, consent_data=consent_data)
 
         response = await self._handle_grant_check(
-            client, subject, redirect_uri, request, consent_data
+            client, _subject_id(subject), redirect_uri, request, consent_data
         )
         if silent and response.requires_consent:
             return self._error_response(
@@ -372,8 +375,9 @@ class AuthorizationEndpoint[
                 "Client is not authorized for authorization_code grant.",
             )
 
-        # PKCE: always for public clients (S256 only), optional for
-        # confidential clients when require_pkce is off.
+        # PKCE: always for public clients (S256 only). A confidential client
+        # may skip it when the endpoint, or the client itself, does not
+        # require it.
         if request.code_challenge is not None and not _CODE_CHALLENGE.fullmatch(
             request.code_challenge
         ):
@@ -388,7 +392,7 @@ class AuthorizationEndpoint[
                 "Unsupported code_challenge_method.",
             )
         if request.code_challenge is None:
-            if self.require_pkce or client.is_public_client():
+            if client.is_public_client() or (self.require_pkce and client.require_pkce):
                 return self._error_response(
                     redirect_uri,
                     request.state,
@@ -405,10 +409,10 @@ class AuthorizationEndpoint[
 
         return None
 
-    async def _handle_grant_check[S: Subject](
+    async def _handle_grant_check(
         self,
         client: OC,
-        subject: S,
+        subject_id: typing.Any,
         redirect_uri: str,
         request: AuthorizationRequest,
         consent_data: ConsentData,
@@ -417,14 +421,14 @@ class AuthorizationEndpoint[
         try:
             grant = await self.grant_repository.get_one_by(
                 client_id=client.client_id,
-                subject_id=subject.id,
+                subject_id=subject_id,
             )
         except DoesNotExist:
             grant = None
         if grant is not None and _scopes(request.scope) <= _scopes(grant.scope):
             return await self._generate_authorization_code(
                 client=client,
-                subject_id=subject.id,
+                subject_id=subject_id,
                 redirect_uri=redirect_uri,
                 request=request,
             )
@@ -432,7 +436,7 @@ class AuthorizationEndpoint[
         # Need consent. The token ties the consent form to this subject
         # and request, so a cross-site POST cannot grant access (CSRF).
         expires = int((datetime.now(UTC) + CONSENT_TOKEN_LIFETIME).timestamp())
-        token = self._consent_token(subject.id, request, expires)
+        token = self._consent_token(subject_id, request, expires)
         return AuthorizationResponse(
             requires_consent=True,
             consent_data=dataclasses.replace(consent_data, consent_token=token),
@@ -466,16 +470,16 @@ class AuthorizationEndpoint[
         expected = self._consent_token(subject_id, request, int(expires))
         return hmac.compare_digest(token, expected)
 
-    async def handle_consent[S: Subject](
+    async def handle_consent(
         self,
         payload: dict[str, typing.Any],
-        subject: S,
+        subject: Subject | str,
     ) -> AuthorizationResponse:
         """Handle consent form submission.
 
         Args:
             payload: Form data from consent submission.
-            subject: The authenticated subject.
+            subject: The authenticated subject, or its id as a string.
 
         Returns:
             Authorization response with redirect.
@@ -497,8 +501,10 @@ class AuthorizationEndpoint[
         if error:
             return error
 
+        subject_id = _subject_id(subject)
+
         # Refused without a redirect: the form did not come from our page.
-        if not self._consent_token_is_valid(request.consent_token, subject.id, request):
+        if not self._consent_token_is_valid(request.consent_token, subject_id, request):
             return AuthorizationResponse(
                 error="invalid_request",
                 error_description="The consent form has expired or is invalid.",
@@ -513,28 +519,41 @@ class AuthorizationEndpoint[
                 "The user denied the authorization request.",
             )
 
-        try:
-            grant = await self.grant_repository.get_one_by(
-                client_id=client.client_id, subject_id=subject.id
-            )
-        except DoesNotExist:
-            await self.grant_repository.create(
-                client_id=client.client_id,
-                subject_id=subject.id,
-                granted_at=datetime.now(UTC),
-                scope=request.scope or "",
-            )
-        else:
-            scope = " ".join(sorted(_scopes(grant.scope) | _scopes(request.scope)))
-            await self.grant_repository.update_obj(grant, scope=scope)
+        await self._record_grant(client.client_id, subject_id, request.scope)
 
         # Generate authorization code
         return await self._generate_authorization_code(
             client=client,
-            subject_id=subject.id,
+            subject_id=subject_id,
             redirect_uri=redirect_uri,
             request=request,
         )
+
+    async def _record_grant(
+        self, client_id: str, subject_id: typing.Any, scope: str | None
+    ) -> None:
+        """Create the subject's grant for this client, or extend an existing one.
+
+        An existing grant keeps its scopes and gains the new ones; its
+        `granted_at` becomes now. A failure propagates: a code issued
+        without its grant would leave the consent unrecorded, and the next
+        request would ask for it again.
+        """
+        now = datetime.now(UTC)
+        try:
+            grant = await self.grant_repository.get_one_by(
+                client_id=client_id, subject_id=subject_id
+            )
+        except DoesNotExist:
+            await self.grant_repository.create(
+                client_id=client_id,
+                subject_id=subject_id,
+                granted_at=now,
+                scope=scope or "",
+            )
+            return
+        merged = " ".join(sorted(_scopes(grant.scope) | _scopes(scope)))
+        await self.grant_repository.update_obj(grant, granted_at=now, scope=merged)
 
     async def _generate_authorization_code(
         self,
@@ -552,7 +571,6 @@ class AuthorizationEndpoint[
         code, code_hash = generate_token_hash_pair(
             self.code_hash_key, prefix=self.code_prefix
         )
-
         await self.authorization_code_repository.create(
             code=code_hash,
             client_id=client.client_id,
@@ -595,6 +613,10 @@ class AuthorizationEndpoint[
             field = first.get("loc", ("unknown",))[0]
             return f"Invalid parameter: {field}"
         return "Invalid request"
+
+
+def _subject_id(subject: Subject | str) -> typing.Any:
+    return subject if isinstance(subject, str) else subject.id
 
 
 __all__ = [

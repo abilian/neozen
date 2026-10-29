@@ -23,6 +23,7 @@ from neozen.core.oauth.exceptions import (
     RefreshTokenNotFoundError,
     RefreshTokenRevokedError,
     ScopeExceedsGrantError,
+    SubjectInactiveError,
 )
 from neozen.core.oauth.models import (
     OAuthAccessTokenModel,
@@ -36,6 +37,15 @@ from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
     from neozen.core.oauth.jwt_access_token import JWTAccessTokenSigner
+
+
+class SubjectStatusProtocol(typing.Protocol):
+    """Tells whether a subject may still obtain tokens for a client."""
+
+    async def is_active(self, subject_id: str, *, client_id: str) -> bool:
+        """False for a disabled or deleted subject, or one the host keeps out of
+        `client_id` (an app it may no longer sign in to)."""
+        ...  # pragma: no cover
 
 
 async def _revoke_matching[T](
@@ -100,8 +110,17 @@ class OAuthTokenService[
         access_token_lifetime: timedelta = timedelta(hours=1),
         refresh_token_lifetime: timedelta | None = timedelta(days=30),
         rotate_refresh_tokens: bool = True,
+        subject_status: SubjectStatusProtocol | None = None,
         access_token_signer: JWTAccessTokenSigner | None = None,
     ) -> None:
+        """Initialize the token service.
+
+        `subject_status`, when set, is asked at each authorization code
+        exchange and refresh whether the subject is still active; a
+        disabled subject gets `SubjectInactiveError` (`invalid_grant` at
+        the token endpoint). Without it, tokens keep refreshing for a
+        disabled account until they expire.
+        """
         self.client_repository = client_repository
         self.authorization_code_repository = authorization_code_repository
         self.access_token_repository = access_token_repository
@@ -112,6 +131,7 @@ class OAuthTokenService[
         self.access_token_lifetime = access_token_lifetime
         self.refresh_token_lifetime = refresh_token_lifetime
         self.rotate_refresh_tokens = rotate_refresh_tokens
+        self.subject_status = subject_status
         self.access_token_signer = access_token_signer
 
     async def _issue_access_token(
@@ -152,6 +172,14 @@ class OAuthTokenService[
             scope=scope,
         )
 
+    async def _check_subject_active(
+        self, subject_id: typing.Any, client_id: str
+    ) -> None:
+        if self.subject_status is not None and not await self.subject_status.is_active(
+            str(subject_id), client_id=client_id
+        ):
+            raise SubjectInactiveError
+
     async def get_client(self, client_id: str) -> OC:
         """Get OAuth client by ID.
 
@@ -173,8 +201,12 @@ class OAuthTokenService[
     ) -> OAC:
         """Validate an authorization code for token exchange.
 
+        Codes are stored as their HMAC (see `AuthorizationEndpoint`), keyed
+        with `token_hash_key`: the endpoint's `code_hash_key` must be the
+        same key.
+
         Args:
-            code: The authorization code.
+            code: The authorization code, as the client presented it.
             client_id: The client ID making the request.
             redirect_uri: The redirect URI (must match original if provided).
             code_verifier: The PKCE code verifier, or None when the code was
@@ -189,9 +221,8 @@ class OAuthTokenService[
             ClientMismatchError: Code was issued to different client.
             RedirectUriMismatchError: Redirect URI doesn't match.
             PKCEVerificationFailedError: PKCE verification failed.
+            SubjectInactiveError: The subject is no longer active.
         """
-        # Codes are stored as their HMAC, like tokens; the authorization
-        # endpoint must hash them with the same key.
         code_hash = get_token_hash(code, key=self.token_hash_key)
         try:
             auth_code = await self.authorization_code_repository.get_one_by(
@@ -212,8 +243,10 @@ class OAuthTokenService[
         if auth_code.redirect_uri and redirect_uri != auth_code.redirect_uri:
             raise RedirectUriMismatchError
 
-        # Verify PKCE. A verifier for a code issued without a challenge is
-        # rejected too (RFC 9700 §4.8.2, PKCE downgrade).
+        # Verify PKCE. A code issued without a challenge (an exempt client)
+        # takes no verifier: a verifier for it is rejected too (RFC 9700
+        # §4.8.2, PKCE downgrade). A code issued with a challenge needs its
+        # verifier.
         if auth_code.code_challenge is None:
             if code_verifier is not None:
                 raise PKCEVerificationFailedError
@@ -226,6 +259,7 @@ class OAuthTokenService[
                 auth_code.code_challenge_method,
             )
 
+        await self._check_subject_active(auth_code.subject_id, auth_code.client_id)
         return auth_code
 
     async def validate_refresh_token(
@@ -247,6 +281,7 @@ class OAuthTokenService[
             RefreshTokenRevokedError: Token has been revoked.
             RefreshTokenExpiredError: Token has expired.
             ClientMismatchError: Token was issued to different client.
+            SubjectInactiveError: The subject is no longer active.
         """
         token_hash = get_token_hash(refresh_token, key=self.token_hash_key)
 
@@ -270,6 +305,7 @@ class OAuthTokenService[
         if stored.client_id != client_id:
             raise ClientMismatchError
 
+        await self._check_subject_active(stored.subject_id, stored.client_id)
         return stored
 
     def validate_scope_downgrade(
@@ -581,5 +617,6 @@ class OAuthTokenService[
 __all__ = [
     "AccessTokenResult",
     "OAuthTokenService",
+    "SubjectStatusProtocol",
     "TokenPair",
 ]

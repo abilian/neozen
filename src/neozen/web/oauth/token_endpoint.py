@@ -23,6 +23,7 @@ from neozen.core.oauth.exceptions import (
     RefreshTokenNotFoundError,
     RefreshTokenRevokedError,
     ScopeExceedsGrantError,
+    SubjectInactiveError,
     TokenInvalidClientError,
     TokenInvalidGrantError,
     TokenInvalidRequestError,
@@ -54,7 +55,10 @@ class AuthorizationCodeTokenRequest(BaseModel):
     grant_type: typing.Literal["authorization_code"]
     code: str
     redirect_uri: str | None = None
-    client_id: str | None = None  # May come from Basic auth instead
+    # Optional: a confidential client authenticating with HTTP Basic sends its
+    # client_id there instead (RFC 6749 §2.3.1).
+    client_id: str | None = None
+    # Absent only for a code issued without a challenge (an exempt client).
     code_verifier: str | None = Field(default=None, min_length=43, max_length=128)
 
 
@@ -152,7 +156,8 @@ class TokenEndpoint[
 
         Args:
             service: The OAuth token service for business logic.
-            client_service: Authenticates the client on every request.
+            client_service: Authenticates the client on every request
+                (confidential clients must present their secret).
             id_token_generator: Optional ID token generator. When set,
                 the endpoint will include `id_token` in the response
                 whenever the request includes the `openid` scope.
@@ -221,7 +226,7 @@ class TokenEndpoint[
         # Verify client_id consistency
         client_id = self._resolve_client_id(request.client_id, auth_client_id)
 
-        client = await self._authenticate_client(client_id, auth_client_secret)
+        client = await self._authenticate_client(client_id, auth_client_secret, payload)
 
         # Validate authorization code (delegates to service)
         try:
@@ -246,6 +251,8 @@ class TokenEndpoint[
         except PKCEVerificationFailedError as e:
             msg = "PKCE verification failed."
             raise TokenInvalidGrantError(msg) from e
+        except SubjectInactiveError as e:
+            raise TokenInvalidGrantError(str(e)) from e
 
         # Exchange for tokens
         try:
@@ -283,13 +290,11 @@ class TokenEndpoint[
         # Parse request
         request = self._parse_refresh_token_request(payload)
 
-        # Resolve client_id (from request, auth header, or will get from token)
         client_id = request.client_id or auth_client_id
-
         if not client_id:
             msg = "client_id is required"
             raise TokenInvalidRequestError(msg)
-        client = await self._authenticate_client(client_id, auth_client_secret)
+        client = await self._authenticate_client(client_id, auth_client_secret, payload)
 
         try:
             stored_refresh = await self.service.validate_refresh_token(
@@ -308,6 +313,8 @@ class TokenEndpoint[
         except ClientMismatchError as e:
             msg = "Refresh token was not issued to this client."
             raise TokenInvalidGrantError(msg) from e
+        except SubjectInactiveError as e:
+            raise TokenInvalidGrantError(str(e)) from e
 
         # Validate scope
         try:
@@ -361,7 +368,7 @@ class TokenEndpoint[
             msg = "Client ID mismatch."
             raise TokenInvalidClientError(msg)
 
-        client = await self._authenticate_client(client_id, auth_client_secret)
+        client = await self._authenticate_client(client_id, auth_client_secret, payload)
 
         # RFC 6749 §4.4: only confidential clients may use this grant.
         if client.is_public_client():
@@ -430,10 +437,10 @@ class TokenEndpoint[
         claims_dict: dict[str, typing.Any] = {}
         if self.claims_provider is not None:
             subject_claims = await self.claims_provider.get_claims(
-                str(subject_id), scopes
+                str(subject_id), scopes, client_id=client_id
             )
             if subject_claims is not None:
-                claims_dict = subject_claims.to_dict()
+                claims_dict = subject_claims.for_scopes(scopes)
                 # Remove sub from claims dict; it goes into the JWT's sub
                 claims_dict.pop("sub", None)
 
@@ -476,21 +483,29 @@ class TokenEndpoint[
     def _resolve_client_id(
         self, request_client_id: str | None, auth_client_id: str | None
     ) -> str:
-        """Resolve client_id from the request body and the auth header."""
+        """The client_id from the body or the Basic auth header, which must agree."""
         if request_client_id and auth_client_id and auth_client_id != request_client_id:
             msg = "Client ID mismatch."
             raise TokenInvalidClientError(msg)
         client_id = request_client_id or auth_client_id
         if not client_id:
-            msg = "client_id is required"
-            raise TokenInvalidRequestError(msg)
+            msg = "Missing client_id: send it in the body or with HTTP Basic auth."
+            raise TokenInvalidClientError(msg)
         return client_id
 
     async def _authenticate_client(
-        self, client_id: str, client_secret: str | None
+        self,
+        client_id: str,
+        auth_client_secret: str | None,
+        payload: dict[str, typing.Any],
     ) -> OC:
-        """Authenticate the client; confidential clients need their secret."""
-        return await authenticate_client(self.client_service, client_id, client_secret)
+        """Authenticate the client (Basic auth secret, else `client_secret`).
+
+        A confidential client must present its secret; a public client
+        is identified by its `client_id` alone (PKCE protects its codes).
+        """
+        secret = auth_client_secret or payload.get("client_secret")
+        return await authenticate_client(self.client_service, client_id, secret)
 
 
 __all__ = [

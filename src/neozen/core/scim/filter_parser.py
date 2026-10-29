@@ -286,6 +286,11 @@ _OPERATORS = {op.value for op in FilterOp}
 # well below that and more than any legitimate SCIM filter needs.
 _MAX_PAREN_DEPTH = 100
 
+# Hard cap on and/or/not operators. A flat `a or b or c ...` chain needs no
+# parentheses but still builds a left-deep tree, and evaluating it recurses
+# once per operator: a few thousand operators raise RecursionError.
+_MAX_LOGICAL_OPERATORS = 100
+
 
 class _Parser:
     def __init__(self, tokens: list[Token]) -> None:
@@ -427,6 +432,16 @@ def parse_filter(text: str) -> FilterExpression:
     tokens = _tokenize(text)
     if not tokens:
         msg = "Filter cannot be empty"
+        raise SCIMFilterError(msg)
+
+    operators = sum(
+        1 for t in tokens if t.type == "word" and t.value.lower() in _KEYWORDS
+    )
+    if operators > _MAX_LOGICAL_OPERATORS:
+        msg = (
+            f"Filter has {operators} logical operators, "
+            f"the maximum is {_MAX_LOGICAL_OPERATORS}"
+        )
         raise SCIMFilterError(msg)
 
     parser = _Parser(tokens)

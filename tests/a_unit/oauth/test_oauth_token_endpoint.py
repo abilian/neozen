@@ -198,6 +198,7 @@ class TestAuthorizationCodeGrant:
         auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
     ) -> None:
+        """No verifier is no longer a malformed request: the code decides."""
         await client_storage.create(client_id="client_1")
         await _store_code(auth_code_storage, challenge="a" * 43)
 
@@ -797,6 +798,7 @@ class TestClientCredentialsGrant:
                 {
                     "grant_type": "client_credentials",
                     "client_id": "svc_1",
+                    "client_secret": "secret",
                 },
                 client_id="svc_2",
             )
@@ -986,6 +988,107 @@ class TestTokenResponse:
             "refresh_token": "rt_456",
             "scope": "read write",
         }
+
+
+# =============================================================================
+# Tests: Client Authentication
+# =============================================================================
+
+
+@pytest.mark.anyio
+class TestClientAuthentication:
+    async def _code_request(
+        self, auth_code_storage: MockStorage[MockOAuthAuthorizationCode]
+    ) -> dict[str, str]:
+        verifier = "a" * 43
+        await auth_code_storage.create(
+            code=get_token_hash("code", key=TOKEN_HASH_KEY),
+            client_id="svc_1",
+            subject_id="user_1",
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+            response_type="code",
+            redirect_uri=None,
+            scope="read",
+            code_challenge=verifier,
+            code_challenge_method="plain",
+        )
+        return {
+            "grant_type": "authorization_code",
+            "code": "code",
+            "client_id": "svc_1",
+            "code_verifier": verifier,
+        }
+
+    @pytest.mark.parametrize("secret", [None, "wrong"])
+    async def test_confidential_client_needs_its_secret(
+        self,
+        secret: str | None,
+        client_storage: MockStorage[MockOAuthClient],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await _create_service_client(client_storage)
+        payload = await self._code_request(auth_code_storage)
+        with pytest.raises(TokenInvalidClientError):
+            await token_endpoint(payload, client_secret=secret)
+        # The code was not consumed by the refused attempt.
+        response = await token_endpoint(payload, client_secret=SERVICE_SECRET)
+        assert response.access_token
+
+    async def test_secret_in_the_body(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        """client_secret_post (RFC 6749 §2.3.1), which discovery advertises."""
+        await _create_service_client(client_storage)
+        payload = await self._code_request(auth_code_storage)
+        response = await token_endpoint({**payload, "client_secret": SERVICE_SECRET})
+        assert response.access_token
+
+    async def test_refresh_needs_the_secret(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await _create_service_client(client_storage)
+        payload = await self._code_request(auth_code_storage)
+        tokens = await token_endpoint(payload, client_secret=SERVICE_SECRET)
+        refresh = {
+            "grant_type": "refresh_token",
+            "refresh_token": tokens.refresh_token,
+            "client_id": "svc_1",
+        }
+        with pytest.raises(TokenInvalidClientError):
+            await token_endpoint(refresh)
+        assert await token_endpoint(refresh, client_secret=SERVICE_SECRET)
+
+    async def test_inactive_client_refused(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await _create_service_client(client_storage, is_active=False)
+        payload = await self._code_request(auth_code_storage)
+        with pytest.raises(TokenInvalidClientError):
+            await token_endpoint(payload, client_secret=SERVICE_SECRET)
+
+    async def test_public_client_cannot_use_client_credentials(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await client_storage.create(
+            client_id="pub", allowed_grant_types="client_credentials"
+        )
+        with pytest.raises(TokenUnauthorizedClientError):
+            await token_endpoint({
+                "grant_type": "client_credentials",
+                "client_id": "pub",
+            })
 
 
 @pytest.mark.anyio

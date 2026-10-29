@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from neozen.core.oauth.types import CodeChallengeMethod
@@ -50,6 +50,10 @@ class OAuthClient(Base):
         DateTime, default=lambda: datetime.now(UTC), nullable=False
     )
     updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    require_pkce: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
+    backchannel_logout_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     def get_redirect_uris(self) -> list[str]:
         """Get redirect URIs as a list."""
@@ -105,7 +109,7 @@ class OAuthGrant(Base):
         String(128), nullable=False, primary_key=True
     )
     granted_at: Mapped[datetime] = mapped_column(
-        DateTime(), default=datetime.now(UTC), nullable=False
+        DateTime(), default=lambda: datetime.now(UTC), nullable=False
     )
     scope: Mapped[str] = mapped_column(Text(), nullable=False)
 
