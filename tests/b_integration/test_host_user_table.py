@@ -1,10 +1,11 @@
 """A host application that keeps its own user table, signed in over an API.
 
-Shaped like OspoBox: a ``users`` table holding the host's columns
-(``account_id``, ``last_seen_at``, ``email_verified_at``), one row per
-NeoZen subject with the same id, and a bearer-token API. NeoZen's
-sessions and role assignments reference ``subjects``, which is why the
-host's users must be subjects (see the Bring Your Own Model guide).
+Shaped like OspoBox: a ``users`` table with its own UUID ids, holding
+only the host's columns (``account_id``, ``last_seen_at``) and a
+``subject_id`` naming the NeoZen subject that holds the person's identity
+and credentials; and a bearer-token API. NeoZen's sessions and role
+assignments reference ``subjects``, which is why the host's users must be
+subjects (see the Bring Your Own Model guide).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID, uuid4
 
 import pytest
 from litestar import Litestar, Request, Response, get, post
@@ -50,16 +52,16 @@ class HostBase(DeclarativeBase):
 
 
 class User(HostBase):
-    """The host's user: a NeoZen subject plus the host's own columns."""
+    """The host's user: its own id and columns, and the subject it refers to."""
 
     __tablename__ = "users"
 
-    id: Mapped[str] = mapped_column(
-        ForeignKey(Subject.id, ondelete="CASCADE"), primary_key=True
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subject_id: Mapped[str] = mapped_column(
+        ForeignKey(Subject.id, ondelete="CASCADE"), unique=True
     )
     account_id: Mapped[str] = mapped_column(String(64))
     last_seen_at: Mapped[datetime | None]
-    email_verified_at: Mapped[datetime | None]
 
 
 @dataclass(frozen=True)
@@ -86,8 +88,9 @@ async def provider() -> AsyncIterator[Provider]:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def load_user(subject_id: str) -> User | None:
+        """The host's side of the boundary: the signed-in subject's `User`."""
         async with session_factory() as db:
-            return await db.get(User, subject_id)
+            return await db.scalar(select(User).where(User.subject_id == subject_id))
 
     @post("/api/login")
     async def api_login(request: Request) -> dict[str, str]:
@@ -104,23 +107,26 @@ async def provider() -> AsyncIterator[Provider]:
                 })
             except NeoZenException as e:
                 raise NotAuthorizedException from e
-        user = await load_user(subject.id)
-        assert user is not None
-        return {"token": await login_user(request, None, user)}
+        # The session belongs to the subject; requests then load the `User`.
+        return {"token": await login_user(request, None, subject)}
 
     @get("/api/me", guards=[login_required(redirect=False)])
     async def me(request: Request) -> dict[str, str]:
         user = await get_current_user(request)
         assert isinstance(user, User)
-        return {"id": user.id, "account_id": user.account_id}
+        return {
+            "user_id": str(user.id),
+            "subject_id": user.subject_id,
+            "account_id": user.account_id,
+        }
 
     @get("/api/accounts/{account_id:str}", guards=[login_required(redirect=False)])
     async def account(request: Request, account_id: FromPath[str]) -> dict[str, str]:
         user = await get_current_user(request)
-        assert user is not None
+        assert isinstance(user, User)
         async with session_factory() as db:
             roles = await role_service(db).get_subject_roles(
-                user.id, scope_type=ScopeType.TEAM, scope_id=account_id
+                user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id
             )
         if "owner" not in {role.name for role in roles}:
             raise PermissionDeniedException
@@ -153,7 +159,7 @@ async def _add_user(provider: Provider, *, account_id: str, owner: bool) -> str:
                 hashed_password=HASHER.hash("secret"),
             )
         )
-        db.add(User(id=subject.id, account_id=account_id))
+        db.add(User(subject_id=subject.id, account_id=account_id))
         if owner:
             roles = role_service(db)
             await roles.create_role("owner", ["account:manage"])
@@ -180,7 +186,9 @@ async def test_bearer_request_sees_the_hosts_user(provider: Provider) -> None:
     async with AsyncTestClient(app=provider.app) as client:
         headers = await _sign_in(client, "acme")
         response = await client.get("/api/me", headers=headers)
-    assert response.json() == {"id": subject_id, "account_id": "acme"}
+    me = response.json()
+    assert (me["subject_id"], me["account_id"]) == (subject_id, "acme")
+    assert UUID(me["user_id"])  # the host keeps its own ids
 
 
 @pytest.mark.anyio
@@ -223,7 +231,8 @@ async def test_deleting_the_subject_removes_user_and_sessions(
         async with provider.session_factory() as db:
             await db.delete(await db.get(Subject, subject_id))
             await db.commit()
-            assert await db.get(User, subject_id) is None
+            users = await db.scalars(select(User).where(User.subject_id == subject_id))
+            assert users.all() == []
             sessions = await db.scalars(
                 select(Session).where(Session.subject_id == subject_id)
             )
