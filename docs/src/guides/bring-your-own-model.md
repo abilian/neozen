@@ -217,6 +217,8 @@ class User(AppBase):
   ```
 
 - **Create NeoZen's tables first.** The foreign key points from your metadata into NeoZen's (`Base.metadata`, see `neozen.storage.sqlalchemy.schema`), so run NeoZen's migrations before yours.
+- **Changing a password or the active flag in your own code ends the subject's sessions too.** NeoZen's own paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
+- **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.
 - **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
 
 Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen refers to your account by its id and knows nothing else about it. Filtering your own queries by tenant stays with you: NeoZen checks who may call a route, not which rows it returns.

@@ -128,6 +128,14 @@ class PasswordChanger(Protocol):
         ...
 
 
+class SessionRevoker(Protocol):
+    """What a reset needs of sessions: `SessionService` is one."""
+
+    async def revoke_all_sessions(self, subject_id: Any) -> int:
+        """Revoke every session of a subject."""
+        ...
+
+
 class EmailSender(Protocol):
     """Protocol for sending password reset emails."""
 
@@ -147,7 +155,7 @@ class PasswordResetService:
     Handles:
     - Reset request with token generation
     - Token validation
-    - Password reset completion
+    - Password reset completion, which signs the subject out everywhere
     - Rate limiting of requests
 
     Example:
@@ -157,6 +165,7 @@ class PasswordResetService:
             subject_lookup=subject_service,
             password_changer=password_factor,
             token_hash_key="secret",
+            sessions=session_service,
         )
 
         # Request reset (always returns success to prevent enumeration)
@@ -177,6 +186,7 @@ class PasswordResetService:
         password_changer: PasswordChanger,
         token_hash_key: str,
         *,
+        sessions: SessionRevoker,
         email_sender: EmailSender | None = None,
     ) -> None:
         """Initialize password reset service.
@@ -187,6 +197,7 @@ class PasswordResetService:
             subject_lookup: Service to look up subjects by email.
             password_changer: Service to change passwords.
             token_hash_key: Key for hashing tokens.
+            sessions: Sessions to revoke once the password is reset.
             email_sender: Optional email sender for reset emails.
         """
         self.config = config
@@ -194,6 +205,7 @@ class PasswordResetService:
         self.subject_lookup = subject_lookup
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
+        self.sessions = sessions
         self.email_sender = email_sender
 
     async def request_reset(
@@ -344,6 +356,9 @@ class PasswordResetService:
         # Invalidate all other pending tokens for this subject
         await self.token_repository.invalidate_all(token_record.subject_id)
 
+        # Whoever held the old password may hold a session too.
+        await self.sessions.revoke_all_sessions(token_record.subject_id)
+
         return PasswordResetResult(
             success=True,
             message="Your password has been reset successfully.",
@@ -378,5 +393,6 @@ __all__ = [
     "PasswordResetToken",
     "PasswordResetTokenRepository",
     "RecoverableSubject",
+    "SessionRevoker",
     "SubjectLookup",
 ]

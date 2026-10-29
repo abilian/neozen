@@ -86,6 +86,23 @@ def logout():
     return redirect(url_for("index"))
 ```
 
+## Changing a Password
+
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:
+
+```python
+from neozen.ext.flask import logout_other_sessions
+
+@app.route("/account/password", methods=["POST"])
+@login_required
+def change_password():
+    ...  # check the current password, store the new hash
+    logout_other_sessions()
+    return redirect(url_for("account"))
+```
+
+A password reset through `PasswordResetService` ends every session of the subject by itself.
+
 ## CSRF Protection
 
 NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The extension doesn't own your login, logout or settings forms, so protect them with your framework's CSRF support. For Flask, that's [Flask-WTF](https://flask-wtf.readthedocs.io/en/stable/csrf/):

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 # The Alembic revision the models describe. A test keeps it equal to the
 # head of `migrations/versions/`.
-SCHEMA_REVISION = "0_10_oauth_client_options"
+SCHEMA_REVISION = "0_10_lowercase_emails"
 
 # Alembic's own bookkeeping table, as `alembic stamp` creates it.
 _VERSION_TABLE = Table(

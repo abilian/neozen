@@ -8,7 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
 
-**Upgrading from 0.9.1**: run `alembic upgrade head`. It adds two columns to `oauth_clients`, and `neozen serve` refuses to start on a database that hasn't run it.
+**Upgrading from 0.9.1**: run `alembic upgrade head`. It adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` now requires `sessions=`.
 
 ### Added
 
@@ -23,16 +23,21 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - OIDC Back-Channel Logout: a client registers `backchannel_logout_uri`, and `LogoutTokenGenerator` signs the logout token naming the subject. Sending it is up to the host
 - Admin console: the signed-in admin can change their password at `/account/password` (account menu > Change password), with the default password policy. A password change, from that page or elsewhere, ends the admin's other console sessions. The `neozen serve` bootstrap notice points to the page
 - Bearer tokens in the Litestar adapter: when a request has no session cookie, the middleware takes the session token from `Authorization: Bearer <token>`. `login_user(request, None, subject)` returns a token without setting a cookie, for an API sign-in, and `logout_user` revokes the session whichever way its token came
+- `logout_other_sessions` in the Litestar, Starlette and Flask adapters: after a password change, it revokes the signed-in user's other sessions and keeps the current one
+- `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
 - Litestar guide: API clients, `__Host-` session cookies, and running behind a reverse proxy
 
 ### Changed
 
 - NeoZen's SQLAlchemy models live on their own `MetaData`, not Advanced Alchemy's global `orm_registry`, so they never appear in a host's `create_all` or Alembic autogenerate. `neozen.storage.sqlalchemy` resolves its re-exports lazily: importing `oauth_models` registers only the five OAuth tables. Import `neozen.storage.sqlalchemy.schema` to get the whole schema in `Base.metadata`
+- `PasswordResetService` takes a required `sessions` argument (a `SessionService` or `SessionServiceFactory`) and revokes every session of the subject when its password is reset. Before, a session opened with the old password outlived the reset
+- Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case
 - `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
 
 ### Fixed
 
+- Admin console: deactivating a subject revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen
 - The token endpoint accepts a confidential client's secret as `client_secret` in the form (`client_secret_post`), which discovery advertised but the endpoint ignored
 - PKCE: a non-ASCII code verifier fails verification instead of raising an encoding error
 - SCIM filters are capped at 100 `and`/`or`/`not` operators: a long flat chain needs no parentheses but still ended in a `RecursionError`

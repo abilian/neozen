@@ -328,7 +328,7 @@ class AdminService:
         return await self.subject_repo.update_obj(subject, is_active=True)
 
     async def deactivate_subject(self, subject_id: str) -> Subject:
-        """Deactivate a subject.
+        """Deactivate a subject and revoke its sessions.
 
         Args:
             subject_id: The subject ID
@@ -337,6 +337,7 @@ class AdminService:
             The updated subject
         """
         subject = await self.get_subject(subject_id)
+        await self.revoke_all_subject_sessions(subject_id)
         return await self.subject_repo.update_obj(subject, is_active=False)
 
     async def get_subject_roles(self, subject_id: str) -> list[Role]:

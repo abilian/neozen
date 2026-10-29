@@ -60,6 +60,7 @@ from .helpers import (
     current_user,
     is_authenticated,
     login_user,
+    logout_other_sessions,
     logout_user,
 )
 from .mixins import AnonymousUser, UserMixin
@@ -80,6 +81,7 @@ __all__ = [
     "current_user",
     "is_authenticated",
     "login_user",
+    "logout_other_sessions",
     "logout_user",
     # Mixins
     "AnonymousUser",

@@ -17,13 +17,30 @@ This module contains all SQLAlchemy ORM models used by NeoZen:
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from advanced_alchemy.base import AuditColumns
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import TypeDecorator
 
 from neozen.core.authz.models import ScopeType
 from neozen.storage.sqlalchemy.base import Base
+
+
+class Email(TypeDecorator[str]):
+    """An email address, lowercased on its way to the database.
+
+    Values stored and values compared against both go through it, so
+    every lookup by email ignores case, `Alice@example.com` finds
+    `alice@example.com`, and two subjects can't differ only by case.
+    """
+
+    impl = String(255)
+    cache_ok = True
+
+    def process_bind_param(self, value: str | None, dialect: Any) -> str | None:
+        return None if value is None else value.lower()
 
 
 class Subject(AuditColumns, Base):
@@ -38,9 +55,7 @@ class Subject(AuditColumns, Base):
     __tablename__ = "subjects"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    email: Mapped[str] = mapped_column(
-        String(255), unique=True, nullable=False, index=True
-    )
+    email: Mapped[str] = mapped_column(Email(), unique=True, nullable=False, index=True)
     username: Mapped[str | None] = mapped_column(
         String(32), unique=True, nullable=True, index=True
     )

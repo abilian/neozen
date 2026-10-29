@@ -107,6 +107,22 @@ async def logout_submit(request: Request) -> Response:
     return response
 ```
 
+## Changing a Password
+
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:
+
+```python
+from neozen.ext.litestar import logout_other_sessions
+
+@post("/account/password", guards=[login_required()])
+async def change_password(request: Request, data: PasswordForm) -> Redirect:
+    ...  # check the current password, store the new hash
+    await logout_other_sessions(request)
+    return Redirect(path="/account")
+```
+
+A password reset through `PasswordResetService` ends every session of the subject by itself.
+
 ## API Clients (Bearer Tokens)
 
 An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request carries both, the cookie wins.

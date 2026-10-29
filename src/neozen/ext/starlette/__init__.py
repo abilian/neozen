@@ -49,6 +49,7 @@ from .helpers import (
     get_current_user,
     is_authenticated,
     login_user,
+    logout_other_sessions,
     logout_user,
 )
 from .middleware import NeoZenMiddleware
@@ -74,6 +75,7 @@ __all__ = [
     "get_current_user",
     "is_authenticated",
     "login_user",
+    "logout_other_sessions",
     "logout_user",
     # OAuth
     "create_oauth_routes",

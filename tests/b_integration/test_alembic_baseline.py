@@ -244,3 +244,38 @@ def test_0_9_0_database_gets_the_rate_limit_locks_table(
     assert (
         "rate_limit_locks" in inspect(create_engine(alembic_db_url)).get_table_names()
     )
+
+
+def _add_subjects(url: str, *emails: str) -> None:
+    with create_engine(url).begin() as conn:
+        for i, email in enumerate(emails):
+            conn.exec_driver_sql(
+                "INSERT INTO subjects (id, email, is_active, is_verified, totp_enabled, "
+                "created_at, updated_at) VALUES (?, ?, 1, 0, 0, '2026-01-01', "
+                "'2026-01-01')",
+                (f"s{i}", email),
+            )
+
+
+def test_upgrade_lowercases_subject_emails(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    command.upgrade(alembic_cfg, "0_10_oauth_client_options")
+    _add_subjects(alembic_db_url, "Alice@Example.com", "bob@example.com")
+
+    command.upgrade(alembic_cfg, "head")
+
+    with create_engine(alembic_db_url).connect() as conn:
+        emails = conn.exec_driver_sql("SELECT email FROM subjects").scalars()
+        assert sorted(emails) == ["alice@example.com", "bob@example.com"]
+
+
+def test_upgrade_stops_on_emails_differing_by_case(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    command.upgrade(alembic_cfg, "0_10_oauth_client_options")
+    _add_subjects(alembic_db_url, "Alice@example.com", "alice@example.com")
+
+    with pytest.raises(RuntimeError, match=r"alice@example\.com"):
+        command.upgrade(alembic_cfg, "head")
+    assert _revision(alembic_db_url) == "0_10_oauth_client_options"

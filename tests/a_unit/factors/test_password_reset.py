@@ -145,6 +145,17 @@ class MockPasswordChanger:
 
 
 @dataclass
+class StubSessions:
+    """Records whose sessions were revoked."""
+
+    revoked_for: list[str] = field(default_factory=list)
+
+    async def revoke_all_sessions(self, subject_id: str) -> int:
+        self.revoked_for.append(subject_id)
+        return 1
+
+
+@dataclass
 class MockEmailSender:
     """Mock email sender for testing."""
 
@@ -196,6 +207,11 @@ def password_changer() -> MockPasswordChanger:
 
 
 @pytest.fixture
+def sessions() -> StubSessions:
+    return StubSessions()
+
+
+@pytest.fixture
 def email_sender() -> MockEmailSender:
     """Create mock email sender."""
     return MockEmailSender()
@@ -207,6 +223,7 @@ def service(
     token_repo: MockTokenRepository,
     subject_lookup: MockSubjectLookup,
     password_changer: MockPasswordChanger,
+    sessions: StubSessions,
     email_sender: MockEmailSender,
 ) -> PasswordResetService:
     """Create password reset service."""
@@ -216,6 +233,7 @@ def service(
         subject_lookup=subject_lookup,
         password_changer=password_changer,
         token_hash_key="test_secret_key",
+        sessions=sessions,
         email_sender=email_sender,
     )
 
@@ -318,6 +336,30 @@ class TestPasswordResetService:
         assert password_changer.passwords.get("user1") == "new_password123"
 
     @pytest.mark.anyio
+    async def test_reset_password_signs_the_subject_out(
+        self,
+        service: PasswordResetService,
+        email_sender: MockEmailSender,
+        sessions: StubSessions,
+    ) -> None:
+        await service.request_reset("user@example.com")
+        token = email_sender.sent_emails[0]["token"]
+
+        await service.reset_password(token, "new_password123")
+
+        assert sessions.revoked_for == ["user1"]
+
+    @pytest.mark.anyio
+    async def test_failed_reset_keeps_sessions(
+        self,
+        service: PasswordResetService,
+        sessions: StubSessions,
+    ) -> None:
+        await service.reset_password("invalid_token", "new_password")
+
+        assert sessions.revoked_for == []
+
+    @pytest.mark.anyio
     async def test_reset_password_invalid_token(
         self,
         service: PasswordResetService,
@@ -362,6 +404,7 @@ class TestPasswordResetService:
             subject_lookup=subject_lookup,
             password_changer=password_changer,
             token_hash_key="test_secret",
+            sessions=StubSessions(),
         )
 
         # Create an already-expired token

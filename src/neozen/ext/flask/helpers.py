@@ -144,6 +144,27 @@ def logout_user() -> bool:
     return True
 
 
+def logout_other_sessions() -> int:
+    """Revoke every session of the signed-in user but the current one.
+
+    Call it after the user changes their password, so a stolen session
+    stops working.
+
+    Returns:
+        The number of sessions revoked
+    """
+    from .extension import _get_neozen  # noqa: PLC0415
+
+    session = g._neozen_session
+    sessions = _get_neozen()._get_state().session_service
+    assert sessions is not None  # the current session came from it
+    return run_sync(
+        sessions.revoke_all_sessions(
+            session.subject_id, except_token_hash=session.token_hash
+        )
+    )
+
+
 def confirm_login() -> None:
     """Mark the current session as fresh.
 

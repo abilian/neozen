@@ -27,7 +27,7 @@ In production, set `max_sessions_per_subject` to 5–10: enough for a user's dev
 | `validate_session(token, *, update_activity)` | Verify token, check expiry | Session record |
 | `revoke_session(token_hash)` | Revoke by hash | None |
 | `revoke_session_by_token(token)` | Revoke by plaintext token | None |
-| `revoke_all_sessions(subject_id)` | Revoke all for subject | Count revoked |
+| `revoke_all_sessions(subject_id, *, except_token_hash)` | Revoke all for subject, but one | Count revoked |
 | `list_sessions(subject_id, *, include_expired, include_revoked)` | List sessions | List of sessions |
 
 ### Exceptions
@@ -53,7 +53,17 @@ session = await factory.validate_session(token)
 
 # Revoke
 await factory.revoke_session_by_token(token)
+await factory.revoke_all_sessions("user_123")
 ```
+
+## When Sessions End
+
+Besides expiry and sign-out, a subject's sessions end when its credentials or its account change:
+
+- A password reset (`PasswordResetService`, which takes the session service as `sessions`) revokes every session.
+- A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter.
+- The admin console revokes every session when it deactivates a subject or changes its own admin's password.
+- Your own code that changes a password hash or `is_active` calls `revoke_all_sessions(subject_id)` itself.
 
 ## Session Model
 

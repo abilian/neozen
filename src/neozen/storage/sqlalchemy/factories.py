@@ -132,6 +132,26 @@ class SessionServiceFactory:
             await service.revoke_session_by_token(token)
             await db_session.commit()
 
+    async def revoke_all_sessions(
+        self, subject_id: str, *, except_token_hash: str | None = None
+    ) -> int:
+        """Revoke every session of a subject, but the one excepted.
+
+        Args:
+            subject_id: The subject ID.
+            except_token_hash: The token hash of a session to keep.
+
+        Returns:
+            The number of sessions revoked.
+        """
+        async with self.session_factory() as db_session:
+            service = self._service(db_session)
+            count = await service.revoke_all_sessions(
+                subject_id, except_token_hash=except_token_hash
+            )
+            await db_session.commit()
+            return count
+
 
 def role_service(session: AsyncSession) -> RoleService:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""

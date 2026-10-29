@@ -168,6 +168,26 @@ async def logout_user(
     state["neozen_user_loaded"] = True
 
 
+async def logout_other_sessions(
+    request: Request[typing.Any, typing.Any, typing.Any],
+) -> int:
+    """Revoke every session of the signed-in user but the current one.
+
+    Call it after the user changes their password, so a stolen session
+    stops working.
+
+    Args:
+        request: A request with a signed-in user
+
+    Returns:
+        The number of sessions revoked
+    """
+    session = request.scope["state"]["neozen_session"]
+    return await get_config(request).session_service.revoke_all_sessions(
+        session.subject_id, except_token_hash=session.token_hash
+    )
+
+
 def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bool:
     """Check if the request has an authenticated session.
 

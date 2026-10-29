@@ -150,9 +150,11 @@ async def change_password(request: Request, service: AdminService) -> Response:
     await service.subject_repo.update_obj(
         subject, hashed_password=hashed, password_changed_at=datetime.now(UTC)
     )
+    await service.revoke_all_subject_sessions(subject.id)
     await commit_audited(request, service)
 
-    # Other sessions keep the old stamp: AdminAuthMiddleware refuses them.
+    # Other console sessions keep the old stamp: AdminAuthMiddleware refuses
+    # them. The sessions of the apps that sign in through NeoZen are revoked.
     set_current_admin(
         request, dataclasses.replace(admin, password_stamp=password_stamp(hashed))
     )
