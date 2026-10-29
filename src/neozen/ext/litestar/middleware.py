@@ -13,8 +13,9 @@ if typing.TYPE_CHECKING:
 class NeoZenMiddleware:
     """Middleware for NeoZen session validation.
 
-    This middleware validates the session cookie on each request and
-    stores the session and user information in connection state.
+    This middleware validates the session token on each request (see
+    `session_token`) and stores the session and user information in
+    connection state.
 
     State set on scope["state"]:
         - neozen_config: The NeoZenConfig instance
@@ -60,10 +61,7 @@ class NeoZenMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # Get session token from cookie
-        cookies = self._parse_cookies(scope)
-        token = cookies.get(self.config.cookie_name)
-
+        token = session_token(scope, self.config.cookie_name)
         if token:
             # Validate session
             session = await self.config.get_session(token)
@@ -72,28 +70,27 @@ class NeoZenMiddleware:
 
         await self.app(scope, receive, send)
 
-    def _parse_cookies(self, scope: Scope) -> dict[str, str]:
-        """Parse cookies from request headers.
 
-        Args:
-            scope: ASGI scope
+def session_token(scope: Scope, cookie_name: str) -> str | None:
+    """The request's session token: the session cookie, else a bearer token.
 
-        Returns:
-            Dictionary of cookie name to value
-        """
-        cookies: dict[str, str] = {}
-        headers = scope.get("headers", [])
+    API clients send the token they got at sign-in as
+    ``Authorization: Bearer <token>`` (RFC 6750 §2.1). The cookie wins
+    when both are present. A header with another scheme, or no token,
+    gives None.
+    """
+    bearer = None
+    for name, value in scope.get("headers", []):
+        if name == b"cookie":
+            for part in value.decode("latin-1").split(";"):
+                key, sep, val = part.strip().partition("=")
+                if sep and key.strip() == cookie_name and val.strip():
+                    return val.strip()
+        elif name == b"authorization":
+            scheme, _, credentials = value.decode("latin-1").strip().partition(" ")
+            if scheme.lower() == "bearer" and credentials.strip():
+                bearer = credentials.strip()
+    return bearer
 
-        for name, value in headers:
-            if name == b"cookie":
-                cookie_str = value.decode("utf-8", errors="ignore")
-                for part in cookie_str.split(";"):
-                    part = part.strip()
-                    if "=" in part:
-                        key, val = part.split("=", 1)
-                        cookies[key.strip()] = val.strip()
 
-        return cookies
-
-
-__all__ = ["NeoZenMiddleware"]
+__all__ = ["NeoZenMiddleware", "session_token"]

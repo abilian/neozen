@@ -172,3 +172,40 @@ async with container() as request:
 The email, username and phone providers all provide `IdentifierProtocol[M]` for any model, so register only one of them per container (or per dishka component).
 
 For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](../reference/configuration.md#oauth-server)) inside a provider of your own, passing it the repositories from `SQLAlchemyProvider`.
+
+## Keeping Your Own User Table
+
+The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: its sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and its verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
+
+You can still keep your own table, for the columns NeoZen doesn't know about. Give it one row per subject, with the subject's id as its primary key:
+
+```python
+from datetime import datetime
+
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from neozen.storage.sqlalchemy.models import Subject
+
+
+class AppBase(DeclarativeBase):
+    """Your application's metadata; NeoZen's tables are not in it."""
+
+
+class User(AppBase):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(
+        ForeignKey(Subject.id, ondelete="CASCADE"), primary_key=True
+    )
+    account_id: Mapped[str] = mapped_column(String(64))
+    last_seen_at: Mapped[datetime | None]
+```
+
+- **NeoZen's `subjects` holds identity**: email, username, password hash, the active and verified flags, TOTP. Sign-in, password changes and lockouts read and write it there.
+- **Your table holds the rest**: tenant, profile, product fields.
+- **Your subject loader returns your model.** `NeoZenConfig(subject_loader=...)` takes any async function from a subject id to an object with an `id`, so `get_current_user` gives your handlers your `User`.
+- **Create NeoZen's tables first.** The foreign key points from your metadata into NeoZen's (`Base.metadata`, see `neozen.storage.sqlalchemy.schema`), so run NeoZen's migrations before yours.
+- **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`.
+
+Roles can follow your tenants: `assign_role(subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. Filtering your own queries by tenant stays with you: NeoZen checks who may call a route, not which rows it returns.

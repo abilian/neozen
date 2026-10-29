@@ -22,6 +22,9 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - A confidential client can be exempt from PKCE: `create_client(..., require_pkce=False)` or `update_client`. Public clients never are
 - OIDC Back-Channel Logout: a client registers `backchannel_logout_uri`, and `LogoutTokenGenerator` signs the logout token naming the subject. Sending it is up to the host
 - Admin console: the signed-in admin can change their password at `/account/password` (account menu > Change password), with the default password policy. A password change, from that page or elsewhere, ends the admin's other console sessions. The `neozen serve` bootstrap notice points to the page
+- Bearer tokens in the Litestar adapter: when a request has no session cookie, the middleware takes the session token from `Authorization: Bearer <token>`. `login_user(request, None, subject)` returns a token without setting a cookie, for an API sign-in, and `logout_user` revokes the session whichever way its token came
+- Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
+- Litestar guide: API clients, `__Host-` session cookies, and running behind a reverse proxy
 
 ### Changed
 

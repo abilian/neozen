@@ -7,6 +7,8 @@ import typing
 from litestar import Request, Response
 from litestar.connection import ASGIConnection
 
+from .middleware import session_token
+
 if typing.TYPE_CHECKING:
     from neozen.core.subject import Subject
 
@@ -82,7 +84,7 @@ async def get_current_user(
 
 async def login_user(
     request: Request[typing.Any, typing.Any, typing.Any],
-    response: Response[typing.Any],
+    response: Response[typing.Any] | None,
     subject: Subject,
     *,
     remember: bool = False,
@@ -91,7 +93,9 @@ async def login_user(
 
     Args:
         request: The Litestar request
-        response: The Litestar response (cookie will be set on this)
+        response: The Litestar response (cookie will be set on this), or
+            None for an API client, which gets the returned token and
+            sends it as ``Authorization: Bearer <token>``
         subject: The Subject to log in
         remember: If True, use longer cookie lifetime (not yet implemented)
 
@@ -119,8 +123,8 @@ async def login_user(
         user_agent=user_agent,
     )
 
-    # Set cookie
-    config.set_session_cookie(response, token)
+    if response is not None:
+        config.set_session_cookie(response, token)
 
     # Update request state
     state = request.scope.get("state", {})
@@ -149,8 +153,8 @@ async def logout_user(
     """
     config = get_config(request)
 
-    # Revoke session if exists
-    token = request.cookies.get(config.cookie_name)
+    # Revoke the session, whether its token came as a cookie or a header
+    token = session_token(request.scope, config.cookie_name)
     if token:
         await config.revoke_session(token)
 

@@ -34,6 +34,8 @@ app = Litestar(
 )
 ```
 
+The session cookie is `neozen_session` by default, `Secure`, `HttpOnly`, `SameSite=Lax`, with path `/` and no domain. Those defaults are what the `__Host-` prefix requires, so `cookie_name="__Host-myapp_session"` is enough to get a cookie no subdomain can set or read. Setting `cookie_domain`, a `cookie_path` other than `/`, or `cookie_secure=False` makes the browser drop a `__Host-` cookie.
+
 ## Login
 
 ```python
@@ -105,6 +107,29 @@ async def logout_submit(request: Request) -> Response:
     return response
 ```
 
+## API Clients (Bearer Tokens)
+
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request carries both, the cookie wins.
+
+Pass `None` instead of a response to `login_user`: it sets no cookie and returns the token.
+
+```python
+@post("/api/login")
+async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
+    subject = await authenticate(data.email, data.password)
+    if subject is None:
+        raise NotAuthorizedException("Invalid email or password")
+    return {"token": await login_user(request, None, subject)}
+
+@post("/api/logout", guards=[login_required(redirect=False)])
+async def api_logout(request: Request) -> Response:
+    response = Response(content=None, status_code=204)
+    await logout_user(request, response)  # revokes the bearer token's session
+    return response
+```
+
+Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401 rather than a redirect to the sign-in page. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
+
 ## CSRF Protection
 
 NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The plugin doesn't own your login, logout or settings forms, so turn on Litestar's CSRF middleware:
@@ -120,6 +145,10 @@ With Litestar's template engine, put `{{ csrf_input | safe }}` in each form; HTM
 ## Security Headers
 
 NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least `Strict-Transport-Security` (usually from the reverse proxy), and `Content-Security-Policy: frame-ancestors 'none'` on the sign-in and account pages, so another site can't frame them (clickjacking). A full Content Security Policy depends on your templates and scripts.
+
+## Behind a Reverse Proxy
+
+NeoZen's rate limiting and session records use the address of the peer that connected, and ignore `X-Forwarded-For` and `X-Real-IP`: any client can send those. Behind a reverse proxy, let the server replace the peer address with the forwarded one, from the proxy's address only: with uvicorn, `--proxy-headers --forwarded-allow-ips=<proxy address>`.
 
 ## Direct Factor Wiring
 

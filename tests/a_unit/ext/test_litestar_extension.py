@@ -6,7 +6,7 @@ import secrets
 from dataclasses import dataclass, field
 
 import pytest
-from litestar import Litestar, Request, Response, get
+from litestar import Litestar, Request, Response, get, post
 from litestar.testing import TestClient
 
 from neozen.ext.litestar import (
@@ -16,9 +16,12 @@ from neozen.ext.litestar import (
     get_current_user,
     is_authenticated,
     login_required,
+    login_user,
+    logout_user,
     permissions_required,
     roles_required,
 )
+from neozen.ext.litestar.middleware import session_token
 
 # =============================================================================
 # Test Fixtures
@@ -141,6 +144,19 @@ def app(config):
     def login_route(request: Request) -> Response:
         return Response(content={"page": "login"}, media_type="application/json")
 
+    @post("/api/login")
+    async def api_login(request: Request) -> dict[str, str]:
+        """An API sign-in: the token goes in the body, no cookie."""
+        user = await config.get_subject((await request.json())["user_id"])
+        assert user is not None
+        return {"token": await login_user(request, None, user)}
+
+    @post("/api/logout")
+    async def api_logout(request: Request) -> Response:
+        response = Response(content={"status": "ok"}, media_type="application/json")
+        await logout_user(request, response)
+        return response
+
     return Litestar(
         route_handlers=[
             index,
@@ -149,6 +165,8 @@ def app(config):
             admin_only,
             can_delete,
             login_route,
+            api_login,
+            api_logout,
         ],
         plugins=[NeoZenPlugin(config)],
     )
@@ -313,3 +331,65 @@ class TestHelpers:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is True
+
+
+class TestBearerTokens:
+    """API clients send their session token as ``Authorization: Bearer``."""
+
+    def _sign_in(self, client: TestClient, user_id: str = "user_1") -> str:
+        response = client.post("/api/login", json={"user_id": user_id})
+        assert "set-cookie" not in response.headers
+        return response.json()["token"]
+
+    def test_token_authenticates(self, client):
+        token = self._sign_in(client)
+        response = client.get("/", headers={"Authorization": f"Bearer {token}"})
+        assert response.json() == {"authenticated": True, "user_id": "user_1"}
+
+    @pytest.mark.parametrize("path", ["/protected", "/admin-only", "/can-delete"])
+    def test_guards_accept_the_token(self, client, path):
+        token = self._sign_in(client, "admin_1")
+        response = client.get(path, headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 200
+
+    def test_unknown_token_is_anonymous(self, client):
+        headers = {"Authorization": "Bearer not-a-session"}
+        assert client.get("/protected", headers=headers).status_code == 401
+
+    def test_cookie_wins_over_the_header(self, client):
+        cookie = self._sign_in(client, "user_1")
+        header = self._sign_in(client, "admin_1")
+        client.cookies.set("neozen_session", cookie)
+        response = client.get("/", headers={"Authorization": f"Bearer {header}"})
+        assert response.json()["user_id"] == "user_1"
+
+    def test_logout_revokes_the_token(self, client):
+        headers = {"Authorization": f"Bearer {self._sign_in(client)}"}
+        client.post("/api/logout", headers=headers)
+        assert client.get("/protected", headers=headers).status_code == 401
+
+
+def _scope(*headers: tuple[bytes, bytes]) -> dict:
+    return {"type": "http", "headers": list(headers)}
+
+
+class TestSessionToken:
+    @pytest.mark.parametrize(
+        "header", [b"Bearer abc", b"bearer abc", b"BEARER  abc ", b" Bearer abc"]
+    )
+    def test_bearer_scheme_is_case_insensitive(self, header):
+        assert session_token(_scope((b"authorization", header)), "sid") == "abc"
+
+    @pytest.mark.parametrize(
+        "header", [b"Basic dXNlcjpwdw==", b"Bearer", b"Bearer   ", b"abc", b""]
+    )
+    def test_other_headers_give_no_token(self, header):
+        assert session_token(_scope((b"authorization", header)), "sid") is None
+
+    def test_cookie_among_others(self):
+        scope = _scope((b"cookie", b"theme=dark; sid=abc; lang=fr"))
+        assert session_token(scope, "sid") == "abc"
+
+    def test_empty_cookie_falls_back_to_the_header(self):
+        scope = _scope((b"cookie", b"sid="), (b"authorization", b"Bearer abc"))
+        assert session_token(scope, "sid") == "abc"
