@@ -106,6 +106,27 @@ has signed in once, an unknown identifier (which burns an Argon2id hash)
 and a bcrypt account do not cost the same time; write new passwords as
 Argon2id from the start so the bcrypt population only shrinks.
 
+### Flask-Security hashes
+
+Flask-Security-Too doesn't hash the password itself: it normalizes it (NFKD by default), hashes it with HMAC-SHA512 keyed by `SECURITY_PASSWORD_SALT`, and hashes the result with argon2 or bcrypt. `FlaskSecurityHasher` repeats those steps, so your users keep their passwords:
+
+```python
+from neozen.core.crypto import FLASK_SECURITY_MARKER, FlaskSecurityHasher
+
+hasher = PasswordHash((Argon2Hasher(), FlaskSecurityHasher(salt)))
+factor = create_password_factor(identifier, adapter, hasher)
+```
+
+Pass the app's `SECURITY_PASSWORD_SALT`, and `normalize_form=` if you changed `SECURITY_PASSWORD_NORMALIZE_FORM`. bcrypt hashes need `neozen[password]`.
+
+A Flask-Security argon2 hash looks like a native one, so the hasher only claims hashes that start with `FLASK_SECURITY_MARKER` (`$fsx$`). Store each imported hash as `FLASK_SECURITY_MARKER + user.password`. A successful sign-in rewrites it as a plain Argon2id hash, and `FlaskSecurityHasher` never makes new hashes. To see how many accounts still need the salt:
+
+```sql
+SELECT count(*) FROM subjects WHERE hashed_password LIKE '$fsx$%';
+```
+
+At zero, you can drop `SECURITY_PASSWORD_SALT` and `FlaskSecurityHasher`. Until then, the timing difference described for bcrypt above applies to these accounts too.
+
 ### For `TOTPFactor`
 
 | Field | Type | Used For |

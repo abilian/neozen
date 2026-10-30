@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import secrets
 import string
+import unicodedata
 import zlib
+from typing import Literal
+
+from pwdlib.exceptions import UnknownHashError
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.base import ensure_str
+
+FLASK_SECURITY_MARKER = "$fsx$"
 
 
 def _crc32_to_base62(number: int) -> str:
@@ -88,4 +97,57 @@ def generate_token_hash_pair(key: str, *, prefix: str = "") -> tuple[str, str]:
     return token, get_token_hash(token, key=key)
 
 
-__all__ = ["generate_token", "generate_token_hash_pair", "get_token_hash"]
+class FlaskSecurityHasher:
+    """A pwdlib hasher that verifies hashes taken over from Flask-Security-Too.
+
+    Flask-Security normalizes the password, pre-hashes it as
+    base64(HMAC-SHA512(salt, password)), and hashes that with argon2 or
+    bcrypt. Its argon2 hashes look like native ones, so an imported hash
+    carries `FLASK_SECURITY_MARKER` in front, and only marked hashes are
+    claimed. List it after the native hasher: `verify_and_update` then
+    rewrites a verified legacy hash as a native one. bcrypt hashes need
+    `neozen[password]`.
+    """
+
+    def __init__(
+        self,
+        salt: str,
+        *,
+        normalize_form: Literal["NFC", "NFD", "NFKC", "NFKD"] = "NFKD",
+    ) -> None:
+        self.salt = salt.encode()
+        self.normalize_form: Literal["NFC", "NFD", "NFKC", "NFKD"] = normalize_form
+
+    @classmethod
+    def identify(cls, hash: str | bytes) -> bool:
+        return ensure_str(hash).startswith(FLASK_SECURITY_MARKER)
+
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        msg = "FlaskSecurityHasher only verifies: list a native hasher first"
+        raise RuntimeError(msg)
+
+    def verify(self, password: str | bytes, hash: str | bytes) -> bool:
+        inner = ensure_str(hash).removeprefix(FLASK_SECURITY_MARKER)
+        normalized = unicodedata.normalize(self.normalize_form, ensure_str(password))
+        digest = hmac.new(self.salt, normalized.encode(), hashlib.sha512).digest()
+        secret = base64.b64encode(digest)
+        if Argon2Hasher.identify(inner):
+            return Argon2Hasher().verify(secret, inner)
+        from pwdlib.hashers import bcrypt  # noqa: PLC0415  # ken: password extra
+
+        if bcrypt.BcryptHasher.identify(inner):
+            # bcrypt reads at most 72 bytes; Flask-Security truncated to that
+            return bcrypt.BcryptHasher().verify(secret[:72], inner)
+        raise UnknownHashError(inner)
+
+    def check_needs_rehash(self, hash: str | bytes) -> bool:
+        return True
+
+
+__all__ = [
+    "FLASK_SECURITY_MARKER",
+    "FlaskSecurityHasher",
+    "generate_token",
+    "generate_token_hash_pair",
+    "get_token_hash",
+]

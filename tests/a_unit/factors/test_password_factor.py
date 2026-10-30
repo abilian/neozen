@@ -11,6 +11,7 @@ from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
 
+from neozen.core.crypto import FLASK_SECURITY_MARKER, FlaskSecurityHasher
 from neozen.core.exceptions import InvalidRequestError
 from neozen.core.factors.password import (
     InvalidCredentialsError,
@@ -212,6 +213,104 @@ class TestBcryptMigration:
         })
         assert subject.hashed_password is not None
         assert subject.hashed_password.startswith("$argon2id$")
+
+
+# Made by Flask-Security-Too 5.8.3 (libpass 1.9.4, bcrypt 4.3.0, argon2-cffi
+# 25.1.0) with SECURITY_PASSWORD_SALT="test-salt", from the NFKD form of the
+# password, as its sign-in form does.
+FLASK_SECURITY_HASHES = [
+    (
+        "password",
+        (
+            "$argon2id$v=19$m=65536,t=3,p=4$8P5/7x0jZAyh1LrX2tt7zw"
+            "$OlScHLtQzyLWHYp0qzPqkzIDqEFXTwdrd7lxNRmFIGo"
+        ),
+    ),
+    (
+        "Ünïcødé ﬁ pass",
+        (
+            "$argon2id$v=19$m=65536,t=3,p=4$tDamVCqF0BoDoNT6f4/x/g"
+            "$SZji67UvGt1mCuUtBABgzvqx/VVxQJE5Hlv2v9J+opE"
+        ),
+    ),
+    ("password", "$2b$12$P3OmWxluCQqClVpR87SzGu4hoFGQ.XBkCLwIP9YxCMqmEdkSqUAs6"),
+    (
+        "Ünïcødé ﬁ pass",
+        "$2b$12$2p9R/DMofXb17gFdOzxVOONnhRXGLpuxWUoYwJkki3oeHKb6qXKTS",
+    ),
+]
+
+
+@pytest.mark.anyio
+class TestFlaskSecurityMigration:
+    @pytest.fixture
+    def factor(
+        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+    ) -> PasswordFactor[MockPasswordSubject]:
+        hasher = PasswordHash((Argon2Hasher(), FlaskSecurityHasher("test-salt")))
+        return PasswordFactor(identifier, storage, hasher)
+
+    @pytest.mark.parametrize(("password", "legacy"), FLASK_SECURITY_HASHES)
+    async def test_legacy_hash_verified_and_rehashed(
+        self,
+        factor: PasswordFactor[MockPasswordSubject],
+        storage: MockStorage[MockPasswordSubject],
+        password: str,
+        legacy: str,
+    ) -> None:
+        marked = FLASK_SECURITY_MARKER + legacy
+        await storage.create(id="1", username="john", hashed_password=marked)
+
+        with pytest.raises(InvalidCredentialsError):
+            await factor.authenticate({"identifier": "john", "password": "nope"})
+        assert (await storage.get_one_by(id="1")).hashed_password == marked
+
+        subject = await factor.authenticate({
+            "identifier": "john",
+            "password": password,
+        })
+        assert subject.hashed_password is not None
+        assert subject.hashed_password.startswith("$argon2id$")
+        assert Argon2Hasher().verify(password, subject.hashed_password)
+
+    async def test_native_and_unknown_accounts_unaffected(
+        self,
+        factor: PasswordFactor[MockPasswordSubject],
+        storage: MockStorage[MockPasswordSubject],
+    ) -> None:
+        native = Argon2Hasher().hash("password")
+        await storage.create(id="1", username="john", hashed_password=native)
+
+        for name, password in (("john", "nope"), ("nobody", "password")):
+            with pytest.raises(InvalidCredentialsError):
+                await factor.authenticate({"identifier": name, "password": password})
+        subject = await factor.authenticate({
+            "identifier": "john",
+            "password": "password",
+        })
+        assert subject.hashed_password == native
+
+    def test_unmarked_flask_security_hash_is_not_claimed(self) -> None:
+        """No fallback: an unmarked hash goes to the native hasher alone."""
+        password, legacy = FLASK_SECURITY_HASHES[0]
+        assert not FlaskSecurityHasher.identify(legacy)
+        assert not Argon2Hasher().verify(password, legacy)
+
+    def test_nfkd_form_and_raw_form_both_verify(self) -> None:
+        password, legacy = FLASK_SECURITY_HASHES[1]
+        hasher = FlaskSecurityHasher("test-salt")
+        marked = FLASK_SECURITY_MARKER + legacy
+        assert hasher.verify(password, marked)
+        assert hasher.verify("Ünïcødé fi pass", marked)  # ligature typed as "fi"
+
+    def test_wrong_salt_fails(self) -> None:
+        password, legacy = FLASK_SECURITY_HASHES[0]
+        hasher = FlaskSecurityHasher("other-salt")
+        assert not hasher.verify(password, FLASK_SECURITY_MARKER + legacy)
+
+    def test_never_hashes(self) -> None:
+        with pytest.raises(RuntimeError):
+            FlaskSecurityHasher("test-salt").hash("password")
 
 
 @pytest.mark.anyio
