@@ -45,7 +45,7 @@ def _get_url() -> str:
     if file_var:
         path = Path(file_var)
         if path.is_file():
-            return path.read_text(encoding="utf-8").strip()
+            return _to_sync_url(path.read_text(encoding="utf-8").strip())
     # 2. NEOZEN_DATABASE_URL
     env_url = os.environ.get("NEOZEN_DATABASE_URL")
     if env_url:

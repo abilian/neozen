@@ -9,7 +9,16 @@ from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Column, MetaData, PrimaryKeyConstraint, String, Table, inspect
+from sqlalchemy import (
+    Column,
+    MetaData,
+    PrimaryKeyConstraint,
+    String,
+    Table,
+    inspect,
+    select,
+    update,
+)
 
 # Every model module, so Base.metadata holds NeoZen's whole schema.
 from neozen.storage.sqlalchemy import (  # noqa: F401  side-effect: register models
@@ -48,17 +57,20 @@ class SchemaOutOfDateError(RuntimeError):
     """The database was migrated to another revision than this NeoZen's."""
 
 
-def upgrade_schema(url: str) -> None:
+def upgrade_schema(url: str | None = None) -> None:
     """Run NeoZen's migrations up to this version, on the database at `url`.
 
-    A host application calls it before its own migrations, in its deploy
-    step: `neozen db upgrade` does the same from the command line. It
-    blocks, as Alembic does; an async URL works, Alembic gets the sync
-    driver.
+    Without `url`, the database is `NEOZEN_DATABASE_URL_FILE`'s, else
+    `NEOZEN_DATABASE_URL`'s. A host application calls it before its own
+    migrations, in its deploy step, not from its Alembic `env.py`: Alembic
+    can't run inside itself. `neozen db upgrade` does the same from the
+    command line. It blocks, as Alembic does; an async URL works, Alembic
+    gets the sync driver.
     """
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
-    config.attributes["url"] = url
+    if url is not None:
+        config.attributes["url"] = url
     command.upgrade(config, "head")
 
 
@@ -67,9 +79,9 @@ async def prepare_schema(engine: AsyncEngine) -> None:
 
     A new database is created from the models and stamped with
     `SCHEMA_REVISION`, so `upgrade_schema` works on it later. One
-    created before the stamp existed gets its missing tables, then the
-    stamp. One stamped with another revision is refused: run the
-    migrations first.
+    created before the stamp existed gets its missing tables and
+    lowercased emails, then the stamp. One stamped with another revision
+    is refused: run the migrations first.
     """
     async with engine.begin() as conn:
         await conn.run_sync(_prepare)
@@ -86,9 +98,38 @@ def _prepare(conn: Connection) -> None:
             f"needs {SCHEMA_REVISION!r}: run `neozen db upgrade`."
         )
         raise SchemaOutOfDateError(msg)
+    existing = inspect(conn).has_table("subjects")
     Base.metadata.create_all(conn)
+    if existing:
+        lowercase_emails(conn)
     _VERSION.create(conn, checkfirst=True)
     conn.execute(_VERSION.insert().values(version_num=SCHEMA_REVISION))
+
+
+def lowercase_emails(conn: Connection) -> None:
+    """Lowercase subjects' emails as the `Email` column type does.
+
+    In Python, so every database folds the same letters as lookups do.
+    If two subjects' emails differ only by case, it stops and names them.
+    """
+    subjects = Base.metadata.tables["subjects"]
+    rows = conn.execute(select(subjects.c.id, subjects.c.email)).all()
+    seen: dict[str, int] = {}
+    for _, email in rows:
+        seen[email.lower()] = seen.get(email.lower(), 0) + 1
+    if clashing := sorted(email for email, count in seen.items() if count > 1):
+        msg = (
+            "Subjects whose emails differ only by case: "
+            f"{', '.join(clashing)}. Merge or rename them, then upgrade again."
+        )
+        raise RuntimeError(msg)
+    for subject_id, email in rows:
+        if email != email.lower():
+            conn.execute(
+                update(subjects)
+                .where(subjects.c.id == subject_id)
+                .values(email=email.lower())
+            )
 
 
 def current_revision(conn: Connection) -> str | None:
@@ -114,20 +155,30 @@ def exclude_neozen_tables(
 def adopt_legacy_version_table(conn: Connection) -> None:
     """Move NeoZen 0.9's stamp from `alembic_version` to its own table.
 
-    Only a revision of NeoZen's chain moves, and then `alembic_version`
-    was NeoZen's and is dropped. Any other revision is a host's: it
-    stays where it is.
+    Only a database with NeoZen's tables, whose `alembic_version` holds a
+    revision of NeoZen's chain, is adopted: that row moves, and the table
+    is dropped once empty. Any other revision is a host's and stays.
     """
     tables = set(inspect(conn).get_table_names())
-    if VERSION_TABLE in tables or _LEGACY_VERSION_TABLE not in tables:
+    if (
+        VERSION_TABLE in tables
+        or _LEGACY_VERSION_TABLE not in tables
+        or not set(Base.metadata.tables) <= tables
+    ):
         return
-    legacy = MigrationContext.configure(conn).get_current_revision()
-    scripts = ScriptDirectory(str(MIGRATIONS))
-    if legacy not in {script.revision for script in scripts.walk_revisions()}:
+    heads = MigrationContext.configure(conn).get_current_heads()
+    chain = {
+        script.revision for script in ScriptDirectory(str(MIGRATIONS)).walk_revisions()
+    }
+    ours = [head for head in heads if head in chain]
+    if len(ours) != 1:
         return
     _VERSION.create(conn)
-    conn.execute(_VERSION.insert().values(version_num=legacy))
-    Table(_LEGACY_VERSION_TABLE, MetaData()).drop(conn)
+    conn.execute(_VERSION.insert().values(version_num=ours[0]))
+    legacy = Table(_LEGACY_VERSION_TABLE, MetaData(), Column("version_num", String))
+    conn.execute(legacy.delete().where(legacy.c.version_num == ours[0]))
+    if len(heads) == 1:
+        legacy.drop(conn)
 
 
 __all__ = [
@@ -138,6 +189,7 @@ __all__ = [
     "adopt_legacy_version_table",
     "current_revision",
     "exclude_neozen_tables",
+    "lowercase_emails",
     "prepare_schema",
     "upgrade_schema",
 ]

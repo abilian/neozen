@@ -216,7 +216,7 @@ class User(AppBase):
   neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
   ```
 
-- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, in your deploy step: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. The migrations ship in the package, and NeoZen records its revision in its own `neozen_alembic_version` table, so your Alembic chain keeps `alembic_version`. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
+- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a step of its own in your deploy: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Don't call it from your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package, and NeoZen records its revision in its own `neozen_alembic_version` table, so your Alembic chain keeps `alembic_version`. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
 
   ```python
   from neozen.storage.sqlalchemy.schema import exclude_neozen_tables

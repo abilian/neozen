@@ -169,3 +169,64 @@ def test_a_hosts_alembic_version_is_not_adopted(db: str) -> None:
 
     assert _host_revision(db) == "host_0001"
     assert _neozen_revision(db) == SCHEMA_REVISION
+
+
+def test_a_host_revision_named_like_neozens_is_not_adopted(db: str) -> None:
+    """A host's own `1_0_baseline`, in a database without NeoZen's tables."""
+    _stamp_host(db, "1_0_baseline")
+
+    upgrade_schema(db)
+
+    assert _host_revision(db) == "1_0_baseline"
+    assert _neozen_revision(db) == SCHEMA_REVISION
+
+
+def test_a_shared_0_9_version_table_keeps_the_hosts_head(db: str) -> None:
+    """0.9 NeoZen and a host chain both stamped `alembic_version`."""
+    _neozen_0_9_database(db)
+    with _engine(db).begin() as conn:
+        conn.exec_driver_sql("INSERT INTO alembic_version VALUES ('host_0001')")
+
+    upgrade_schema(db)
+
+    assert _neozen_revision(db) == SCHEMA_REVISION
+    assert _host_revision(db) == "host_0001"
+
+
+def test_upgrade_folds_case_as_lookups_do(db: str) -> None:
+    """Non-ASCII capitals too, which SQLite's `lower()` leaves alone."""
+    _neozen_0_9_database(db)
+    with _engine(db).begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO subjects (id, email, is_active, is_verified, "
+            "totp_enabled, created_at, updated_at) VALUES "
+            "('s1', 'Élise@Example.com', 1, 0, 0, '2026-01-01', '2026-01-01')"
+        )
+
+    upgrade_schema(db)
+
+    with _engine(db).connect() as conn:
+        email = conn.exec_driver_sql("SELECT email FROM subjects").scalar()
+    assert email == "élise@example.com"
+
+
+def test_prepare_schema_lowercases_an_unstamped_database(db: str) -> None:
+    """Tables made by `create_all` before NeoZen stamped its revision."""
+    upgrade_schema(db)
+    with _engine(db).begin() as conn:
+        conn.exec_driver_sql("DROP TABLE neozen_alembic_version")
+        conn.exec_driver_sql(
+            "INSERT INTO subjects (id, email, is_active, is_verified, "
+            "totp_enabled, created_at, updated_at) VALUES "
+            "('s1', 'Eve@X.org', 1, 0, 0, '2026-01-01', '2026-01-01')"
+        )
+
+    anyio.run(
+        prepare_schema,
+        create_async_engine(db.replace("sqlite://", "sqlite+aiosqlite://")),
+    )
+
+    with _engine(db).connect() as conn:
+        email = conn.exec_driver_sql("SELECT email FROM subjects").scalar()
+    assert email == "eve@x.org"
+    assert _neozen_revision(db) == SCHEMA_REVISION
