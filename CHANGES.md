@@ -25,6 +25,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Bearer tokens in the Litestar adapter: when a request has no session cookie, the middleware takes the session token from `Authorization: Bearer <token>`. `login_user(request, None, subject)` returns a token without setting a cookie, for an API sign-in, and `logout_user` revokes the session whichever way its token came
 - `logout_other_sessions` in the Litestar, Starlette and Flask adapters: after a password change, it revokes the signed-in user's other sessions and keeps the current one
 - `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
+- `neozen.ext.flask.run_sync`, exported for the host's own views, commands and jobs, and a Flask guide section on threads and the event loop
 - Migrations for a host application: `upgrade_schema(url)` in `neozen.storage.sqlalchemy.schema` and `neozen db upgrade` run NeoZen's migrations from the installed package, and `exclude_neozen_tables` is an Alembic `include_name` hook that keeps NeoZen's tables out of the host's autogenerate
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
 - Litestar guide: API clients, `__Host-` session cookies, running behind a reverse proxy, and login throttling and account lockout
@@ -36,6 +37,10 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case. Existing emails are lowercased by the migration, or by `prepare_schema` on a database it stamps for the first time
 - The migrations ship in the package (`neozen/storage/sqlalchemy/migrations/`) instead of the repository root, and record NeoZen's revision in `neozen_alembic_version`, so a host's own Alembic chain can share the database. The first upgrade adopts a 0.9 revision from `alembic_version`. The Docker image runs them with `neozen db upgrade` and no longer copies `alembic.ini`
 - `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
+
+- Flask adapter: `run_sync` runs every coroutine on one event loop per process, in a background thread, instead of one loop per thread. An async engine with a connection pool now works from several threads (a threaded server, a job queue's workers), where connections used from the wrong loop failed on PostgreSQL, and `run_sync` works inside a running loop. A coroutine no longer sees Flask's request context: an async subject loader that reads `flask.g` or uses Flask-SQLAlchemy's session must become a plain function
+- Flask OAuth and OIDC endpoints are `def` views calling `run_sync`: as `async def` views, Flask ran each on a new event loop, which broke a pooled engine on PostgreSQL. Same URLs and responses
+- Password, TOTP backup code and OAuth client secret hashing run in a worker thread, off the event loop, so a sign-in no longer blocks every other request of a Litestar or Starlette server, nor every thread sharing the Flask adapter's loop
 
 ### Removed
 

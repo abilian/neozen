@@ -54,7 +54,7 @@ from .decorators import (
     permissions_required,
     roles_required,
 )
-from .extension import NeoZen, NeoZenState
+from .extension import NeoZen, NeoZenState, run_sync
 from .helpers import (
     confirm_login,
     current_user,
@@ -71,6 +71,7 @@ __all__ = [
     # Extension
     "NeoZen",
     "NeoZenState",
+    "run_sync",
     # Decorators
     "fresh_login_required",
     "login_required",

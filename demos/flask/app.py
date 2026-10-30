@@ -8,7 +8,6 @@ Run with: flask run --port 8002
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import io
 import os
@@ -42,6 +41,7 @@ from neozen.ext.flask import (
     login_required,
     login_user,
     logout_user,
+    run_sync,
 )
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy import (
@@ -238,23 +238,6 @@ WEBAUTHN_CONFIG = (
 )
 
 
-# =============================================================================
-# Async Helper
-# =============================================================================
-
-
-def run_async(coro: Any) -> Any:
-    """Run an async coroutine from sync code.
-
-    Creates a new event loop for each call to handle Flask's threaded mode.
-    """
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
-
-
 def _render_totp_qr_data_uri(provisioning_uri: str) -> str:
     """Render a TOTP provisioning URI as a base64 PNG data URI.
 
@@ -307,7 +290,7 @@ class User(UserMixin):
     def roles(self) -> list[str]:
         """Get roles (lazy loaded)."""
         if self._roles is None:
-            self._roles = run_async(get_subject_roles(session_factory, self.id))
+            self._roles = run_sync(get_subject_roles(session_factory, self.id))
         return self._roles
 
     def check_password(self, password: str) -> bool:
@@ -344,7 +327,7 @@ class User(UserMixin):
                 except DoesNotExist:
                     return None
 
-        return run_async(_get())
+        return run_sync(_get())
 
     @staticmethod
     def get_by_email(email: str) -> User | None:
@@ -369,7 +352,7 @@ class User(UserMixin):
                 except DoesNotExist:
                     return None
 
-        return run_async(_get())
+        return run_sync(_get())
 
 
 # =============================================================================
@@ -394,7 +377,7 @@ def load_user(user_id: str) -> User | None:
 def ensure_initialized() -> None:
     """Ensure database is initialized."""
     if not getattr(g, "_db_initialized", False):
-        run_async(init_database(engine))
+        run_sync(init_database(engine))
 
         # Ensure built-in roles exist
         async def ensure_roles() -> None:
@@ -403,7 +386,7 @@ def ensure_initialized() -> None:
                 await service.ensure_builtin_roles()
                 await db_session.commit()
 
-        run_async(ensure_roles())
+        run_sync(ensure_roles())
         g._db_initialized = True
 
 
@@ -498,7 +481,7 @@ def magic_login_request():
                     rate_limit_window=magic_link_factor.config.rate_limit_window,
                     token_prefix=magic_link_factor.config.token_prefix,
                 )
-                run_async(
+                run_sync(
                     magic_link_factor.begin_authentication(
                         user.id, ip_address=request.remote_addr
                     )
@@ -526,14 +509,14 @@ def magic_login_verify():
     from neozen.core.crypto import get_token_hash
 
     token_hash = get_token_hash(token, app.secret_key)
-    token_record = run_async(magic_link_factor.token_repository.get_by_hash(token_hash))
+    token_record = run_sync(magic_link_factor.token_repository.get_by_hash(token_hash))
 
     if not token_record:
         flash("Invalid or expired magic link", "error")
         return redirect(url_for("login"))
 
     # Complete authentication
-    valid = run_async(
+    valid = run_sync(
         magic_link_factor.complete_authentication(
             token_record.subject_id, response=token
         )
@@ -614,18 +597,18 @@ def register():
                     await db_session.commit()
                     return subject_id, is_first_user
 
-            subject_id, is_first_user = run_async(create_user())
+            subject_id, is_first_user = run_sync(create_user())
 
             # Assign roles
             if is_first_user:
-                run_async(role_service.assign_role(subject_id, "admin"))
-                run_async(role_service.assign_role(subject_id, "user"))
+                run_sync(role_service.assign_role(subject_id, "admin"))
+                run_sync(role_service.assign_role(subject_id, "user"))
                 flash(
                     "Registration successful! You are the first user and have been granted admin privileges.",
                     "success",
                 )
             else:
-                run_async(role_service.assign_role(subject_id, "user"))
+                run_sync(role_service.assign_role(subject_id, "user"))
                 flash("Registration successful! Please log in.", "success")
 
             return redirect(url_for("login"))
@@ -665,7 +648,7 @@ def admin_dashboard():
             service = AdminService(db_session)
             return await service.get_dashboard_stats()
 
-    stats = run_async(get_stats())
+    stats = run_sync(get_stats())
     return render_template(
         "admin/dashboard.html", current_user=current_user, stats=stats
     )
@@ -681,7 +664,7 @@ def admin_users():
             service = AdminService(db_session)
             return await service.list_subjects()
 
-    users = run_async(get_users())
+    users = run_sync(get_users())
     return render_template("admin/users.html", current_user=current_user, users=users)
 
 
@@ -700,7 +683,7 @@ def admin_user_detail(user_id: str):
             except Exception:
                 return None, []
 
-    target_user, user_roles = run_async(get_user_with_roles())
+    target_user, user_roles = run_sync(get_user_with_roles())
     if not target_user:
         flash(f"User not found: {user_id}", "error")
         return redirect(url_for("admin_users"))
@@ -730,7 +713,7 @@ def admin_toggle_role(user_id: str, role: str):
             await role_service.assign_role(user_id, role)
             return True
 
-    added = run_async(toggle())
+    added = run_sync(toggle())
     if added:
         flash(f"Added '{role}' role to user", "success")
     else:
@@ -759,7 +742,7 @@ def admin_sessions():
 
             return sessions_with_subjects
 
-    sessions = run_async(get_sessions())
+    sessions = run_sync(get_sessions())
     return render_template(
         "admin/sessions.html", current_user=current_user, sessions=sessions
     )
@@ -777,7 +760,7 @@ def admin_revoke_session(token_hash: str):
             await db_session.commit()
 
     try:
-        run_async(revoke())
+        run_sync(revoke())
         flash("Session revoked", "success")
     except Exception as e:
         flash(f"Error revoking session: {e}", "error")
@@ -821,15 +804,15 @@ def api_register():
             await db_session.commit()
             return subject_id, is_first_user
 
-    subject_id, is_first_user = run_async(create_user())
+    subject_id, is_first_user = run_sync(create_user())
 
     # Assign roles
     if is_first_user:
-        run_async(role_service.assign_role(subject_id, "admin"))
-        run_async(role_service.assign_role(subject_id, "user"))
+        run_sync(role_service.assign_role(subject_id, "admin"))
+        run_sync(role_service.assign_role(subject_id, "user"))
         roles = ["admin", "user"]
     else:
-        run_async(role_service.assign_role(subject_id, "user"))
+        run_sync(role_service.assign_role(subject_id, "user"))
         roles = ["user"]
 
     return jsonify({
@@ -913,7 +896,7 @@ def login_totp():
                     return await totp_factor.authenticate(subject, code)
 
             try:
-                if run_async(verify_totp()):
+                if run_sync(verify_totp()):
                     session.pop("pending_2fa_user_id", None)
                     next_url = session.pop("pending_2fa_next", None)
                     login_user(user, remember=True)
@@ -959,7 +942,7 @@ def login_backup_code():
                 return result
 
         try:
-            if run_async(use_backup()):
+            if run_sync(use_backup()):
                 session.pop("pending_2fa_user_id", None)
                 next_url = session.pop("pending_2fa_next", None)
                 login_user(user, remember=True)
@@ -988,7 +971,7 @@ def security_settings():
                 codes = await backup_repo.get_many_by(subject_id=current_user.id)
                 return len([c for c in codes if not getattr(c, "used_at", None)])
 
-        backup_codes_remaining = run_async(get_backup_count())
+        backup_codes_remaining = run_sync(get_backup_count())
 
     # Get passkeys
     passkeys = []
@@ -999,7 +982,7 @@ def security_settings():
                 repo = WebAuthnCredentialRepository(session=db_session)
                 return await repo.get_many_by(subject_id=current_user.id)
 
-        passkeys = run_async(get_passkeys())
+        passkeys = run_sync(get_passkeys())
 
     # Get linked social accounts
     social_accounts = []
@@ -1012,7 +995,7 @@ def security_settings():
                 repo = SocialAccountRepository(session=db_session)
                 return await repo.get_many_by(subject_id=current_user.id)
 
-        social_accounts = run_async(get_social_accounts())
+        social_accounts = run_sync(get_social_accounts())
         has_google = any(a.provider_id == "google" for a in social_accounts)
         has_github = any(a.provider_id == "github" for a in social_accounts)
 
@@ -1065,7 +1048,7 @@ def security_setup_totp():
                     return backup_codes
 
             try:
-                backup_codes = run_async(confirm_enrollment())
+                backup_codes = run_sync(confirm_enrollment())
                 flash("Two-factor authentication enabled!", "success")
                 return render_template(
                     "security_totp_setup.html",
@@ -1093,7 +1076,7 @@ def security_setup_totp():
             await db_session.commit()
             return result
 
-    result = run_async(begin_enrollment())
+    result = run_sync(begin_enrollment())
 
     # Generate QR code as data URL (no-op if ``qrcode`` not installed).
     try:
@@ -1133,7 +1116,7 @@ def security_disable_totp():
             await totp_factor.disable(subject)
             await db_session.commit()
 
-    run_async(disable_totp())
+    run_sync(disable_totp())
     flash("Two-factor authentication disabled", "success")
     return redirect(url_for("security_settings"))
 
@@ -1161,7 +1144,7 @@ def security_regenerate_backup_codes():
             await db_session.commit()
             return codes
 
-    backup_codes = run_async(regenerate())
+    backup_codes = run_sync(regenerate())
     return render_template(
         "security_backup_codes.html",
         current_user=current_user,
@@ -1202,7 +1185,7 @@ def security_register_passkey():
             await db_session.commit()
             return options
 
-    options = run_async(begin_registration())
+    options = run_sync(begin_registration())
 
     return render_template(
         "security_passkey_register.html",
@@ -1242,7 +1225,7 @@ def security_register_passkey_complete():
             return cred
 
     try:
-        run_async(complete_registration())
+        run_sync(complete_registration())
         return jsonify({"success": True})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -1271,7 +1254,7 @@ def security_delete_passkey(credential_id: str):
             await db_session.commit()
 
     try:
-        run_async(delete_credential())
+        run_sync(delete_credential())
         flash("Passkey deleted", "success")
     except Exception as e:
         flash(f"Error: {e}", "error")
@@ -1300,7 +1283,7 @@ def webauthn_begin_auth():
             return options
 
     try:
-        options = run_async(begin_auth())
+        options = run_sync(begin_auth())
         return jsonify({"success": True, "options": options.options_json})
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 400
@@ -1332,7 +1315,7 @@ def webauthn_complete_auth():
             return subject_id
 
     try:
-        subject_id = run_async(complete_auth())
+        subject_id = run_sync(complete_auth())
         user = User.get(subject_id)
         if user:
             login_user(user, remember=True)
@@ -1391,7 +1374,7 @@ def oauth_begin(provider: str):
             await db_session.commit()
             return result
 
-    result = run_async(begin_oauth())
+    result = run_sync(begin_oauth())
     return redirect(result.authorization_url)
 
 
@@ -1530,7 +1513,7 @@ def oauth_callback(provider: str):
             return ("register", subject_id, is_first_user)
 
     try:
-        result = run_async(handle_callback())
+        result = run_sync(handle_callback())
     except Exception as e:
         flash(f"OAuth error: {e}", "error")
         return redirect(url_for("login"))
@@ -1559,8 +1542,8 @@ def _assign_initial_roles(subject_id: str, *, is_first_user: bool) -> None:
     First user gets ``admin`` + ``user``; everyone else gets ``user``.
     """
     if is_first_user:
-        run_async(role_service.assign_role(subject_id, "admin"))
-    run_async(role_service.assign_role(subject_id, "user"))
+        run_sync(role_service.assign_role(subject_id, "admin"))
+    run_sync(role_service.assign_role(subject_id, "user"))
 
 
 @app.route("/security/social/<provider_id>/unlink", methods=["POST"])
@@ -1580,7 +1563,7 @@ def security_unlink_account(provider_id: str):
                 accounts = await repo.get_many_by(subject_id=current_user.id)
                 return len(accounts)
 
-        if run_async(count_social()) <= 1:
+        if run_sync(count_social()) <= 1:
             flash(
                 "Cannot unlink the only authentication method. Set a password first.",
                 "error",
@@ -1600,7 +1583,7 @@ def security_unlink_account(provider_id: str):
             except DoesNotExist:
                 pass
 
-    run_async(unlink())
+    run_sync(unlink())
     flash(f"Unlinked {provider_id} account", "success")
     return redirect(url_for("security_settings"))
 

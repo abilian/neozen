@@ -1608,6 +1608,27 @@ def change_password():
 
 A password reset through `PasswordResetService`, or an account recovery through `AccountRecoveryService`, ends every session of the subject by itself.
 
+## Threads and the Event Loop
+
+NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a coroutine on NeoZen's event loop, one per process in a background thread, and waits for the result. The adapter uses it for you on every request. Use it in your own views, CLI commands and background jobs:
+
+```python
+from neozen.ext.flask import run_sync
+
+@app.route("/team/<subject_id>/promote", methods=["POST"])
+@roles_required("admin")
+def promote(subject_id):
+    run_sync(roles.assign_role(subject_id, "editor"))
+    return redirect(url_for("team"))
+```
+
+Because every coroutine runs on that one loop, an async engine with a connection pool works from any number of threads: a threaded server, or a job queue's worker threads (Dramatiq, RQ, Celery). Database connections belong to the loop that opened them, and there is only one.
+
+- **Write `def` views, not `async def` ones, to call NeoZen.** Flask runs each `async def` view on a new event loop of its own, where a pooled connection opened on NeoZen's loop fails. The decorators accept both kinds of view.
+- **A coroutine doesn't see Flask's request context.** It runs in NeoZen's thread: read `request`, `g` or `session` in the view and pass the values as arguments. An async subject loader can't use `flask.g` or Flask-SQLAlchemy's session; make it a plain function instead.
+- **Forking servers.** Each process gets its own loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
+- **Shutdown.** The loop's thread is a daemon and stops with the process. For a clean close of the pool, call `run_sync(engine.dispose())` at exit.
+
 ## CSRF Protection
 
 NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The extension doesn't own your login, logout or settings forms, so protect them with your framework's CSRF support. For Flask, that's [Flask-WTF](https://flask-wtf.readthedocs.io/en/stable/csrf/):

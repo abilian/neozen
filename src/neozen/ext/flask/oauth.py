@@ -18,6 +18,7 @@ Example:
 
 from __future__ import annotations
 
+import inspect
 import typing
 
 from flask import (
@@ -53,12 +54,13 @@ from neozen.web.oauth.http import (
     HttpReply,
     LoginNeeded,
     authorize_outcome,
-    current_subject,
     introspection_reply,
     revocation_reply,
     token_reply,
 )
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
+
+from .extension import run_sync
 
 # Flask route return type - includes all valid Flask return types
 ResponseValue = (
@@ -76,10 +78,10 @@ def _response(reply: HttpReply) -> Response:
 def _create_token_handler(token_ep: TokenEndpoint) -> typing.Callable:
     """Create the token endpoint handler."""
 
-    async def token() -> ResponseValue:
+    def token() -> ResponseValue:
         """OAuth 2.1 Token Endpoint."""
         auth = request.headers.get("Authorization")
-        return _response(await token_reply(token_ep, request.form, auth))
+        return _response(run_sync(token_reply(token_ep, request.form, auth)))
 
     return token
 
@@ -89,23 +91,38 @@ def _create_introspect_handler(
 ) -> typing.Callable:
     """Create the introspection endpoint handler."""
 
-    async def introspect() -> ResponseValue:
+    def introspect() -> ResponseValue:
         """OAuth 2.1 Token Introspection Endpoint (RFC 7662)."""
         auth = request.headers.get("Authorization")
         return _response(
-            await introspection_reply(introspection_ep, request.form, auth)
+            run_sync(introspection_reply(introspection_ep, request.form, auth))
         )
 
     return introspect
 
 
+def _signed_in(
+    get_current_subject: typing.Callable[[], typing.Any] | None,
+) -> typing.Any:
+    """The app's signed-in subject, from a sync or async getter.
+
+    The getter runs here, in the request's thread, where Flask's request
+    context is; only the coroutine an async getter returns goes to
+    NeoZen's loop.
+    """
+    if get_current_subject is None:
+        return None
+    subject = get_current_subject()
+    return run_sync(subject) if inspect.iscoroutine(subject) else subject
+
+
 def _create_revoke_handler(revocation_ep: RevocationEndpoint) -> typing.Callable:
     """Create the revocation endpoint handler."""
 
-    async def revoke() -> ResponseValue:
+    def revoke() -> ResponseValue:
         """OAuth 2.1 Token Revocation Endpoint (RFC 7009)."""
         auth = request.headers.get("Authorization")
-        return _response(await revocation_reply(revocation_ep, request.form, auth))
+        return _response(run_sync(revocation_reply(revocation_ep, request.form, auth)))
 
     return revoke
 
@@ -118,11 +135,13 @@ def _create_authorize_handler(
 ) -> typing.Callable:
     """Create the authorization endpoint GET handler."""
 
-    async def authorize() -> ResponseValue:
+    def authorize() -> ResponseValue:
         """OAuth 2.1 Authorization Endpoint."""
         payload = dict(request.args)
-        response = await authorization_endpoint.handle_authorization_request(
-            payload, await current_subject(get_current_subject)
+        response = run_sync(
+            authorization_endpoint.handle_authorization_request(
+                payload, _signed_in(get_current_subject)
+            )
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
@@ -143,13 +162,13 @@ def _create_authorize_consent_handler(
 ) -> typing.Callable:
     """Create the authorization consent POST handler."""
 
-    async def authorize_consent() -> ResponseValue:
+    def authorize_consent() -> ResponseValue:
         """Handle consent form submission (CSRF-checked by its consent_token)."""
-        subject = await current_subject(get_current_subject)
+        subject = _signed_in(get_current_subject)
         if not subject:
             return _response(NOT_SIGNED_IN)
-        response = await authorization_endpoint.handle_consent(
-            dict(request.form), subject
+        response = run_sync(
+            authorization_endpoint.handle_consent(dict(request.form), subject)
         )
         match authorize_outcome(response):
             case str(url):
@@ -235,12 +254,12 @@ def create_oidc_blueprint(
     bp = Blueprint("oidc", __name__, url_prefix="/.well-known")
 
     @bp.get("/openid-configuration")
-    async def openid_configuration() -> ResponseValue:
-        return jsonify(await discovery())
+    def openid_configuration() -> ResponseValue:
+        return jsonify(run_sync(discovery()))
 
     @bp.get("/jwks.json")
-    async def jwks_json() -> ResponseValue:
-        return jsonify(await jwks())
+    def jwks_json() -> ResponseValue:
+        return jsonify(run_sync(jwks()))
 
     return bp
 
