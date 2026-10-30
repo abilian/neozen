@@ -73,7 +73,6 @@ def _literal_values(hint: object) -> tuple[object, ...]:
 
 
 def _minimum_errors(config: NeoZenConfig) -> list[str]:
-    rate_limit = config.security.rate_limit
     minimums: list[tuple[str, float, float, bool]] = [
         # (setting, value, minimum, checked)
         ("password.min_length", config.password.min_length, 1, True),
@@ -92,24 +91,6 @@ def _minimum_errors(config: NeoZenConfig) -> list[str]:
             config.session.lifetime.total_seconds(),
             MIN_SESSION_LIFETIME_SECONDS,
             True,
-        ),
-        (
-            "security.rate_limit.login_attempts",
-            rate_limit.login_attempts,
-            1,
-            rate_limit.enabled,
-        ),
-        (
-            "security.rate_limit.registration_attempts",
-            rate_limit.registration_attempts,
-            1,
-            rate_limit.enabled,
-        ),
-        (
-            "security.lockout.threshold",
-            config.security.lockout.threshold,
-            1,
-            config.security.lockout.enabled,
         ),
     ]
     return [

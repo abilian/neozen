@@ -24,14 +24,12 @@ from .types import (
     DatabaseConfig,
     EmailConfig,
     EmailSMTPConfig,
-    LockoutConfig,
     LoggingConfig,
     NeoZenConfig,
     OAuthConfig,
     OAuthProviderConfig,
     OAuthServerConfig,
     PasswordConfig,
-    RateLimitConfig,
     SecurityConfig,
     SessionConfig,
     TOTPConfig,
@@ -322,13 +320,7 @@ def _build_config(data: dict[str, Any]) -> NeoZenConfig:
         )
 
     if "security" in data:
-        sec = data["security"]
-        parts["security"] = _section(
-            SecurityConfig,
-            sec,
-            rate_limit=_section(RateLimitConfig, sec.get("rate_limit", {})),
-            lockout=_section(LockoutConfig, sec.get("lockout", {})),
-        )
+        parts["security"] = _section(SecurityConfig, data["security"])
 
     if "email" in data:
         email = data["email"]

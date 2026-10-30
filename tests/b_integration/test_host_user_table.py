@@ -12,16 +12,20 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from litestar import Litestar, Request, Response, get, post
-from litestar.exceptions import NotAuthorizedException, PermissionDeniedException
+from litestar.exceptions import (
+    NotAuthorizedException,
+    PermissionDeniedException,
+    TooManyRequestsException,
+)
 from litestar.params import FromPath
 from litestar.testing import AsyncTestClient
 from pwdlib import PasswordHash
-from sqlalchemy import ForeignKey, String, event, select
+from sqlalchemy import ForeignKey, String, event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import StaticPool
@@ -31,6 +35,7 @@ from neozen.core.authz.models import ScopeType
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import create_password_factor
 from neozen.core.identifiers.email import create_email_identifier
+from neozen.core.security import LockoutConfig, LockoutManager
 from neozen.ext.litestar import (
     NeoZenConfig,
     NeoZenPlugin,
@@ -43,6 +48,10 @@ from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.models import Session, Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
+from neozen.storage.sqlalchemy.security_models import RateLimitLock
+from neozen.storage.sqlalchemy.security_repositories import (
+    SQLAlchemyRateLimitStore,
+)
 
 HASHER = PasswordHash.recommended()
 
@@ -86,6 +95,11 @@ async def provider() -> AsyncIterator[Provider]:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(HostBase.metadata.create_all)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    # OspoBox's throttle: ten consecutive failures lock for 30 minutes.
+    lockout = LockoutManager(
+        LockoutConfig(max_failed_attempts=10, progressive=False),
+        SQLAlchemyRateLimitStore(session_factory),
+    )
 
     async def load_user(subject_id: str) -> User | None:
         """The host's side of the boundary: the signed-in subject's `User`."""
@@ -95,6 +109,10 @@ async def provider() -> AsyncIterator[Provider]:
     @post("/api/login")
     async def api_login(request: Request) -> dict[str, str]:
         data = await request.json()
+        # Keyed by the address sent, so unknown ones lock like known ones.
+        email = data["email"].lower()
+        if (await lockout.is_locked(email)).is_locked:
+            raise TooManyRequestsException
         async with session_factory() as db:
             subjects = SubjectRepository(session=db)
             factor = create_password_factor(
@@ -106,7 +124,9 @@ async def provider() -> AsyncIterator[Provider]:
                     "password": data["password"],
                 })
             except NeoZenException as e:
+                await lockout.record_failed_attempt(email)
                 raise NotAuthorizedException from e
+        await lockout.record_success(email)
         # The session belongs to the subject; requests then load the `User`.
         return {"token": await login_user(request, None, subject)}
 
@@ -239,3 +259,41 @@ async def test_deleting_the_subject_removes_user_and_sessions(
             assert sessions.all() == []
         response = await client.get("/api/me", headers=headers)
     assert response.status_code == 401
+
+
+async def _login(client: AsyncTestClient, password: str) -> int:
+    response = await client.post(
+        "/api/login", json={"email": "Alice@acme.example", "password": password}
+    )
+    return response.status_code
+
+
+@pytest.mark.anyio
+async def test_ten_failures_lock_the_account_until_the_lock_ends(
+    provider: Provider,
+) -> None:
+    await _add_user(provider, account_id="acme", owner=False)
+    async with AsyncTestClient(app=provider.app) as client:
+        assert {await _login(client, "wrong") for _ in range(10)} == {401}
+        assert await _login(client, "secret") == 429  # the right one too
+
+        async with provider.session_factory() as db:  # 30 minutes later
+            await db.execute(
+                update(RateLimitLock).values(
+                    locked_until=datetime.now(UTC) - timedelta(seconds=1)
+                )
+            )
+            await db.commit()
+        assert await _login(client, "wrong") == 401  # counting starts over
+        assert await _login(client, "secret") == 201
+
+
+@pytest.mark.anyio
+async def test_a_success_resets_the_failure_count(provider: Provider) -> None:
+    await _add_user(provider, account_id="acme", owner=False)
+    async with AsyncTestClient(app=provider.app) as client:
+        for _ in range(9):
+            await _login(client, "wrong")
+        assert await _login(client, "secret") == 201
+        assert await _login(client, "wrong") == 401
+        assert await _login(client, "secret") == 201

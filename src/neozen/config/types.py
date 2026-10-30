@@ -134,33 +134,10 @@ class OAuthServerConfig:
 
 
 @dataclass(frozen=True)
-class RateLimitConfig:
-    """Rate limiting configuration."""
-
-    enabled: bool = False
-    login_attempts: int = 5
-    login_window: timedelta = field(default_factory=lambda: timedelta(minutes=15))
-    registration_attempts: int = 3
-    registration_window: timedelta = field(default_factory=lambda: timedelta(hours=1))
-
-
-@dataclass(frozen=True)
-class LockoutConfig:
-    """Account lockout configuration."""
-
-    enabled: bool = False
-    threshold: int = 5
-    duration: timedelta = field(default_factory=lambda: timedelta(minutes=30))
-    reset_on_success: bool = True
-
-
-@dataclass(frozen=True)
 class SecurityConfig:
     """Security configuration."""
 
     secret_key: str = ""
-    rate_limit: RateLimitConfig = field(default_factory=RateLimitConfig)
-    lockout: LockoutConfig = field(default_factory=LockoutConfig)
 
 
 @dataclass(frozen=True)
@@ -237,14 +214,12 @@ __all__ = [
     "DatabaseConfig",
     "EmailConfig",
     "EmailSMTPConfig",
-    "LockoutConfig",
     "LoggingConfig",
     "NeoZenConfig",
     "OAuthConfig",
     "OAuthProviderConfig",
     "OAuthServerConfig",
     "PasswordConfig",
-    "RateLimitConfig",
     "SecurityConfig",
     "SessionConfig",
     "TOTPConfig",

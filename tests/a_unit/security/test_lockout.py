@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -226,3 +227,76 @@ class TestLockoutManager:
 
         assert status1.is_locked is True
         assert status2.is_locked is False
+
+
+async def _lock(manager: LockoutManager, subject_id: str = "u") -> timedelta:
+    status = None
+    for _ in range(manager.config.max_failed_attempts):
+        status = await manager.record_failed_attempt(subject_id)
+    assert status is not None
+    assert status.is_locked
+    assert status.remaining_lockout is not None
+    return status.remaining_lockout
+
+
+async def _end_lock(store: InMemoryRateLimitStore, subject_id: str = "u") -> None:
+    """The lock's time has passed, and the store still holds the entry.
+
+    The SQLAlchemy store keeps it: its attempts are rows, kept until
+    deleted.
+    """
+    key = f"lockout:{subject_id}"
+    entry = await store.get(key)
+    assert entry is not None
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    await store.set(key, replace(entry, locked_until=past))
+
+
+class TestLockoutLifecycle:
+    @pytest.mark.anyio
+    async def test_failures_count_afresh_after_a_lock_ends(
+        self, manager: LockoutManager, store: InMemoryRateLimitStore
+    ) -> None:
+        await _lock(manager)
+        await _end_lock(store)
+
+        status = await manager.record_failed_attempt("u")
+
+        assert (status.is_locked, status.failed_attempts) == (False, 1)
+
+    @pytest.mark.anyio
+    async def test_each_further_lock_is_longer(
+        self, manager: LockoutManager, store: InMemoryRateLimitStore
+    ) -> None:
+        durations = []
+        for _ in range(3):
+            durations.append(await _lock(manager))
+            await _end_lock(store)
+
+        assert durations == [
+            timedelta(minutes=30),
+            timedelta(hours=1),
+            timedelta(hours=2),
+        ]
+
+    @pytest.mark.anyio
+    async def test_a_success_resets_the_progression(
+        self, manager: LockoutManager, store: InMemoryRateLimitStore
+    ) -> None:
+        await _lock(manager)
+        await _end_lock(store)
+        await manager.record_success("u")
+
+        assert await _lock(manager) == timedelta(minutes=30)
+
+    @pytest.mark.anyio
+    async def test_a_failure_during_a_lock_does_not_extend_it(
+        self, manager: LockoutManager
+    ) -> None:
+        await _lock(manager)
+        before = await manager.is_locked("u")
+
+        status = await manager.record_failed_attempt("u")
+
+        assert status.locked_until == before.locked_until
+        assert status.failed_attempts == before.failed_attempts

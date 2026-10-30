@@ -63,22 +63,29 @@ Password policy is enforced at the application level. NeoZen provides `PasswordP
 
 ## Rate Limiting
 
-`RateLimitConfig`:
+`RateLimitConfig` (`neozen.core.security`, frozen dataclass), passed to `RateLimiter`:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `max_attempts` | 5 | Max attempts in window |
-| `window_seconds` | 60 | Time window |
+| `max_attempts` | 5 | Attempts allowed in the window |
+| `window` | 15 minutes | Window in which attempts are counted |
+| `lockout_duration` | 30 minutes | How long the key stays refused once over the limit |
+| `by_ip` | true | Key by client address |
+| `by_subject` | true | Key by subject, when one is known |
 
 ## Account Lockout
 
-`LockoutConfig`:
+`LockoutConfig` (`neozen.core.security`, frozen dataclass), passed to `LockoutManager`:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `max_attempts` | 5 | Failures before lockout |
-| `lockout_duration_seconds` | 300 | Lockout period |
-| `progressive` | true | Increase duration on repeat lockouts |
+| `max_failed_attempts` | 5 | Consecutive failures before the account locks |
+| `lockout_duration` | 30 minutes | Length of the first lock |
+| `progressive` | true | Lengthen the lock when the account locks again |
+| `max_lockout_duration` | 24 hours | Longest lock, when progressive |
+| `progression_multiplier` | 2.0 | Factor applied to each further lock |
+
+Neither is read from `neozen.toml`: the application builds them. See [Login Throttling and Lockout](../guides/litestar.md#login-throttling-and-lockout).
 
 ## OAuth Server
 

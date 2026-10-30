@@ -27,7 +27,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
 - Migrations for a host application: `upgrade_schema(url)` in `neozen.storage.sqlalchemy.schema` and `neozen db upgrade` run NeoZen's migrations from the installed package, and `exclude_neozen_tables` is an Alembic `include_name` hook that keeps NeoZen's tables out of the host's autogenerate
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
-- Litestar guide: API clients, `__Host-` session cookies, and running behind a reverse proxy
+- Litestar guide: API clients, `__Host-` session cookies, running behind a reverse proxy, and login throttling and account lockout
 
 ### Changed
 
@@ -37,6 +37,10 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - The migrations ship in the package (`neozen/storage/sqlalchemy/migrations/`) instead of the repository root, and record NeoZen's revision in `neozen_alembic_version`, so a host's own Alembic chain can share the database. The first upgrade adopts a 0.9 revision from `alembic_version`. The Docker image runs them with `neozen db upgrade` and no longer copies `alembic.ini`
 - `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
 
+### Removed
+
+- The `[security.rate_limit]` and `[security.lockout]` sections of `neozen.toml`, and `RateLimitConfig` and `LockoutConfig` in `neozen.config`: nothing read them. The rate limiter and the lockout take `neozen.core.security`'s classes of the same names
+
 ### Fixed
 
 - Admin console: deactivating a subject revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen
@@ -44,6 +48,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - PKCE: a non-ASCII code verifier fails verification instead of raising an encoding error
 - SCIM filters are capped at 100 `and`/`or`/`not` operators: a long flat chain needs no parentheses but still ended in a `RecursionError`
 - `OAuthGrant.granted_at` defaults to the time of each insert, not the time the module was imported, and a repeated consent updates it
+- `LockoutManager`: when a lock ends, failures count from zero, where the SQLAlchemy store kept the old count and the next failure locked the account again. A failure during a lock no longer extends it or calls the notifier again, and progressive locks double at each lock since the last successful sign-in, where they stopped at twice the first
 
 ## [0.9.1] - 2026-10-29
 

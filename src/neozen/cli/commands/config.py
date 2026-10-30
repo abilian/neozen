@@ -226,19 +226,6 @@ scopes = ["user:email", "read:user"]
 # REQUIRED: Generate with: python -c "import secrets; print(secrets.token_hex(32))"
 secret_key = "${NEOZEN_SECRET_KEY}"
 
-[security.rate_limit]
-enabled = false
-login_attempts = 5
-login_window = "15m"
-registration_attempts = 3
-registration_window = "1h"
-
-[security.lockout]
-enabled = false
-threshold = 5
-duration = "30m"
-reset_on_success = true
-
 # =============================================================================
 # Email
 # =============================================================================

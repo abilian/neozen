@@ -123,6 +123,14 @@ class LockoutManager:
         """Create storage key for subject."""
         return f"lockout:{subject_id}"
 
+    def _make_locks_key(self, subject_id: str) -> str:
+        """Key counting the subject's locks since its last success."""
+        return f"lockout-count:{subject_id}"
+
+    async def _clear(self, subject_id: str) -> None:
+        await self.store.delete(self._make_key(subject_id))
+        await self.store.delete(self._make_locks_key(subject_id))
+
     def _calculate_lockout_duration(self, lockout_count: int) -> timedelta:
         """Calculate lockout duration based on lockout count.
 
@@ -195,19 +203,17 @@ class LockoutManager:
         now = datetime.now(UTC)
         key = self._make_key(subject_id)
         entry = await self.store.get(key)
-
-        # Get current lockout count from existing entry
-        lockout_count = 0
         if entry and entry.locked_until:
-            # Previous lockout existed
-            lockout_count = 1  # At least one previous lockout
+            if entry.locked_until > now:  # already locked: nothing to count
+                return await self.is_locked(subject_id)
+            await self.store.delete(key)  # the lock ended: count afresh
 
-        # Increment attempts
         entry = await self.store.increment(key)
 
-        # Check if should lock
         if entry.attempts >= self.config.max_failed_attempts:
-            lockout_count += 1
+            # Locks since the last success, kept across locks for progression
+            locks = await self.store.increment(self._make_locks_key(subject_id))
+            lockout_count = locks.attempts
             duration = self._calculate_lockout_duration(lockout_count)
             locked_until = now + duration
 
@@ -246,13 +252,12 @@ class LockoutManager:
         )
 
     async def record_success(self, subject_id: str) -> None:
-        """Record successful login (resets counter).
+        """Record successful login: resets the failures and the lock count.
 
         Args:
             subject_id: Subject identifier.
         """
-        key = self._make_key(subject_id)
-        await self.store.delete(key)
+        await self._clear(subject_id)
 
     async def unlock(self, subject_id: str) -> None:
         """Manually unlock an account (admin action).
@@ -260,8 +265,7 @@ class LockoutManager:
         Args:
             subject_id: Subject identifier.
         """
-        key = self._make_key(subject_id)
-        await self.store.delete(key)
+        await self._clear(subject_id)
 
     async def get_failed_attempts(self, subject_id: str) -> int:
         """Get the number of failed attempts for a subject.

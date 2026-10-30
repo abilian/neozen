@@ -146,6 +146,40 @@ async def api_logout(request: Request) -> Response:
 
 Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401 rather than a redirect to the sign-in page. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
 
+## Login Throttling and Lockout
+
+Two defenses, which can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
+
+- **Per address**: `rate_limit_guard` on the login route refuses an address that tries too often (429). It stops one machine guessing fast, but also every user behind a shared NAT.
+- **Per account**: `LockoutManager` locks an account after consecutive failures, whatever address they come from. It stops a password spray spread over many addresses. NeoZen's factors don't call it: the login handler does.
+
+```python
+from neozen.core.security import (
+    LockoutConfig, LockoutManager, RateLimitConfig, RateLimiter,
+)
+from neozen.ext.litestar import rate_limit_guard
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
+
+store = SQLAlchemyRateLimitStore(session_factory)
+per_address = RateLimiter(RateLimitConfig(max_attempts=20, by_subject=False), store)
+# Ten consecutive failures lock the account for 30 minutes.
+lockout = LockoutManager(LockoutConfig(max_failed_attempts=10, progressive=False), store)
+
+@post("/api/login", guards=[rate_limit_guard(per_address, action="login")])
+async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
+    email = data.email.lower()  # unknown addresses lock like known ones
+    if (await lockout.is_locked(email)).is_locked:
+        raise TooManyRequestsException
+    subject = await authenticate(email, data.password)
+    if subject is None:
+        await lockout.record_failed_attempt(email)
+        raise NotAuthorizedException("Invalid email or password")
+    await lockout.record_success(email)
+    return {"token": await login_user(request, None, subject)}
+```
+
+Check the lock before the password, so a locked account refuses the right password too. Key the lockout by the address the client sent rather than by subject: an unknown address then behaves like a known one, and the response doesn't tell which accounts exist. When a lock ends, failures count from zero again. With `progressive=True` (the default) each lock since the last successful sign-in is twice as long as the one before, up to `max_lockout_duration`. `lockout.unlock(email)` ends a lock early.
+
 ## CSRF Protection
 
 NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The plugin doesn't own your login, logout or settings forms, so turn on Litestar's CSRF middleware:
