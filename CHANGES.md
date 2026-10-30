@@ -8,7 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
 
-**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` now requires `sessions=`.
+**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` and `AccountRecoveryService` now require `sessions=`.
 
 ### Added
 
@@ -32,8 +32,8 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 ### Changed
 
 - NeoZen's SQLAlchemy models live on their own `MetaData`, not Advanced Alchemy's global `orm_registry`, so they never appear in a host's `create_all` or Alembic autogenerate. `neozen.storage.sqlalchemy` resolves its re-exports lazily: importing `oauth_models` registers only the five OAuth tables. Import `neozen.storage.sqlalchemy.schema` to get the whole schema in `Base.metadata`
-- `PasswordResetService` takes a required `sessions` argument (a `SessionService` or `SessionServiceFactory`) and revokes every session of the subject when its password is reset. Before, a session opened with the old password outlived the reset
-- Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case
+- `PasswordResetService` and `AccountRecoveryService` take a required `sessions` argument (a `SessionService` or `SessionServiceFactory`) and revoke every session of the subject when its password is reset or recovered. Before, a session opened with the old password outlived the reset
+- Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case. Existing emails are lowercased by the migration, or by `prepare_schema` on a database it stamps for the first time
 - The migrations ship in the package (`neozen/storage/sqlalchemy/migrations/`) instead of the repository root, and record NeoZen's revision in `neozen_alembic_version`, so a host's own Alembic chain can share the database. The first upgrade adopts a 0.9 revision from `alembic_version`. The Docker image runs them with `neozen db upgrade` and no longer copies `alembic.ini`
 - `asyncpg` and `ldap3` are no longer core dependencies: install the new `postgres` extra, or `ldap`. The `password` extra adds pwdlib's bcrypt support, to verify and rehash an existing bcrypt user base
 
@@ -43,7 +43,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
-- Admin console: deactivating a subject revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen
+- Admin console: deactivating a subject, from its page or by a CSV import, revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen
 - The token endpoint accepts a confidential client's secret as `client_secret` in the form (`client_secret_post`), which discovery advertised but the endpoint ignored
 - PKCE: a non-ASCII code verifier fails verification instead of raising an encoding error
 - SCIM filters are capped at 100 `and`/`or`/`not` operators: a long flat chain needs no parentheses but still ended in a `RecursionError`

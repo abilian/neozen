@@ -336,9 +336,7 @@ class AdminService:
         Returns:
             The updated subject
         """
-        subject = await self.get_subject(subject_id)
-        await self.revoke_all_subject_sessions(subject_id)
-        return await self.subject_repo.update_obj(subject, is_active=False)
+        return await self.update_subject(subject_id, is_active=False)
 
     async def get_subject_roles(self, subject_id: str) -> list[Role]:
         """Get roles assigned to a subject.
@@ -427,7 +425,7 @@ class AdminService:
         is_active: bool | None = None,
         is_verified: bool | None = None,
     ) -> Subject:
-        """Update a subject.
+        """Update a subject; deactivating it revokes its sessions.
 
         Args:
             subject_id: The subject ID
@@ -448,6 +446,8 @@ class AdminService:
             updates["username"] = username
         if is_active is not None:
             updates["is_active"] = is_active
+            if not is_active:  # a deactivated subject keeps no session
+                await self.revoke_all_subject_sessions(subject_id)
         if is_verified is not None:
             updates["is_verified"] = is_verified
 

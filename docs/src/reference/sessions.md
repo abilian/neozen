@@ -60,7 +60,7 @@ await factory.revoke_all_sessions("user_123")
 
 Besides expiry and sign-out, a subject's sessions end when its credentials or its account change:
 
-- A password reset (`PasswordResetService`, which takes the session service as `sessions`) revokes every session.
+- A password reset (`PasswordResetService`) or an account recovery (`AccountRecoveryService`) revokes every session. Both take the session service as `sessions`.
 - A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter.
 - The admin console revokes every session when it deactivates a subject or changes its own admin's password.
 - Your own code that changes a password hash or `is_active` calls `revoke_all_sessions(subject_id)` itself.

@@ -121,7 +121,7 @@ async def change_password(request: Request, data: PasswordForm) -> Redirect:
     return Redirect(path="/account")
 ```
 
-A password reset through `PasswordResetService` ends every session of the subject by itself.
+A password reset through `PasswordResetService`, or an account recovery through `AccountRecoveryService`, ends every session of the subject by itself.
 
 ## API Clients (Bearer Tokens)
 

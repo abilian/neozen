@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -147,6 +147,17 @@ class FakePasswordChanger:
         return True
 
 
+@dataclass
+class StubSessions:
+    """Records whose sessions were revoked."""
+
+    revoked_for: list[str] = field(default_factory=list)
+
+    async def revoke_all_sessions(self, subject_id: str) -> int:
+        self.revoked_for.append(subject_id)
+        return 1
+
+
 class FakeBackupCodeChecker:
     """Fake backup code checker for testing."""
 
@@ -203,7 +214,13 @@ def backup_code_checker() -> FakeBackupCodeChecker:
 
 
 @pytest.fixture
+def sessions() -> StubSessions:
+    return StubSessions()
+
+
+@pytest.fixture
 def recovery_service(
+    sessions: StubSessions,
     subject_lookup: FakeSubjectLookup,
     key_repository: FakeRecoveryKeyRepository,
     session_repository: FakeRecoverySessionRepository,
@@ -218,6 +235,7 @@ def recovery_service(
         recovery_key_repository=key_repository,
         password_changer=password_changer,
         token_hash_key="test-secret",
+        sessions=sessions,
         backup_code_checker=backup_code_checker,
     )
 
@@ -464,8 +482,9 @@ class TestCompleteRecovery:
         recovery_service: AccountRecoveryService,
         session_repository: FakeRecoverySessionRepository,
         password_changer: FakePasswordChanger,
+        sessions: StubSessions,
     ) -> None:
-        """Test completing recovery successfully."""
+        """Completing recovery sets the password and signs the subject out."""
         # Create a verified session
         now = datetime.now(UTC)
         session = await session_repository.create(
@@ -483,12 +502,14 @@ class TestCompleteRecovery:
 
         assert result is True
         assert password_changer.passwords.get("user-1") == "new-secure-password"
+        assert sessions.revoked_for == ["user-1"]
 
     @pytest.mark.anyio
     async def test_complete_recovery_unverified(
         self,
         recovery_service: AccountRecoveryService,
         session_repository: FakeRecoverySessionRepository,
+        sessions: StubSessions,
     ) -> None:
         """Test completing recovery without verification."""
         # Create an unverified session
@@ -507,6 +528,7 @@ class TestCompleteRecovery:
         )
 
         assert result is False
+        assert sessions.revoked_for == []
 
     @pytest.mark.anyio
     async def test_complete_recovery_invalid_session(

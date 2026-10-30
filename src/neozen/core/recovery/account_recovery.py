@@ -15,6 +15,7 @@ from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.recovery.password_reset import (
     PasswordChanger,
     RecoverableSubject,
+    SessionRevoker,
     SubjectLookup as EmailSubjectLookup,
 )
 from neozen.core.recovery.types import RecoveryMethod, RecoveryOption
@@ -176,6 +177,7 @@ class AccountRecoveryService:
             recovery_key_repository=key_repo,
             password_changer=password_service,
             token_hash_key="secret",
+            sessions=session_service,
         )
 
         # Get available recovery options
@@ -209,16 +211,22 @@ class AccountRecoveryService:
         password_changer: PasswordChanger,
         token_hash_key: str,
         *,
+        sessions: SessionRevoker,
         backup_code_checker: BackupCodeChecker | None = None,
         email_sender: EmailSender | None = None,
     ) -> None:
-        """Initialize account recovery service."""
+        """Initialize account recovery service.
+
+        `sessions` revokes the subject's sessions once its password is
+        changed: whoever held the account keeps no way in.
+        """
         self.config = config
         self.subject_lookup = subject_lookup
         self.session_repository = session_repository
         self.recovery_key_repository = recovery_key_repository
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
+        self.sessions = sessions
         self.backup_code_checker = backup_code_checker
         self.email_sender = email_sender
 
@@ -501,6 +509,7 @@ class AccountRecoveryService:
 
         if changed:
             await self.session_repository.update(session_id, completed_at=now)
+            await self.sessions.revoke_all_sessions(session.subject_id)
 
         return changed
 

@@ -7,7 +7,7 @@ Against SQLite files, so Flask's per-thread event loops can share them.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -175,16 +175,28 @@ class TestFlask:
         assert client.get("/me").json == {"signed_in": False}
 
 
+async def _deactivate(admin: AdminService) -> None:
+    await admin.deactivate_subject(SUBJECT_ID)
+
+
+async def _update_inactive(admin: AdminService) -> None:
+    """The way a CSV import deactivates."""
+    await admin.update_subject(SUBJECT_ID, is_active=False)
+
+
 class TestAdminConsole:
     @pytest.mark.anyio
+    @pytest.mark.parametrize("deactivate", [_deactivate, _update_inactive])
     async def test_deactivation_ends_every_session(
-        self, db: async_sessionmaker[AsyncSession]
+        self,
+        db: async_sessionmaker[AsyncSession],
+        deactivate: Callable[[AdminService], Awaitable[None]],
     ) -> None:
         sessions = SessionServiceFactory(db, "secret")
         token = await sessions.create_session(SUBJECT_ID)
 
         async with db() as session:
-            await AdminService(session).deactivate_subject(SUBJECT_ID)
+            await deactivate(AdminService(session))
             await session.commit()
 
         assert await sessions.validate_session(token) is None
