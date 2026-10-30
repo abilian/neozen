@@ -167,11 +167,8 @@ from neozen.storage.sqlalchemy import create_subject_loader
 app = Flask(__name__)
 app.secret_key = "change-me"
 
-neozen = NeoZen(
-    app,
-    session_service=session_service,
-    subject_loader=create_subject_loader(session_factory),
-)
+neozen = NeoZen(app, session_service=session_service)
+neozen.subject_loader(create_subject_loader(session_factory))
 
 
 @app.route("/login", methods=["POST"])

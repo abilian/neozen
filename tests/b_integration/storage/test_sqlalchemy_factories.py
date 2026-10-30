@@ -282,6 +282,20 @@ class TestRoleServiceFactory:
 
         assert assignment.granted_by == "admin_user"
 
+    async def test_get_roles_carries_permissions(
+        self, session_factory: async_sessionmaker, subject_id: str
+    ) -> None:
+        async with session_factory() as session:
+            roles = role_service(session)
+            await roles.create_role("editor", ["article:edit"])
+            await roles.assign_role(subject_id, "editor")
+            await session.commit()
+
+        [editor] = await RoleServiceFactory(session_factory).get_roles(subject_id)
+
+        assert editor.name == "editor"
+        assert editor.has_permission("article:edit")
+
     async def test_get_subject_roles_returns_assigned_roles(
         self,
         session_factory: async_sessionmaker,

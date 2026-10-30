@@ -9,12 +9,14 @@ from datetime import timedelta
 from flask import g, request
 from werkzeug.local import LocalProxy
 
+from neozen.core.authz.models import Permission
 from neozen.core.session import SessionError
 
-from .extension import run_sync
+from .extension import _get_neozen, run_sync
 from .mixins import AnonymousUser
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.models import Role
     from neozen.core.subject import Subject
 
 
@@ -24,8 +26,6 @@ def _get_current_user() -> Subject | AnonymousUser:
     This function is called by the current_user proxy on each access.
     It lazily loads the user from the session.
     """
-    from .extension import _get_neozen  # noqa: PLC0415
-
     try:
         neozen = _get_neozen()
         return neozen._load_subject()
@@ -70,8 +70,6 @@ def login_user(
             flash("Invalid credentials", "error")
             return render_template("login.html")
     """
-    from .extension import _get_neozen  # noqa: PLC0415
-
     neozen = _get_neozen()
     state = neozen._get_state()
 
@@ -117,8 +115,6 @@ def logout_user() -> bool:
             flash("You have been logged out.", "info")
             return redirect(url_for("index"))
     """
-    from .extension import _get_neozen  # noqa: PLC0415
-
     neozen = _get_neozen()
     state = neozen._get_state()
 
@@ -153,8 +149,6 @@ def logout_other_sessions() -> int:
     Returns:
         The number of sessions revoked
     """
-    from .extension import _get_neozen  # noqa: PLC0415
-
     session = g._neozen_session
     sessions = _get_neozen()._get_state().session_service
     assert sessions is not None  # the current session came from it
@@ -176,6 +170,50 @@ def confirm_login() -> None:
     # TODO: Implement fresh session marking
 
 
+def _signed_in_subject_id() -> str | None:
+    """The NeoZen subject id of the request's user, whatever the user model."""
+    if (session := g.get("_neozen_session")) is not None:
+        return session.subject_id
+    if (login := g.get("_neozen_login_user")) is not None:
+        return login[0].id
+    return None
+
+
+def _subject_roles() -> list[Role]:
+    """The signed-in subject's roles, loaded once per request."""
+    roles = _get_neozen().role_service
+    if roles is None:
+        msg = "No role service: pass role_service= when initializing NeoZen."
+        raise RuntimeError(msg)
+    subject_id = _signed_in_subject_id()
+    if subject_id is None:
+        return []
+    cached = g.get("_neozen_roles")
+    if cached is None or cached[0] != subject_id:
+        cached = (subject_id, run_sync(roles.get_roles(subject_id)))
+        g._neozen_roles = cached
+    return cached[1]
+
+
+def has_role(name: str) -> bool:
+    """Whether the signed-in subject holds the role ``name``.
+
+    Asks the extension's ``role_service``, once per request whatever the
+    number of checks, so a host's ``User.has_role`` can delegate to it.
+    """
+    return any(role.name == name for role in _subject_roles())
+
+
+def has_permission(permission: str) -> bool:
+    """Whether one of the signed-in subject's roles grants ``permission``.
+
+    Format: "resource:action" or "resource:action:scope". Like `has_role`,
+    it needs the extension's ``role_service``.
+    """
+    required = Permission.parse(permission)
+    return any(role.has_permission(required) for role in _subject_roles())
+
+
 def is_authenticated() -> bool:
     """Check if the current user is authenticated.
 
@@ -193,6 +231,8 @@ def is_authenticated() -> bool:
 __all__ = [
     "confirm_login",
     "current_user",
+    "has_permission",
+    "has_role",
     "is_authenticated",
     "login_user",
     "logout_user",

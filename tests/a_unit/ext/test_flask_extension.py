@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from flask import Flask, jsonify
 
+from neozen.core.authz.models import Role
 from neozen.core.session.service import SessionNotFoundError
 from neozen.ext.flask import (
     AnonymousUser,
@@ -18,7 +19,10 @@ from neozen.ext.flask import (
     UserMixin,
     current_user,
     fresh_login_required,
+    has_role,
     login_required,
+    permissions_required,
+    roles_required,
 )
 from neozen.ext.flask.extension import run_sync
 from neozen.web.auth.responses import unauthorized_body
@@ -341,6 +345,86 @@ def test_run_sync_works_in_a_forked_child() -> None:
         os._exit(0 if run_sync(answer()) == 42 else 1)
     _, status = os.waitpid(pid, 0)
     assert os.waitstatus_to_exitcode(status) == 0
+
+
+@dataclasses.dataclass(frozen=True)
+class _HostUser:
+    """A host model: no `roles`, no `permissions`."""
+
+    id: str
+    is_authenticated: bool = True
+
+
+class _CountingRoles:
+    """A role service holding the roles of subject "123", counting queries."""
+
+    def __init__(self, *roles: Role) -> None:
+        self.roles = list(roles)
+        self.queries = 0
+
+    async def get_roles(self, subject_id: str) -> list[Role]:
+        self.queries += 1
+        return self.roles if subject_id == "123" else []
+
+
+_EDITOR = Role(id="r1", name="editor", permissions=frozenset({"article:*"}))
+
+
+class TestRoleChecksThroughRoleService:
+    def _client(self, roles: _CountingRoles):
+        app = _app()
+        neozen = NeoZen(app, session_service=_OneSession(), role_service=roles)
+
+        @neozen.subject_loader
+        def load_user(user_id: str):
+            return _HostUser(f"host-{user_id}")
+
+        @app.route("/edit")
+        @roles_required("admin", "editor")
+        @permissions_required("article:edit", "article:publish")
+        def edit():
+            return f"{has_role('editor')} {has_role('admin')}"
+
+        @app.route("/admin")
+        @roles_required("admin")
+        def admin():
+            return "ok"
+
+        client = app.test_client()
+        client.set_cookie(neozen.cookie_name, "the-token")
+        return client
+
+    def test_roles_come_from_neozen_once_per_request(self):
+        roles = _CountingRoles(_EDITOR)
+        client = self._client(roles)
+
+        response = client.get("/edit")
+
+        assert response.text == "True False"
+        assert roles.queries == 1
+        assert client.get("/admin").status_code == 403
+        assert roles.queries == 2
+
+    def test_a_subject_without_the_role_or_permission_is_refused(self):
+        reader = Role(id="r2", name="editor", permissions=frozenset({"article:read"}))
+        client = self._client(_CountingRoles(reader))
+
+        assert client.get("/edit").status_code == 403
+
+    def test_anonymous_is_sent_to_sign_in_without_a_query(self):
+        roles = _CountingRoles(_EDITOR)
+        client = self._client(roles)
+        client.delete_cookie("neozen_session")
+
+        assert client.get("/admin").status_code == 401
+        assert roles.queries == 0
+
+    def test_has_role_needs_a_role_service(self):
+        app = _app()
+        NeoZen(app, session_service=_OneSession())
+
+        with app.test_request_context(), pytest.raises(RuntimeError):
+            has_role("admin")
 
 
 class TestAsyncViewsAndFreshness:

@@ -881,11 +881,8 @@ from neozen.storage.sqlalchemy import create_subject_loader
 app = Flask(__name__)
 app.secret_key = "change-me"
 
-neozen = NeoZen(
-    app,
-    session_service=session_service,
-    subject_loader=create_subject_loader(session_factory),
-)
+neozen = NeoZen(app, session_service=session_service)
+neozen.subject_loader(create_subject_loader(session_factory))
 
 
 @app.route("/login", methods=["POST"])
@@ -1545,11 +1542,8 @@ engine, session_factory = create_database("data/app.db")
 session_service = SessionServiceFactory(session_factory, app.secret_key)
 
 # NeoZen extension
-neozen = NeoZen(
-    app,
-    session_service=session_service,
-    subject_loader=create_subject_loader(session_factory),
-)
+neozen = NeoZen(app, session_service=session_service)
+neozen.subject_loader(create_subject_loader(session_factory))
 ```
 
 ## Login
@@ -1673,27 +1667,33 @@ The OAuth consent form is the exception: NeoZen protects it itself, with a `cons
 
 NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least `Strict-Transport-Security` (usually from the reverse proxy), and `Content-Security-Policy: frame-ancestors 'none'` on the sign-in and account pages, so another site can't frame them (clickjacking). A full Content Security Policy depends on your templates and scripts.
 
-## Admin Guard
+## Roles and Permissions
+
+Give the extension a `role_service`, and the role checks ask NeoZen for the signed-in subject's roles, whatever your user model holds:
 
 ```python
-from functools import wraps
-from neozen.storage.sqlalchemy import get_subject_roles
+from neozen.storage.sqlalchemy import RoleServiceFactory
 
-def admin_required(f):
-    @wraps(f)
-    @login_required
-    def decorated(*args, **kwargs):
-        if not current_user.has_role("admin"):
-            flash("Admin access required", "error")
-            return redirect(url_for("dashboard"))
-        return f(*args, **kwargs)
-    return decorated
+neozen = NeoZen(
+    app,
+    session_service=session_service,
+    role_service=RoleServiceFactory(session_factory),
+)
 
 @app.route("/admin")
-@admin_required
+@roles_required("admin")
 def admin_dashboard():
     return render_template("admin/dashboard.html")
+
+@app.route("/articles/<id>", methods=["DELETE"])
+@permissions_required("article:delete")
+def delete_article(id):
+    ...
 ```
+
+`roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in, and a signed-in one without them gets your app's 403. In your own code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
+
+Without a `role_service`, the decorators read the user object's `roles` (role names) and `permissions` attribute instead, or its `has_permission` method.
 
 ## Demo Application
 

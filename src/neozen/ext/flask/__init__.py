@@ -54,10 +54,12 @@ from .decorators import (
     permissions_required,
     roles_required,
 )
-from .extension import NeoZen, NeoZenState, run_sync
+from .extension import NeoZen, NeoZenState, SubjectRolesProtocol, run_sync
 from .helpers import (
     confirm_login,
     current_user,
+    has_permission,
+    has_role,
     is_authenticated,
     login_user,
     logout_other_sessions,
@@ -71,6 +73,7 @@ __all__ = [
     # Extension
     "NeoZen",
     "NeoZenState",
+    "SubjectRolesProtocol",
     "run_sync",
     # Decorators
     "fresh_login_required",
@@ -80,6 +83,8 @@ __all__ = [
     # Helpers
     "confirm_login",
     "current_user",
+    "has_permission",
+    "has_role",
     "is_authenticated",
     "login_user",
     "logout_other_sessions",

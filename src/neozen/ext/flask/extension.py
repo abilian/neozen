@@ -65,12 +65,19 @@ def run_sync[T](coro: typing.Coroutine[typing.Any, typing.Any, T]) -> T:
 
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.models import Role
     from neozen.core.subject import Subject
 
 
 # Type for the subject loader callback
 SubjectLoader = Callable[[str], "Subject | None"]
 AsyncSubjectLoader = Callable[[str], Awaitable["Subject | None"]]
+
+
+class SubjectRolesProtocol(typing.Protocol):
+    """Where the role checks find a subject's roles: a `RoleServiceFactory`."""
+
+    async def get_roles(self, subject_id: str) -> list[Role]: ...
 
 
 @dataclass
@@ -106,6 +113,7 @@ class NeoZen:
         app: Flask | None = None,
         *,
         session_service: SessionService[typing.Any] | None = None,
+        role_service: SubjectRolesProtocol | None = None,
         cookie_name: str = "neozen_session",
         cookie_max_age: int = 86400 * 7,  # 7 days
         cookie_secure: bool = True,
@@ -120,6 +128,10 @@ class NeoZen:
         Args:
             app: Flask application (can also use init_app later)
             session_service: NeoZen SessionService instance
+            role_service: Where `roles_required`, `permissions_required`,
+                `has_role` and `has_permission` find the signed-in
+                subject's roles (a `RoleServiceFactory`). Without it, they
+                read the user object's `roles` and `permissions`.
             cookie_name: Name of the session cookie
             cookie_max_age: Cookie lifetime in seconds (default: 7 days)
             cookie_secure: Set Secure flag on cookie
@@ -130,6 +142,7 @@ class NeoZen:
             login_message_category: Flash category for login message
         """
         self.session_service = session_service
+        self.role_service = role_service
         self.cookie_name = cookie_name
         self.cookie_max_age = cookie_max_age
         self.cookie_secure = cookie_secure
@@ -138,8 +151,6 @@ class NeoZen:
         self.login_view = login_view
         self.login_message = login_message
         self.login_message_category = login_message_category
-
-        # Event loop for async operations
 
         # Callbacks (stored on extension, not app state, so they can be set before init_app)
         self._subject_loader: SubjectLoader | None = None
@@ -352,4 +363,4 @@ def _get_neozen() -> NeoZen:
     return current_app.extensions["neozen"].extension
 
 
-__all__ = ["NeoZen", "NeoZenState"]
+__all__ = ["NeoZen", "NeoZenState", "SubjectRolesProtocol"]

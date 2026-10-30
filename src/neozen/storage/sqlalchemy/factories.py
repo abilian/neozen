@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import RoleAssignmentModelProtocol, RoleService
 from neozen.core.session.service import SessionError, SessionService
 from neozen.storage.base import DoesNotExist
@@ -214,6 +214,17 @@ class RoleServiceFactory:
                 return
             await db_session.commit()
 
+    async def get_roles(self, subject_id: str) -> list[Role]:
+        """The subject's global, unexpired roles, with their permissions.
+
+        Args:
+            subject_id: The subject ID.
+        """
+        async with self.session_factory() as db_session:
+            return await role_service(db_session).get_subject_roles(
+                subject_id, scope_type=ScopeType.GLOBAL
+            )
+
     async def get_subject_roles(self, subject_id: str) -> list[str]:
         """Names of the subject's global, unexpired roles.
 
@@ -223,11 +234,7 @@ class RoleServiceFactory:
         Returns:
             List of role names.
         """
-        async with self.session_factory() as db_session:
-            roles = await role_service(db_session).get_subject_roles(
-                subject_id, scope_type=ScopeType.GLOBAL
-            )
-            return [role.name for role in roles]
+        return [role.name for role in await self.get_roles(subject_id)]
 
     async def has_role(self, subject_id: str, role_name: str) -> bool:
         """Check if a subject has a specific role.

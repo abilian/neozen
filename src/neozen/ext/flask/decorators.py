@@ -16,7 +16,8 @@ from neozen.core.utils import ensure_utc
 from neozen.web.auth.permissions import check_user_permissions
 from neozen.web.auth.responses import unauthorized_body
 
-from .helpers import current_user
+from .extension import _get_neozen
+from .helpers import current_user, has_permission, has_role
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,8 +58,6 @@ def _signed_in() -> bool:
 def _turn_away(*, redirect: bool) -> ResponseReturnValue:
     """The answer to a visitor who isn't (or no longer) signed in."""
     if redirect:
-        from .extension import _get_neozen  # noqa: PLC0415  # ken: import cycle
-
         return _get_neozen().handle_unauthorized()
     return jsonify(unauthorized_body()), 401
 
@@ -132,8 +131,10 @@ def fresh_login_required[V: Callable[..., typing.Any]](
 def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V]:
     """Decorator to require at least one of ``roles``.
 
-    The user object must have a `roles` attribute listing role names. A
-    user without them gets the app's 403 (``abort(403)``).
+    With the extension's ``role_service``, the roles are the signed-in
+    subject's in NeoZen; without it, the user object's `roles` attribute,
+    listing role names. A user without them gets the app's 403
+    (``abort(403)``).
 
     Example:
         @app.route("/admin")
@@ -145,7 +146,11 @@ def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
             return _turn_away(redirect=True)
-        if not any(role in getattr(current_user, "roles", []) for role in roles):
+        if _get_neozen().role_service is not None:
+            allowed = any(has_role(role) for role in roles)
+        else:
+            allowed = any(role in getattr(current_user, "roles", []) for role in roles)
+        if not allowed:
             abort(403)
         return None
 
@@ -160,10 +165,12 @@ def permissions_required[V: Callable[..., typing.Any]](
 ) -> Callable[[V], V]:
     """Decorator to require all of ``permissions``.
 
-    The user object must have a `permissions` attribute or a
-    `has_permission` method. Format: "resource:action" or
-    "resource:action:scope", e.g. "user:read", "*:*". A user without them
-    gets the app's 403 (``abort(403)``).
+    With the extension's ``role_service``, the permissions are those of
+    the signed-in subject's roles in NeoZen; without it, the user object
+    must have a `permissions` attribute or a `has_permission` method.
+    Format: "resource:action" or "resource:action:scope", e.g.
+    "user:read", "*:*". A user without them gets the app's 403
+    (``abort(403)``).
 
     Example:
         @app.route("/users/<id>", methods=["DELETE"])
@@ -175,7 +182,11 @@ def permissions_required[V: Callable[..., typing.Any]](
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
             return _turn_away(redirect=True)
-        if check_user_permissions(current_user, permissions) is not None:
+        if _get_neozen().role_service is not None:
+            allowed = all(has_permission(p) for p in permissions)
+        else:
+            allowed = check_user_permissions(current_user, permissions) is None
+        if not allowed:
             abort(403)
         return None
 
