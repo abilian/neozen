@@ -17,6 +17,8 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from anyio import to_thread
+
 from neozen.core.factors.password import PasswordHasherProtocol
 from neozen.core.oauth.exceptions import (
     ClientAuthenticationError,
@@ -130,7 +132,9 @@ class OAuthClientService[OC: OAuthClientModel]:
         client_secret_hash: str | None = None
         if client_type == "confidential":
             client_secret = self._generate_client_secret()
-            client_secret_hash = self.hasher.hash(client_secret)
+            client_secret_hash = await to_thread.run_sync(
+                self.hasher.hash, client_secret
+            )
 
         # Default grant types
         if allowed_grant_types is None:
@@ -230,8 +234,8 @@ class OAuthClientService[OC: OAuthClientModel]:
             msg = "Client has no secret configured."
             raise ClientAuthenticationError(msg)
 
-        is_valid, _ = self.hasher.verify_and_update(
-            client_secret, client.client_secret_hash
+        is_valid, _ = await to_thread.run_sync(
+            self.hasher.verify_and_update, client_secret, client.client_secret_hash
         )
         if not is_valid:
             msg = "Invalid client secret."
@@ -302,7 +306,7 @@ class OAuthClientService[OC: OAuthClientModel]:
             raise ClientAuthenticationError(msg)
 
         new_secret = self._generate_client_secret()
-        new_hash = self.hasher.hash(new_secret)
+        new_hash = await to_thread.run_sync(self.hasher.hash, new_secret)
 
         await self.client_repository.update_obj(
             client,

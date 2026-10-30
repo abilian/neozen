@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
 import typing
 
 import pytest
@@ -296,3 +297,42 @@ class TestEnroll:
 
         assert updated_subject.id == "1"
         assert updated_subject.hashed_password is not None
+
+
+class ThreadRecordingHasher(CountingHasher):
+    """Records the thread each expensive call runs on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.threads: list[threading.Thread] = []
+
+    def verify_and_update(
+        self, password: str | bytes, hash: str | bytes
+    ) -> tuple[bool, str | None]:
+        self.threads.append(threading.current_thread())
+        return super().verify_and_update(password, hash)
+
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        self.threads.append(threading.current_thread())
+        return super().hash(password, salt=salt)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("username", ["john", "nobody"])
+async def test_hashing_runs_off_the_event_loop(
+    storage: MockStorage[MockPasswordSubject],
+    identifier: MockIdentifier,
+    username: str,
+) -> None:
+    """Hashing is slow on purpose: on the loop it would stall every request."""
+    hasher = ThreadRecordingHasher()
+    factor = PasswordFactor(identifier, storage, hasher)
+    await storage.create(
+        id="1", username="john", hashed_password=hasher.inner.hash("x")
+    )
+
+    with pytest.raises(InvalidCredentialsError):
+        await factor.authenticate({"identifier": username, "password": "wrong"})
+
+    assert hasher.threads
+    assert threading.current_thread() not in hasher.threads

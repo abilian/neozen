@@ -15,6 +15,8 @@ import typing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from anyio import to_thread
+
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import PasswordHasherProtocol
 from neozen.core.utils import hex_id
@@ -333,7 +335,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
 
         for code in codes:
             normalized = self._normalize_backup_code(code)
-            code_hash = self.hasher.hash(normalized)
+            code_hash = await to_thread.run_sync(self.hasher.hash, normalized)
             await self.backup_code_repository.create(
                 id=self.id_generator(),
                 subject_id=subject_id,
@@ -406,8 +408,8 @@ class TOTPFactor[S: TOTPSubjectModel]:
         )
 
         for backup_code in backup_codes:
-            is_match, _ = self.hasher.verify_and_update(
-                normalized, backup_code.code_hash
+            is_match, _ = await to_thread.run_sync(
+                self.hasher.verify_and_update, normalized, backup_code.code_hash
             )
             if is_match:
                 # Mark as used

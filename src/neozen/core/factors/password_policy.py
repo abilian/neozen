@@ -15,6 +15,8 @@ import typing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from anyio import to_thread
+
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import PasswordHasherProtocol
 from neozen.core.utils import hex_id
@@ -215,8 +217,8 @@ class PasswordPolicyValidator[S]:
             limit=self.policy.password_history_count,
         )
         for record in history:
-            is_match, _ = self.hasher.verify_and_update(
-                password, record.hashed_password
+            is_match, _ = await to_thread.run_sync(
+                self.hasher.verify_and_update, password, record.hashed_password
             )
             if is_match:
                 return f"Password was used recently (last {self.policy.password_history_count} passwords)"

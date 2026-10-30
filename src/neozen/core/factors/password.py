@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import typing
 
+from anyio import to_thread
 from pydantic import BaseModel, ValidationError
 
 from neozen.core.exceptions import InvalidRequestError, NeoZenException
@@ -124,19 +125,16 @@ class PasswordFactor[S: PasswordSubjectModel]:
         try:
             subject = await self.identifier.get_by_identifier(identifier)
         except DoesNotExist:
-            # Never returns - runs hasher to prevent timing attacks, then raises
-            # Use 'from None' to avoid leaking whether user exists via exception chain
-            raise self._raise_invalid_credentials_timing_safe(
-                request.password
-            ) from None
+            subject = None
+        if subject is None or subject.hashed_password is None:
+            # Hash anyway, so an unknown account takes as long as a wrong
+            # password (as Django does: https://code.djangoproject.com/ticket/20760)
+            await to_thread.run_sync(self.hasher.hash, request.password)
+            raise InvalidCredentialsError
 
-        hashed_password = subject.hashed_password
-        if hashed_password is None:
-            raise self._raise_invalid_credentials_timing_safe(request.password)
-
-        # Verify the password
-        is_valid, updated_hash = self.hasher.verify_and_update(
-            request.password, hashed_password
+        # Off the event loop: hashing is slow on purpose.
+        is_valid, updated_hash = await to_thread.run_sync(
+            self.hasher.verify_and_update, request.password, subject.hashed_password
         )
 
         # Checked after the hash, so that an inactive subject costs the
@@ -171,7 +169,7 @@ class PasswordFactor[S: PasswordSubjectModel]:
         except ValidationError as e:
             raise InvalidRequestError.from_validation_error(e) from e
 
-        hashed_password = self.hasher.hash(request.password)
+        hashed_password = await to_thread.run_sync(self.hasher.hash, request.password)
 
         subject = await self.subject_storage.update_obj(
             subject, hashed_password=hashed_password
@@ -191,14 +189,6 @@ class PasswordFactor[S: PasswordSubjectModel]:
                 "active_attribute=<name> (or None to skip the check)"
             )
             raise AttributeError(msg) from e
-
-    def _raise_invalid_credentials_timing_safe(self, password: str) -> typing.Never:
-        """Raise InvalidCredentialsError while running the hasher to mitigate timing attacks.
-
-        Inspired from Django: https://code.djangoproject.com/ticket/20760
-        """
-        self.hasher.hash(password)
-        raise InvalidCredentialsError
 
 
 def create_password_factor(
