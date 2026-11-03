@@ -128,6 +128,8 @@ class OAuthServerConfig:
     require_pkce: bool = True
     allow_refresh_token_rotation: bool = True
     issuer: str | None = None
+    # PEM file holding the signing key, created if missing. RS256 only.
+    signing_key_file: str | None = None
     jwt_access_tokens: bool = False
     jwt_algorithm: SigningAlgorithm = "RS256"
     jwt_audience: str | None = None

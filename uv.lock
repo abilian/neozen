@@ -1588,6 +1588,7 @@ all = [
     { name = "pwdlib", extra = ["argon2", "bcrypt"] },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "pyotp" },
+    { name = "python-multipart" },
     { name = "qrcode", extra = ["pil"] },
     { name = "sqlalchemy" },
     { name = "starlette" },
@@ -1636,6 +1637,7 @@ sqlalchemy = [
     { name = "sqlalchemy" },
 ]
 starlette = [
+    { name = "python-multipart" },
     { name = "starlette" },
 ]
 tortoise = [
@@ -1722,6 +1724,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.12.1" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'oidc'", specifier = ">=2.10.0" },
     { name = "pyotp", marker = "extra == 'totp'", specifier = ">=2.9.0" },
+    { name = "python-multipart", marker = "extra == 'starlette'", specifier = ">=0.0.21" },
     { name = "qrcode", extras = ["pil"], marker = "extra == 'totp'", specifier = ">=8.0" },
     { name = "sqlalchemy", specifier = ">=2.0.45" },
     { name = "sqlalchemy", marker = "extra == 'sqlalchemy'", specifier = ">=2.0.0" },

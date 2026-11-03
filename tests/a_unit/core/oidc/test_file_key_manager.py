@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -111,3 +112,36 @@ async def test_previous_key_dropped_after_retention(tmp_path: Path) -> None:
     restarted = FileKeyManager(path, retention=timedelta(hours=1))
     assert {k.kid for k in (await restarted.get_jwks()).keys} == {new.kid}
     assert await restarted.get_key_by_id(old.kid) is None
+
+
+@pytest.mark.anyio
+async def test_a_rotation_reaches_other_workers(tmp_path: Path) -> None:
+    path = tmp_path / "key.pem"
+    rotating = FileKeyManager(path)
+    other = FileKeyManager(path)
+    old = await other.get_active_signing_key()
+
+    new = await rotating.rotate_key()
+
+    assert (await other.get_active_signing_key()).kid == new.kid
+    assert {key.kid for key in (await other.get_jwks()).keys} == {old.kid, new.kid}
+    assert await other.get_key_by_id(old.kid) is not None
+
+
+def test_workers_starting_together_agree_on_one_key(tmp_path: Path) -> None:
+    path = tmp_path / "key.pem"
+    kids: list[str] = []
+
+    def start() -> None:
+        manager = FileKeyManager(path)
+        kids.append(manager._active.kid)
+
+    threads = [threading.Thread(target=start) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert len(kids) == 6
+    assert len(set(kids)) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["key.pem"]

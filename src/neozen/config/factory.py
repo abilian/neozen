@@ -58,9 +58,8 @@ class NeoZenFactory:
         Args:
             config: The NeoZen configuration.
             key_manager: Signing keys for ID tokens and JWT access tokens. It
-                must sign with `oauth_server.jwt_algorithm`. Defaults to an
-                in-memory manager, whose keys are lost on restart: pass a
-                persistent one in production.
+                must sign with `oauth_server.jwt_algorithm`. Defaults to a
+                `FileKeyManager` on `oauth_server.signing_key_file`.
 
         """
         self.config = config
@@ -166,10 +165,28 @@ class NeoZenFactory:
     def key_manager(self) -> KeyManager:
         """The one key manager behind ID tokens, JWT access tokens and the JWKS."""
         if self._key_manager is None:
-            from neozen.core.oidc.keys import InMemoryKeyManager  # noqa: PLC0415
-
-            self._key_manager = InMemoryKeyManager(self._oauth_server().jwt_algorithm)
+            self._key_manager = self._key_manager_from_config()
         return self._key_manager
+
+    def _key_manager_from_config(self) -> KeyManager:
+        from neozen.core.oidc.keys import FileKeyManager  # noqa: PLC0415
+
+        cfg = self._oauth_server()
+        # No silent in-memory default: each worker would sign with its own
+        # key, so tokens would verify at random, and a restart would void them.
+        if not cfg.signing_key_file:
+            msg = (
+                "Signing keys need oauth_server.signing_key_file, or "
+                "NeoZenFactory(config, key_manager=...)"
+            )
+            raise ConfigError(msg)
+        if cfg.jwt_algorithm != "RS256":
+            msg = (
+                "oauth_server.signing_key_file holds an RS256 key; for "
+                f"{cfg.jwt_algorithm}, pass NeoZenFactory(config, key_manager=...)"
+            )
+            raise ConfigError(msg)
+        return FileKeyManager(cfg.signing_key_file)
 
     def _hash_key(self) -> str:
         """The key behind token hashes and consent tokens.

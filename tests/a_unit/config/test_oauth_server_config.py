@@ -61,7 +61,10 @@ def _token_service(factory: NeoZenFactory) -> TokenService:
 
 
 def _factory(oauth_server: OAuthServerConfig) -> NeoZenFactory:
-    return NeoZenFactory(_config(oauth_server))
+    return NeoZenFactory(
+        _config(oauth_server),
+        key_manager=InMemoryKeyManager(oauth_server.jwt_algorithm),
+    )
 
 
 async def _public_pem(key_manager: KeyManager) -> bytes:
@@ -118,6 +121,40 @@ class TestFactory:
         )
         with pytest.raises(ConfigError):
             _token_service(factory)
+
+    def test_no_key_manager_is_an_error_not_an_in_memory_key(self) -> None:
+        factory = NeoZenFactory(
+            _config(OAuthServerConfig(enabled=True, issuer="https://auth.test"))
+        )
+        with pytest.raises(ConfigError, match="signing_key_file"):
+            _ = factory.key_manager
+
+    def test_signing_key_file_is_rs256(self, tmp_path: Path) -> None:
+        factory = NeoZenFactory(
+            _config(
+                OAuthServerConfig(
+                    enabled=True,
+                    issuer="https://auth.test",
+                    signing_key_file=str(tmp_path / "key.pem"),
+                    jwt_algorithm="ES256",
+                )
+            )
+        )
+        with pytest.raises(ConfigError, match="RS256"):
+            _ = factory.key_manager
+
+    @pytest.mark.anyio
+    async def test_signing_key_file_survives_a_restart(self, tmp_path: Path) -> None:
+        config = _config(
+            OAuthServerConfig(
+                enabled=True,
+                issuer="https://auth.test",
+                signing_key_file=str(tmp_path / "key.pem"),
+            )
+        )
+        first = await NeoZenFactory(config).key_manager.get_active_signing_key()
+        second = await NeoZenFactory(config).key_manager.get_active_signing_key()
+        assert first.kid == second.kid
 
     @pytest.mark.anyio
     async def test_one_key_manager_signs_everything(self) -> None:

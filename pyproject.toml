@@ -90,6 +90,7 @@ flask = [
     "flask[async]>=3.0.0",
 ]
 starlette = [
+    "python-multipart>=0.0.21",  # the OAuth endpoints read forms
     "starlette>=0.40.0",
 ]
 demo = [

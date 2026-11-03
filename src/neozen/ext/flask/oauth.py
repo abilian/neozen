@@ -31,6 +31,7 @@ from flask import (
     request,
     session,
 )
+from flask.sansio.blueprints import BlueprintSetupState
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from neozen.core.oauth.client_service import OAuthClientService
@@ -42,6 +43,8 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
+from neozen.core.oidc.claims import ClaimsProvider
+from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -225,6 +228,8 @@ def create_oauth_blueprint[
     get_current_subject: typing.Callable[[], typing.Any] | None = None,
     login_url: str = "/login",
     consent_template: str = "oauth/consent.html",
+    id_token_generator: IDTokenGenerator | None = None,
+    claims_provider: ClaimsProvider | None = None,
 ) -> Blueprint:
     """Create a Flask Blueprint with OAuth 2.1 server endpoints.
 
@@ -236,6 +241,9 @@ def create_oauth_blueprint[
             `neozen.storage.sqlalchemy.request_transaction` provides it for
             SQLAlchemy; a backend that commits on its own passes
             `contextlib.nullcontext`.
+        id_token_generator: When set, the token endpoint returns an
+            `id_token` for requests with the `openid` scope.
+        claims_provider: Claims for the ID token.
         get_current_subject: Function to get the current authenticated subject.
         login_url: URL to redirect unauthenticated users.
         consent_template: Template for the consent page.
@@ -245,8 +253,25 @@ def create_oauth_blueprint[
     """
     bp = Blueprint("oauth", __name__)
 
+    def exempt_from_csrf(state: BlueprintSetupState) -> None:
+        """API clients can't send a Flask-WTF token.
+
+        The consent form is protected by its own `consent_token`. Set up
+        `CSRFProtect` before registering this blueprint, or call
+        `csrf.exempt(blueprint)` yourself.
+        """
+        if csrf := state.app.extensions.get("csrf"):
+            csrf.exempt(bp)
+
+    bp.record_once(exempt_from_csrf)
+
     # Create endpoint adapters
-    token_ep = TokenEndpoint(token_service, client_service)
+    token_ep = TokenEndpoint(
+        token_service,
+        client_service,
+        id_token_generator=id_token_generator,
+        claims_provider=claims_provider,
+    )
     introspection_ep = IntrospectionEndpoint(
         client_service=client_service, token_service=token_service
     )

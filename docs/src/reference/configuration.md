@@ -100,11 +100,12 @@ The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into con
 | `authorization_code_lifetime` | `10m` | Authorization code validity |
 | `require_pkce` | true | When false, confidential clients may skip PKCE. Public clients always need S256 |
 | `allow_refresh_token_rotation` | true | Issue a new refresh token on each refresh and revoke the old one. Public clients always rotate |
+| `signing_key_file` | unset | PEM file of the RS256 signing key, created with mode 0600 if missing |
 | `jwt_access_tokens` | false | Issue RFC 9068 JWT access tokens (`typ: at+jwt`) instead of opaque ones; needs `issuer` and `jwt_audience` |
 | `jwt_audience` | unset | `aud` claim of JWT access tokens |
 | `jwt_algorithm` | `RS256` | Signing algorithm for ID tokens and JWT access tokens: `RS256` or `ES256` |
 
-One key manager signs ID tokens and JWT access tokens and backs the JWKS: the factory's `key_manager`. Pass a persistent `KeyManager` (signing with `jwt_algorithm`) to `NeoZenFactory(config, key_manager=...)` in production; the default in-memory one loses its keys on restart. JWT access tokens are still stored hashed, so introspection and revocation work as for opaque tokens.
+One key manager signs ID tokens and JWT access tokens and backs the JWKS: the factory's `key_manager`. Set `signing_key_file` (RS256), or pass a `KeyManager` signing with `jwt_algorithm` to `NeoZenFactory(config, key_manager=...)`. There is no in-memory default: each worker would sign with its own key. JWT access tokens are still stored hashed, so introspection and revocation work as for opaque tokens.
 
 ```toml
 [oauth_server]

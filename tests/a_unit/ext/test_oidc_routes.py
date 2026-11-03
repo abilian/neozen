@@ -14,6 +14,7 @@ from starlette.applications import Starlette
 from starlette.testclient import TestClient as StarletteClient
 
 from neozen.config import NeoZenConfig, NeoZenFactory, OAuthServerConfig, SecurityConfig
+from neozen.core.oidc.keys import InMemoryKeyManager
 from neozen.ext.flask.oauth import create_oidc_blueprint
 from neozen.ext.litestar.oauth import create_oidc_router
 from neozen.ext.starlette.oauth import create_oidc_routes
@@ -43,7 +44,8 @@ def factory() -> NeoZenFactory:
                 jwt_audience=AUDIENCE,
                 jwt_algorithm="ES256",
             ),
-        )
+        ),
+        key_manager=InMemoryKeyManager("ES256"),
     )
 
 

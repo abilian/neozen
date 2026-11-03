@@ -15,6 +15,7 @@ import anyio
 import httpx
 import pytest
 from flask import Flask
+from flask_wtf import CSRFProtect
 from litestar import Litestar
 from pwdlib import PasswordHash
 from sqlalchemy import select
@@ -31,6 +32,9 @@ from neozen.core.crypto import generate_token_hash_pair
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import SubjectInactiveError
 from neozen.core.oauth.services import OAuthTokenService
+from neozen.core.oidc.claims import SubjectClaims
+from neozen.core.oidc.id_token import IDTokenGenerator
+from neozen.core.oidc.keys import InMemoryKeyManager
 from neozen.ext.flask.oauth import create_oauth_blueprint
 from neozen.ext.litestar.oauth import create_oauth_router
 from neozen.ext.starlette.oauth import create_oauth_routes
@@ -55,6 +59,7 @@ from neozen.storage.sqlalchemy.oauth_repositories import (
 
 FRAMEWORKS = ["litestar", "starlette", "flask"]
 HASH_KEY = "k" * 32
+ISSUER = "https://auth.test"
 
 
 @pytest.fixture
@@ -64,6 +69,13 @@ async def engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
         await connection.run_sync(Base.metadata.create_all)
     yield engine
     await engine.dispose()
+
+
+class Claims:
+    async def get_claims(
+        self, subject_id: str, scopes: list[str], *, client_id: str
+    ) -> SubjectClaims:
+        return SubjectClaims(sub=subject_id)
 
 
 def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> Any:
@@ -80,19 +92,25 @@ def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> A
         subject_status=None,
     )
     transaction = request_transaction(sessions)
+    oidc: dict[str, Any] = {
+        "id_token_generator": IDTokenGenerator(InMemoryKeyManager(), ISSUER),
+        "claims_provider": Claims(),
+    }
     if framework == "litestar":
         router = create_oauth_router(
-            client_service, token_service, transaction=transaction
+            client_service, token_service, transaction=transaction, **oidc
         )
         return Litestar(route_handlers=[router])
     if framework == "starlette":
         routes = create_oauth_routes(
-            client_service, token_service, transaction=transaction
+            client_service, token_service, transaction=transaction, **oidc
         )
         return Starlette(routes=[Mount("/oauth", routes=routes)])
     app = Flask(__name__)
     app.register_blueprint(
-        create_oauth_blueprint(client_service, token_service, transaction=transaction),
+        create_oauth_blueprint(
+            client_service, token_service, transaction=transaction, **oidc
+        ),
         url_prefix="/oauth",
     )
     return app
@@ -334,3 +352,70 @@ async def test_a_deactivated_clients_tokens_introspect_as_inactive(
         await session.flush()
 
         assert await service.introspect_access_token(access) == {"active": False}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_openid_requests_get_an_id_token(
+    framework: str, engine: AsyncEngine
+) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+    first, first_hash = generate_token_hash_pair(HASH_KEY, prefix="nz_rt_")
+    async with factory() as session:
+        session.add(
+            OAuthRefreshToken(
+                token_hash=first_hash,
+                client_id=client_id,
+                subject_id="subject-1",
+                scope="openid",
+                created_at=datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+    async with _http(framework, _app(framework, factory)) as http:
+        reply = await http.post(
+            "/oauth/token",
+            data={"grant_type": "refresh_token", "refresh_token": first},
+            auth=(client_id, secret),
+        )
+
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["id_token"]
+
+
+@pytest.mark.anyio
+async def test_flask_token_endpoint_survives_csrf_protect(engine: AsyncEngine) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+    sessions = request_sessions(factory)
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "s" * 32
+    CSRFProtect(app)
+    app.register_blueprint(
+        create_oauth_blueprint(
+            OAuthClientService(
+                OAuthClientRepository(session=sessions), PasswordHash.recommended()
+            ),
+            OAuthTokenService(
+                OAuthClientRepository(session=sessions),
+                OAuthAuthorizationCodeRepository(session=sessions),
+                OAuthAccessTokenRepository(session=sessions),
+                OAuthRefreshTokenRepository(session=sessions),
+                token_hash_key=HASH_KEY,
+                subject_status=None,
+            ),
+            transaction=request_transaction(sessions),
+        ),
+        url_prefix="/oauth",
+    )
+
+    async with _http("flask", app) as http:
+        reply = await http.post(
+            "/oauth/token",
+            data={"grant_type": "client_credentials", "scope": "read"},
+            auth=(client_id, secret),
+        )
+
+    assert reply.status_code == 200, reply.text

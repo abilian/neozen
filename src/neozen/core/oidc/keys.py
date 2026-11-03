@@ -296,7 +296,11 @@ class FileKeyManager:
         self.previous_path = self.path.with_name(self.path.name + ".previous")
         self.retention = retention
         if not self.path.exists():
-            _write_private_file(self.path, _generate_rsa_private_pem())
+            _create_key_file(self.path)
+        self._load()
+
+    def _load(self) -> None:
+        self._loaded_stamp = self.path.stat().st_mtime_ns
         self._active = _load_key_file(
             self.path, is_active=True, forbidden_mode=self._forbidden_mode
         )
@@ -310,45 +314,66 @@ class FileKeyManager:
             )
             self._rotated_at = self.previous_path.stat().st_mtime
 
+    def _follow_rotation(self) -> None:
+        """Pick up a rotation done by another process."""
+        if self.path.stat().st_mtime_ns != self._loaded_stamp:
+            self._load()
+
     def _live_previous(self) -> SigningKey | None:
         expired = time.time() - self._rotated_at > self.retention.total_seconds()
         return None if expired else self._previous
 
     async def get_active_signing_key(self) -> SigningKey:
+        self._follow_rotation()
         return self._active
 
     async def get_jwks(self) -> JWKS:
+        self._follow_rotation()
         previous = self._live_previous()
         keys = [self._active] + ([previous] if previous else [])
         return JWKS(keys=[k.public_jwk for k in keys])
 
     async def get_key_by_id(self, kid: str) -> SigningKey | None:
+        self._follow_rotation()
         for key in (self._active, self._live_previous()):
             if key is not None and key.kid == kid:
                 return key
         return None
 
     async def rotate_key(self) -> SigningKey:
-        new_pem = _generate_rsa_private_pem()
-        staging = self.path.with_name(self.path.name + ".new")
-        staging.unlink(missing_ok=True)
-        _write_private_file(staging, new_pem)
-        self.path.replace(self.previous_path)
-        staging.replace(self.path)
+        # `path` never goes missing, so another process can read it throughout.
+        staging = _staged_key_file(self.path)
+        keep = _unique_sibling(self.previous_path)
+        os.link(self.path, keep)
+        keep.replace(self.previous_path)
         os.utime(self.previous_path)
-        self._previous = _signing_key_from_pem(
-            self._active.private_pem, is_active=False
-        )
-        self._rotated_at = self.previous_path.stat().st_mtime
-        self._active = _signing_key_from_pem(new_pem)
+        staging.replace(self.path)
+        self._load()
         return self._active
 
 
-def _write_private_file(path: Path, data: bytes) -> None:
-    """Create `path` with mode 0600 (never pre-existing) and write `data`."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+def _unique_sibling(path: Path) -> Path:
+    return path.with_name(f"{path.name}.{secrets.token_hex(8)}")
+
+
+def _staged_key_file(path: Path) -> Path:
+    """A complete new key file next to `path`."""
+    staging = _unique_sibling(path)
+    fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
-        f.write(data)
+        f.write(_generate_rsa_private_pem())
+    return staging
+
+
+def _create_key_file(path: Path) -> None:
+    """Create `path` complete or not at all; of several workers, one wins."""
+    staging = _staged_key_file(path)
+    try:
+        os.link(staging, path)
+    except FileExistsError:
+        pass  # another worker got there first: its key is the key
+    finally:
+        staging.unlink()
 
 
 def _load_key_file(

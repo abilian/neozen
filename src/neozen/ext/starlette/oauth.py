@@ -36,6 +36,8 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
+from neozen.core.oidc.claims import ClaimsProvider
+from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -205,6 +207,8 @@ def create_oauth_routes[
     login_url: str = "/login",
     consent_template_func: typing.Callable[[Request, typing.Any], Response]
     | None = None,
+    id_token_generator: IDTokenGenerator | None = None,
+    claims_provider: ClaimsProvider | None = None,
 ) -> list[Route]:
     """Create Starlette routes for OAuth 2.1 server endpoints.
 
@@ -216,6 +220,9 @@ def create_oauth_routes[
             `neozen.storage.sqlalchemy.request_transaction` provides it for
             SQLAlchemy; a backend that commits on its own passes
             `contextlib.nullcontext`.
+        id_token_generator: When set, the token endpoint returns an
+            `id_token` for requests with the `openid` scope.
+        claims_provider: Claims for the ID token.
         get_current_subject: Function to get current subject from request.
         login_url: URL to redirect unauthenticated users.
         consent_template_func: Function to render consent page.
@@ -224,7 +231,12 @@ def create_oauth_routes[
         List of Starlette Route objects.
     """
     # Create endpoint adapters
-    token_ep = TokenEndpoint(token_service, client_service)
+    token_ep = TokenEndpoint(
+        token_service,
+        client_service,
+        id_token_generator=id_token_generator,
+        claims_provider=claims_provider,
+    )
     introspection_ep = IntrospectionEndpoint(
         client_service=client_service, token_service=token_service
     )
