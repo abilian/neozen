@@ -12,7 +12,10 @@ This is the CLI front-end. The composition logic lives in
 from __future__ import annotations
 
 import argparse
+import asyncio
+import os
 import sys
+from typing import Any
 
 from neozen.serve import ServeConfig, build_serve_app
 
@@ -46,19 +49,36 @@ def serve(args: argparse.Namespace) -> int:
     if getattr(args, "no_bootstrap", False):
         config.bootstrap_admin = False
 
-    app = build_serve_app(config)
-
     print(
         f"[neozen serve] starting on http://{config.bind_host}:{config.bind_port} "
         f"with {config.workers} worker(s)",
         file=sys.stderr,
     )
+    options: dict[str, Any] = {
+        "host": config.bind_host,
+        "port": config.bind_port,
+        "log_level": config.log_level.lower(),
+    }
 
+    if config.workers <= 1:
+        uvicorn.run(build_serve_app(config), **options)
+        return 0
+
+    # Each worker builds its own app from the environment. The first-run
+    # setup (schema, built-in roles, first admin) runs once, here, instead
+    # of racing in every worker.
+    asyncio.run(_first_run_setup(config))
+    os.environ["NEOZEN_BOOTSTRAP_ADMIN"] = "false"
     uvicorn.run(
-        app,
-        host=config.bind_host,
-        port=config.bind_port,
-        workers=config.workers if config.workers > 1 else None,
-        log_level=config.log_level.lower(),
+        "neozen.serve.app:build_serve_app",
+        factory=True,
+        workers=config.workers,
+        **options,
     )
     return 0
+
+
+async def _first_run_setup(config: ServeConfig) -> None:
+    """Run the app's startup (and shutdown) hooks, without serving it."""
+    async with build_serve_app(config).lifespan():
+        pass
