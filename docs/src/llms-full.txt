@@ -85,7 +85,7 @@ NeoZen depends on protocols, not base classes. Keep your own User model, and sto
 
 ### Secure by default
 
-Argon2id password hashing, timing-safe comparisons, hashed session tokens, PKCE and refresh-token rotation come without configuration. Rate limiting, account lockout and audit logging are one setting each.
+Argon2id password hashing, timing-safe comparisons, hashed session tokens, PKCE and refresh-token rotation come without configuration. Rate limiting and account lockout are small additions, and the admin console keeps an audit log of what it does.
 
 ### Modular
 
@@ -496,7 +496,7 @@ You'll see something like:
 ======================================================================
 ```
 
-**Copy this password now**. It's not stored anywhere else, and the banner only fires the first time the database is empty.
+**Copy this password now**. It's not stored anywhere else. The banner only fires the first time the database is empty.
 
 ## 4. Open the admin console
 
@@ -547,7 +547,7 @@ Have the proxy send `Strict-Transport-Security: max-age=31536000; includeSubDoma
 
 ### Real secret key
 
-Replace `change-me-in-production` with a real secret key:
+Generate a real secret key; `docker compose` and the server refuse to start without one:
 
 ```bash
 openssl rand -hex 32 > .env.secret
@@ -648,11 +648,11 @@ The migrations automatically translate async-driver URLs (`postgresql+asyncpg://
 | Environment variable | Default | Notes |
 |---|---|---|
 | `NEOZEN_DATABASE_URL` | `sqlite+aiosqlite:///data/neozen.db` | Async SQLAlchemy URL. The `_FILE` variant reads from a file. |
-| `NEOZEN_SECRET_KEY` | `change-me-in-production` | **Required in production**. Used for session HMAC and token hashing. The `_FILE` variant reads from a file. |
+| `NEOZEN_SECRET_KEY` | none | **Required**: the server refuses to start without it or with the old `change-me-in-production` placeholder. In `neozen serve` it signs the console's CSRF tokens. The `_FILE` variant reads from a file, and a path it can't read stops the server. |
 | `NEOZEN_BIND_HOST` | `0.0.0.0` | Bind interface for the HTTP server. |
 | `NEOZEN_BIND_PORT` | `8000` | Bind port. |
 | `NEOZEN_WORKERS` | `1` | Uvicorn worker processes. They share admin sign-ins through `NEOZEN_SESSION_DIR`; running several hosts is deferred to a future enterprise-focused release. |
-| `NEOZEN_SESSION_DIR` | `<tmp>/neozen-sessions` | Where admin console sessions are kept, shared by the workers. Put it on a volume to keep sign-ins across container restarts. |
+| `NEOZEN_SESSION_DIR` | `data/sessions` | Where admin console sessions are kept, shared by the workers. Put it on a volume to keep sign-ins across container restarts. |
 | `NEOZEN_LOG_LEVEL` | `INFO` | Standard Python log levels. |
 | `NEOZEN_BOOTSTRAP_ADMIN` | `true` | If true and the database is empty, create a bootstrap admin and print the credentials once. |
 | `NEOZEN_BOOTSTRAP_ADMIN_EMAIL` | `admin@localhost` | Email for the bootstrap admin. |
@@ -957,12 +957,15 @@ service = OAuthClientService(
 service.register_provider(GoogleProvider(config=google_config, http_client=http))
 
 # Step 1: redirect user to provider
-result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
+result = await service.begin_authorization(
+    "google", redirect_uri="https://app.com/callback"
+)
+session["oauth_state"] = result.state
 return redirect(result.authorization_url)
 
 # Step 2: handle callback
 callback = await service.handle_callback(
-    "google", code=code, state=state, redirect_uri=...
+    "google", code=code, state=state, browser_state=session.pop("oauth_state", None)
 )
 subject_id, is_new = await service.get_or_create_subject_id(callback)
 
@@ -1266,7 +1269,7 @@ Source: https://neozen.lab.abilian.com/guides/bring-your-own-model/
 
 # Bring Your Own Model
 
-NeoZen's factors and identifiers use generic protocols. If your application has its own User model (e.g., an SQLAlchemy model from Advanced Alchemy), you don't need to inherit from NeoZen's base classes. You just need to satisfy the structural interface.
+NeoZen's factors and identifiers use generic protocols. If your application has a User model (e.g., an SQLAlchemy model from Advanced Alchemy), you don't need to inherit from NeoZen's base classes. You just need to satisfy the structural interface.
 
 ## The Problem
 
@@ -1345,17 +1348,11 @@ Your model must structurally match these fields:
 | `is_active` | `bool` | Refuse disabled accounts |
 | `id` | `str` | Subject identifier |
 
-If your flag has another name, pass `active_attribute="active"` to
-`create_password_factor` (or `None` to skip the check). A disabled account
-gets the same `InvalidCredentialsError`, after the same hashing work, as a
-wrong password.
+If your flag has another name, pass `active_attribute="active"` to `create_password_factor` (or `None` to skip the check). A disabled account gets the same `InvalidCredentialsError`, after the same hashing work, as a wrong password.
 
 ### Existing bcrypt hashes
 
-`PasswordHash.recommended()` knows Argon2id only and raises
-`UnknownHashError` on a bcrypt hash. To take over a user base hashed with
-bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support)
-and list both hashers, Argon2id first:
+`PasswordHash.recommended()` knows Argon2id only and raises `UnknownHashError` on a bcrypt hash. To take over a user base hashed with bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support) and list both hashers, Argon2id first:
 
 ```python
 from pwdlib import PasswordHash
@@ -1366,11 +1363,7 @@ hasher = PasswordHash((Argon2Hasher(), BcryptHasher()))
 factor = create_password_factor(identifier, adapter, hasher)
 ```
 
-New hashes are Argon2id. A bcrypt hash still verifies, and a successful
-sign-in rewrites it as Argon2id through `update_obj`. Until every account
-has signed in once, an unknown identifier (which burns an Argon2id hash)
-and a bcrypt account do not cost the same time; write new passwords as
-Argon2id from the start so the bcrypt population only shrinks.
+New hashes are Argon2id. A bcrypt hash still verifies, and a successful sign-in rewrites it as Argon2id through `update_obj`. Until every account has signed in once, an unknown identifier (which burns an Argon2id hash) and a bcrypt account do not cost the same time; write new passwords as Argon2id from the start so the bcrypt population only shrinks.
 
 ### Flask-Security hashes
 
@@ -1431,11 +1424,11 @@ class MinimalAdapter:
 | TOTPFactor | Yes | Yes | -- | -- | -- | -- | -- |
 | MagicLinkFactor | -- | -- | Yes | -- | Yes* | -- | -- |
 
-*Via the token repository, not the subject repository.
+*Via the token repository.
 
 ## Dependency Injection with Dishka
 
-If your app uses [dishka](https://dishka.readthedocs.io/), NeoZen ships providers instead of factory functions. `SQLAlchemyProvider` supplies the engine, one session per request and a `RepositoryProtocol[Model]` for any mapped model. The session never commits on its own: commit what you mean to keep. Anything uncommitted is rolled back when the request scope closes. The identifier providers build on it:
+If your app uses [dishka](https://dishka.readthedocs.io/), NeoZen ships dishka providers. `SQLAlchemyProvider` supplies the engine, one session per request and a `RepositoryProtocol[Model]` for any mapped model. The session doesn't commit for you: commit what you mean to keep. Anything uncommitted is rolled back when the request scope closes. The identifier providers build on it:
 
 ```python
 import dishka
@@ -1458,13 +1451,13 @@ async with container() as request:
 
 The email, username and phone providers all provide `IdentifierProtocol[M]` for any model, so register only one of them per container (or per dishka component).
 
-For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](https://neozen.lab.abilian.com/reference/configuration/#oauth-server)) inside a provider of your own, passing it the repositories from `SQLAlchemyProvider`.
+For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](https://neozen.lab.abilian.com/reference/configuration/#oauth-server)) inside a provider you write, passing it the repositories from `SQLAlchemyProvider`.
 
 ## Keeping Your Own User Table
 
-The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: its sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and its verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
+The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: the tables for sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
 
-That doesn't mean giving up your user table. Identity and access is a domain of its own: NeoZen's `Subject` is the person as someone who signs in (email, password hash, verified and active flags, sessions, roles), and your `User` is the same person as your product sees them (a name, a tenant, preferences). Keep the two apart, and let your table refer to the subject by its id:
+That doesn't mean giving up your user table. Identity and access is a separate domain: NeoZen's `Subject` is the person as someone who signs in (email, password hash, verified and active flags, sessions, roles), and your `User` is the same person as your product sees them (a name, a tenant, preferences). Keep the two apart, and store the subject's id in your table:
 
 ```python
 from datetime import datetime
@@ -1492,7 +1485,7 @@ class User(AppBase):
 ```
 
 - **Each fact has one owner.** Email, password hash, email verification and the active flag live in `subjects`, and nowhere else: sign-in, password changes and lockouts read and write them there. Your table keeps what NeoZen doesn't know about.
-- **Your ids stay yours.** `users.id` keeps its own type (a UUID here, an integer elsewhere); only `subject_id` follows NeoZen's. Using the subject's id as your primary key would tie your ids, and every foreign key to them, to NeoZen's string ids.
+- **Your ids stay yours.** `users.id` keeps its type (a UUID here, an integer elsewhere); only `subject_id` follows NeoZen's. Using the subject's id as your primary key would tie your ids, and every foreign key to them, to NeoZen's string ids.
 - **One place crosses the boundary.** Your subject loader turns the signed-in subject into your `User`, so `get_current_user` gives your handlers your model. Going the other way, NeoZen's calls take the subject: `login_user(request, response, subject)`, and `user.subject_id` for role checks. Keep both directions in one module, and the rest of your code never imports NeoZen's `Subject`.
 
   ```python
@@ -1503,7 +1496,7 @@ class User(AppBase):
   neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
   ```
 
-- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a step of its own in your deploy: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Don't call it from your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package, and NeoZen records its revision in its own `neozen_alembic_version` table, so your Alembic chain keeps `alembic_version`. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
+- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a separate deploy step: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Keep it out of your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package. NeoZen's revision lives in a `neozen_alembic_version` table, so `alembic_version` stays yours. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
 
   ```python
   from neozen.storage.sqlalchemy.schema import exclude_neozen_tables
@@ -1511,11 +1504,11 @@ class User(AppBase):
   context.configure(..., include_name=exclude_neozen_tables)
   ```
 
-- **Changing a password or the active flag in your own code ends the subject's sessions too.** NeoZen's own paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
+- **Changing a password or the active flag in your code ends the subject's sessions too.** NeoZen's paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
 - **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.
-- **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
+- **Deleting a subject deletes its sessions, role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
 
-Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen refers to your account by its id and knows nothing else about it. Filtering your own queries by tenant stays with you: NeoZen checks who may call a route, not which rows it returns.
+Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen stores your account's id and knows nothing else about it. Filtering your queries by tenant stays with you: NeoZen decides who may call a route and never looks at the rows it returns.
 
 ---
 
@@ -1625,7 +1618,7 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## Threads and the Event Loop
 
-NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a coroutine on NeoZen's event loop, one per process in a background thread, and waits for the result. The adapter uses it for you on every request. Use it in your own views, CLI commands and background jobs:
+NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a coroutine on NeoZen's event loop, one per process in a background thread, and waits for the result. The adapter uses it for you on every request. Use it in your views, CLI commands and background jobs:
 
 ```python
 from neozen.ext.flask import run_sync
@@ -1637,11 +1630,11 @@ def promote(subject_id):
     return redirect(url_for("team"))
 ```
 
-Because every coroutine runs on that one loop, an async engine with a connection pool works from any number of threads: a threaded server, or a job queue's worker threads (Dramatiq, RQ, Celery). Database connections belong to the loop that opened them, and there is only one.
+Because every coroutine runs on that one loop, an async engine with a connection pool works from any number of threads: a threaded server, or a job queue's worker threads (Dramatiq, RQ, Celery). Database connections belong to the loop that opened them, which is always NeoZen's.
 
-- **Write `def` views, not `async def` ones, to call NeoZen.** Flask runs each `async def` view on a new event loop of its own, where a pooled connection opened on NeoZen's loop fails. The decorators accept both kinds of view.
+- **Write `def` views, not `async def` ones, to call NeoZen.** Flask runs each `async def` view on a new event loop, where a pooled connection opened on NeoZen's loop fails. The decorators accept both kinds of view.
 - **A coroutine doesn't see Flask's request context.** It runs in NeoZen's thread: read `request`, `g` or `session` in the view and pass the values as arguments. An async subject loader can't use `flask.g` or Flask-SQLAlchemy's session; make it a plain function instead.
-- **Forking servers.** Each process gets its own loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
+- **Forking servers.** Each process gets a loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
 - **Shutdown.** The loop's thread is a daemon and stops with the process. For a clean close of the pool, call `run_sync(engine.dispose())` at exit.
 
 ## CSRF Protection
@@ -1669,7 +1662,7 @@ NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least 
 
 ## Roles and Permissions
 
-Give the extension a `role_service`, and the role checks ask NeoZen for the signed-in subject's roles, whatever your user model holds:
+With a `role_service`, the role checks ask NeoZen for the signed-in subject's roles, whatever your user model holds:
 
 ```python
 from neozen.storage.sqlalchemy import RoleServiceFactory
@@ -1691,7 +1684,7 @@ def delete_article(id):
     ...
 ```
 
-`roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in, and a signed-in one without them gets your app's 403. In your own code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
+`roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in. A signed-in one without them gets your app's 403. In your code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
 
 Without a `role_service`, the decorators read the user object's `roles` (role names) and `permissions` attribute instead, or its `has_permission` method.
 
@@ -1836,9 +1829,9 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## API Clients (Bearer Tokens)
 
-An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request carries both, the cookie wins.
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request has both, the cookie wins.
 
-Pass `None` instead of a response to `login_user`: it sets no cookie and returns the token.
+Pass `None` as the response to `login_user`: it sets no cookie and returns the token.
 
 ```python
 @post("/api/login")
@@ -1855,11 +1848,11 @@ async def api_logout(request: Request) -> Response:
     return response
 ```
 
-Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401 rather than a redirect to the sign-in page. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
+Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
 
 ## Login Throttling and Lockout
 
-Two defenses, which can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
+Two defenses can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
 
 - **Per address**: `rate_limit_guard` on the login route refuses an address that tries too often (429). It stops one machine guessing fast, but also every user behind a shared NAT.
 - **Per account**: `LockoutManager` locks an account after consecutive failures, whatever address they come from. It stops a password spray spread over many addresses. NeoZen's factors don't call it: the login handler does.
@@ -1889,7 +1882,7 @@ async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
     return {"token": await login_user(request, None, subject)}
 ```
 
-Check the lock before the password, so a locked account refuses the right password too. Key the lockout by the address the client sent rather than by subject: an unknown address then behaves like a known one, and the response doesn't tell which accounts exist. When a lock ends, failures count from zero again. With `progressive=True` (the default) each lock since the last successful sign-in is twice as long as the one before, up to `max_lockout_duration`. `lockout.unlock(email)` ends a lock early.
+Check the lock before the password, so a locked account refuses the right password too. Key the lockout by the address the client sent rather than by subject: an unknown address then behaves like a known one, so the response doesn't tell which accounts exist. When a lock ends, failures count from zero again. With `progressive=True` (the default) each lock since the last successful sign-in is twice as long as the one before, up to `max_lockout_duration`. `lockout.unlock(email)` ends a lock early.
 
 ## CSRF Protection
 
@@ -2597,7 +2590,7 @@ With `prompt=none`, the authorization endpoint never shows a page: it sends the 
 
 ## Consent Form
 
-When a user hasn't yet granted a client access, the authorization endpoint answers with `requires_consent` and a `consent_data` object, and your app renders the consent page. Its form posts back to the authorization endpoint with every field of `consent_data` as a hidden input, plus the user's answer:
+When a user hasn't yet granted a client access, the authorization endpoint answers with `requires_consent` and a `consent_data` object, and your app renders the consent page. The form posts back to the authorization endpoint with every field of `consent_data` as a hidden input, plus the user's answer:
 
 ```html
 <form method="post" action="/oauth/authorize">
@@ -2630,7 +2623,7 @@ new_key = await manager.rotate_key()
 jwks = await manager.get_jwks()
 ```
 
-`InMemoryKeyManager` loses its keys on restart, which logs every user out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
+`InMemoryKeyManager` forgets the keys on restart, which signs users out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
 
 ```python
 from datetime import timedelta
@@ -2671,23 +2664,24 @@ Standard OIDC scope-to-claims mapping is built in:
 | `phone` | phone_number, phone_number_verified |
 | `address` | address |
 
-The ID token and UserInfo carry the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
+The ID token and UserInfo contain the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
 
 ## Embedding in a Host Application
 
 An application with its own user table, sign-in and HTTP handlers can use the provider services without NeoZen's subject table, session middleware or routes:
 
 - **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
-- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` when nobody is signed in (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
+- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` for an anonymous request (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
 - **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
-- **Disabled accounts.** Pass `subject_status=` (any object with `async is_active(subject_id, *, client_id) -> bool`) to `OAuthTokenService`, so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token.
-- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app its own view of a subject (its role there); returning `None` refuses the subject to that client at userinfo.
-- **PKCE.** Required for every client by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with its secret at the token endpoint, and a code issued with a challenge always needs its verifier. A public client cannot be exempted.
-- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends every session of that subject. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
+- **Transactions.** Commit when `TokenEndpoint` raises `TokenError`, not only on success: a used refresh token coming back revokes the client's tokens for that subject, and rolling back would keep them valid.
+- **Disabled accounts.** `OAuthTokenService` requires `subject_status=`: any object with `async is_active(subject_id, *, client_id) -> bool` (`neozen.storage.sqlalchemy.ActiveSubjects` for NeoZen's subject table), so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token, and its tokens introspect as inactive. Pass `None` only if nothing can disable a subject.
+- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app a different view of a subject (the role it has there); returning `None` refuses the subject to that client at userinfo.
+- **PKCE.** Required by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with the client secret at the token endpoint. A code issued with a challenge always needs the matching verifier. A public client cannot be exempted.
+- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends all of that subject's sessions. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
 - **Clients.** `OAuthClientService.create_client(...)` returns the plaintext secret once; `delete_client(client_id)` removes the client with its grants, codes and tokens.
 - **Keys.** `FileKeyManager(path)`, see [Key Management](#key-management).
 
-With Litestar, `create_oauth_router(..., login_redirect=...)` serves the same services without session middleware.
+With Litestar, `create_oauth_router(..., login_redirect=..., transaction=...)` serves the same services without session middleware. See [the configuration reference](https://neozen.lab.abilian.com/reference/configuration/) for `transaction`.
 
 ## Consent Management
 
@@ -3212,7 +3206,7 @@ class AuthenticatingFactorProtocol(FactorProtocol, Protocol):
 
 ## ChallengingFactorProtocol
 
-For two-step flows where a challenge must be issued before authentication can proceed.
+A factor implements it when it must issue a challenge before it can authenticate.
 
 ```python
 class ChallengingFactorProtocol(FactorProtocol, Protocol):
@@ -3589,11 +3583,12 @@ The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into con
 | `authorization_code_lifetime` | `10m` | Authorization code validity |
 | `require_pkce` | true | When false, confidential clients may skip PKCE. Public clients always need S256 |
 | `allow_refresh_token_rotation` | true | Issue a new refresh token on each refresh and revoke the old one. Public clients always rotate |
+| `signing_key_file` | unset | PEM file of the RS256 signing key, created with mode 0600 if missing |
 | `jwt_access_tokens` | false | Issue RFC 9068 JWT access tokens (`typ: at+jwt`) instead of opaque ones; needs `issuer` and `jwt_audience` |
 | `jwt_audience` | unset | `aud` claim of JWT access tokens |
 | `jwt_algorithm` | `RS256` | Signing algorithm for ID tokens and JWT access tokens: `RS256` or `ES256` |
 
-One key manager signs ID tokens and JWT access tokens and backs the JWKS: the factory's `key_manager`. Pass a persistent `KeyManager` (signing with `jwt_algorithm`) to `NeoZenFactory(config, key_manager=...)` in production; the default in-memory one loses its keys on restart. JWT access tokens are still stored hashed, so introspection and revocation work as for opaque tokens.
+One key manager signs ID tokens and JWT access tokens and backs the JWKS: the factory's `key_manager`. Set `signing_key_file` (RS256), or pass a `KeyManager` signing with `jwt_algorithm` to `NeoZenFactory(config, key_manager=...)`. There is no in-memory default: each worker would sign with its own key. JWT access tokens are still stored hashed, so introspection and revocation work as for opaque tokens.
 
 ```toml
 [oauth_server]
@@ -3607,14 +3602,41 @@ jwt_algorithm = "ES256"
 
 ```python
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
+from neozen.storage.sqlalchemy import (
+    ActiveSubjects,
+    request_sessions,
+    request_transaction,
+)
+from neozen.storage.sqlalchemy.oauth_repositories import (
+    OAuthAccessTokenRepository,
+    OAuthAuthorizationCodeRepository,
+    OAuthClientRepository,
+    OAuthGrantRepository,
+    OAuthRefreshTokenRepository,
+)
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
 
 factory = NeoZenFactory(load_config(), key_manager=my_persistent_key_manager)
+# Built once, at startup; each request gets its own session behind `sessions`.
+sessions = request_sessions(factory.create_session_factory())
+client_repo = OAuthClientRepository(session=sessions)
+code_repo = OAuthAuthorizationCodeRepository(session=sessions)
+client_service = OAuthClientService(client_repo, PasswordHash.recommended())
 token_service = factory.create_oauth_token_service(
-    client_repo, code_repo, access_token_repo, refresh_token_repo
+    client_repo,
+    code_repo,
+    OAuthAccessTokenRepository(session=sessions),
+    OAuthRefreshTokenRepository(session=sessions),
+    subject_status=ActiveSubjects(factory.create_session_factory()),
 )
 authorization_endpoint = factory.create_authorization_endpoint(
-    client_service, grant_repo, code_repo
+    client_service, OAuthGrantRepository(session=sessions), code_repo
+)
+oauth_router = create_oauth_router(
+    client_service,
+    token_service,
+    authorization_endpoint,
+    transaction=request_transaction(sessions),
 )
 # Discovery and JWKS under /.well-known, so resource servers can verify tokens
 oidc_router = create_oidc_router(
@@ -3624,6 +3646,8 @@ oidc_router = create_oidc_router(
 ```
 
 Starlette and Flask have the same pair: `create_oauth_routes` / `create_oidc_routes` and `create_oauth_blueprint` / `create_oidc_blueprint`.
+
+`transaction` is required: it gives each request its own database transaction, committed before the reply is sent. An OAuth error is a reply, so its transaction commits too, which is what keeps the revocation when a used refresh token comes back. Another exception rolls back. A backend that commits by itself (Peewee, Tortoise, plain SQL) passes `contextlib.nullcontext`.
 
 ## Token Prefixes
 
@@ -4123,7 +4147,7 @@ service.register_provider(GitHubProvider(config=github_config, http_client=http)
 | Method | Description |
 |--------|-------------|
 | `begin_authorization(provider_id, redirect_uri)` | Start OAuth flow, returns URL + state |
-| `handle_callback(provider_id, code, state, redirect_uri)` | Exchange code for tokens + user info |
+| `handle_callback(provider_id, code, state, *, browser_state)` | Check the state belongs to this browser, exchange code for tokens + user info |
 | `create_social_account(subject_id, callback_result)` | Link account to subject |
 | `get_or_create_subject_id(callback_result)` | Find existing subject by social account |
 | `update_tokens(subject_id, provider_id, callback_result)` | Update stored tokens |
@@ -4138,7 +4162,8 @@ service.register_provider(GitHubProvider(config=github_config, http_client=http)
 ```python
 result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
 # result.authorization_url -- redirect the user here
-# result.state             -- stored for CSRF validation
+# result.state             -- keep it in this browser's session
+session["oauth_state"] = result.state
 ```
 
 ### 2. Handle Callback
@@ -4148,7 +4173,7 @@ callback = await service.handle_callback(
     provider_id="google",
     code=request.query_params["code"],
     state=request.query_params["state"],
-    redirect_uri="https://app.com/callback",
+    browser_state=session.pop("oauth_state", None),
 )
 # callback.user_info  -- OAuthUserInfo (email, name, avatar, etc.)
 # callback.tokens     -- OAuthTokens (access_token, refresh_token, etc.)

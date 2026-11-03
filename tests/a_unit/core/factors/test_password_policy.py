@@ -328,6 +328,7 @@ class TestRecordPassword:
         policy = PasswordPolicy(password_history_count=2)
         validator = PasswordPolicyValidator(
             policy,
+            hasher=_hasher,
             history_repository=history_storage,
             id_generator=lambda: f"id_{len(history_storage._data) + 1}",
         )
