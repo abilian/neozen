@@ -213,11 +213,12 @@ class MockOTPCodeRepository:
             return None
         return max(candidates, key=lambda c: c.created_at)
 
-    async def mark_used(self, code_id: str, used_at: datetime) -> None:
+    async def mark_used(self, code_id: str, used_at: datetime) -> bool:
         for c in self._codes:
-            if c.id == code_id:
+            if c.id == code_id and c.used_at is None:
                 c.used_at = used_at
-                return
+                return True
+        return False
 
     async def increment_attempts(self, code_id: str) -> int:
         for c in self._codes:

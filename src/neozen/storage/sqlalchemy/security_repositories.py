@@ -361,16 +361,21 @@ class SQLAlchemyPasswordResetTokenRepository:
             result = await session.execute(stmt)
             return result.scalar_one_or_none()
 
-    async def mark_used(self, token_id: str, used_at: datetime) -> None:
-        """Mark token as used."""
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was."""
         async with self._session_factory() as session:
             stmt = (
                 update(PasswordResetToken)
-                .where(PasswordResetToken.id == token_id)
+                .where(
+                    PasswordResetToken.id == token_id,
+                    PasswordResetToken.used_at.is_(None),
+                )
                 .values(used_at=used_at)
+                .returning(PasswordResetToken.id)
             )
-            await session.execute(stmt)
+            claimed = (await session.execute(stmt)).first() is not None
             await session.commit()
+            return claimed
 
     async def count_pending(
         self,
@@ -440,16 +445,18 @@ class SQLAlchemyMagicLinkTokenRepository:
             result = await session.execute(stmt)
             return result.scalar_one_or_none()
 
-    async def mark_used(self, token_id: str, used_at: datetime) -> None:
-        """Mark token as used."""
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was."""
         async with self._session_factory() as session:
             stmt = (
                 update(MagicLinkToken)
-                .where(MagicLinkToken.id == token_id)
+                .where(MagicLinkToken.id == token_id, MagicLinkToken.used_at.is_(None))
                 .values(used_at=used_at)
+                .returning(MagicLinkToken.id)
             )
-            await session.execute(stmt)
+            claimed = (await session.execute(stmt)).first() is not None
             await session.commit()
+            return claimed
 
     async def count_pending(
         self,

@@ -6,7 +6,9 @@ Tests the TOTPFactor with real database storage for backup codes.
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 
+import pyotp
 import pytest
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
@@ -225,7 +227,9 @@ class TestTOTPAuthentication:
 
         # Authenticate with new code
         enabled_subject = await subject_repo.get_one_by(id=subject.id)
-        new_code = get_current_totp_code(result.secret)
+        new_code = pyotp.TOTP(result.secret).at(
+            datetime.now(UTC) + timedelta(seconds=30)
+        )
         authenticated = await totp_factor.authenticate(enabled_subject, new_code)
         assert authenticated is True
 

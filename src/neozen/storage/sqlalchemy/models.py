@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from advanced_alchemy.base import AuditColumns
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -71,6 +71,8 @@ class Subject(AuditColumns, Base):
     totp_confirmed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The time step of the last accepted code: a code is good only once.
+    totp_last_counter: Mapped[int | None] = mapped_column(Integer(), nullable=True)
 
     def __repr__(self) -> str:
         return f"<Subject id={self.id} email={self.email}>"

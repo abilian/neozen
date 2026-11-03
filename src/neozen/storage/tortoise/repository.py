@@ -62,6 +62,16 @@ class TortoiseRepository[ModelT: Model]:
         await obj.save()
         return obj
 
+    async def claim(self, obj: ModelT, field: str, value: typing.Any) -> bool:
+        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        updated = await self.model_type.filter(
+            pk=obj.pk, **{f"{field}__isnull": True}
+        ).update(**{field: value})
+        if not updated:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: ModelT) -> None:
         """Delete a model instance; DoesNotExist if it was already gone."""
         if not await self.model_type.filter(pk=obj.pk).delete():

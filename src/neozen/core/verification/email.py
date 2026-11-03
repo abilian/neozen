@@ -194,8 +194,9 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
         if expires_at < now:
             raise EmailVerificationTokenExpiredError
 
-        # Mark as used
-        await self.storage.update_obj(verification, used_at=now)
+        # Of two concurrent requests, one gets through.
+        if not await self.storage.claim(verification, "used_at", now):
+            raise EmailVerificationTokenNotFoundError
 
         return verification
 

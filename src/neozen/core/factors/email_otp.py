@@ -73,7 +73,7 @@ class EmailOTPCodeRepository(Protocol):
         """Get the most recent unused, unexpired code for a subject."""
         ...
 
-    async def mark_used(self, code_id: str, used_at: datetime) -> None: ...
+    async def mark_used(self, code_id: str, used_at: datetime) -> bool: ...
 
     async def increment_attempts(self, code_id: str) -> int: ...
 
@@ -247,8 +247,9 @@ class EmailOTPFactor:
         if not hmac.compare_digest(record.code_hash, expected_hash):
             return False
 
-        # Mark used and invalidate any other pending codes for this subject
-        await self.code_repository.mark_used(record.id, now)
+        # Of two concurrent requests with the right code, one gets through.
+        if not await self.code_repository.mark_used(record.id, now):
+            return False
         await self.code_repository.invalidate_all(subject_id)
         return True
 

@@ -353,6 +353,12 @@ class MockInvitationRepository:
             setattr(obj, k, v)
         return obj
 
+    async def claim(self, obj: Invitation, field: str, value: Any) -> bool:
+        if getattr(obj, field) is not None:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Invitation) -> None:
         self._items.remove(obj)  # type: ignore[arg-type]
 

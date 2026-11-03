@@ -120,6 +120,24 @@ class PeeweeRepository[Model: peewee.Model]:
 
         return await self._run_sync(_update)
 
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+
+        def _claim() -> int:
+            column = getattr(self.model_type, field)
+            primary_key = self.model_type._meta.primary_key
+            return (
+                self.model_type
+                .update({column: value})
+                .where(primary_key == obj.get_id(), column.is_null())
+                .execute()
+            )
+
+        if await self._run_sync(_claim) == 0:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         """Delete a model instance."""
 

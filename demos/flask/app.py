@@ -157,8 +157,11 @@ class InMemoryMagicLinkTokenRepository:
         return self._tokens.get(token_id) if token_id else None
 
     async def mark_used(self, token_id, used_at):
-        if token_id in self._tokens:
-            self._tokens[token_id].used_at = used_at
+        token = self._tokens.get(token_id)
+        if token is None or token.used_at is not None:
+            return False
+        token.used_at = used_at
+        return True
 
     async def count_pending(self, subject_id, since):
         from datetime import UTC, datetime

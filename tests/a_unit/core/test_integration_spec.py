@@ -83,6 +83,9 @@ class WriteOnlyRepo:
             setattr(obj, k, v)
         return obj
 
+    async def claim(self, obj: MockModel, field: str, value: typing.Any) -> bool:
+        return False
+
     async def delete(self, obj: MockModel) -> None:
         self._items.remove(obj)
 

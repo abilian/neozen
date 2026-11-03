@@ -81,8 +81,11 @@ class PasswordResetTokenRepository(Protocol):
         """Get token by hash."""
         ...
 
-    async def mark_used(self, token_id: str, used_at: datetime) -> None:
-        """Mark token as used."""
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was.
+
+        Decided in the database: of two concurrent calls, one gets True.
+        """
         ...
 
     async def count_pending(
@@ -337,6 +340,14 @@ class PasswordResetService:
                 error_code="token_expired",
             )
 
+        # Claim the token first: of two concurrent requests, one gets through.
+        if not await self.token_repository.mark_used(token_record.id, now):
+            return PasswordResetResult(
+                success=False,
+                message="This reset link has already been used.",
+                error_code="token_used",
+            )
+
         # Change password
         changed = await self.password_changer.change_password(
             token_record.subject_id,
@@ -349,9 +360,6 @@ class PasswordResetService:
                 message="Failed to change password.",
                 error_code="change_failed",
             )
-
-        # Mark token as used
-        await self.token_repository.mark_used(token_record.id, now)
 
         # Invalidate all other pending tokens for this subject
         await self.token_repository.invalidate_all(token_record.subject_id)

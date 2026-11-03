@@ -326,7 +326,13 @@ class TokenEndpoint[
             raise TokenInvalidScopeError(msg) from e
 
         # Generate new access token
-        result = await self.service.refresh_access_token(stored_refresh, client, scope)
+        try:
+            result = await self.service.refresh_access_token(
+                stored_refresh, client, scope
+            )
+        except RefreshTokenRevokedError as e:
+            msg = "Refresh token has been revoked."
+            raise TokenInvalidGrantError(msg) from e
 
         # Generate ID token if openid scope was granted
         id_token = await self._maybe_generate_id_token(

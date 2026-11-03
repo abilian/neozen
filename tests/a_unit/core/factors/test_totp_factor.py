@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pyotp
 import pytest
@@ -30,6 +30,7 @@ class MockTOTPSubject(TOTPSubjectModel):
     totp_secret: str | None = None
     totp_enabled: bool = False
     totp_confirmed_at: datetime | None = None
+    totp_last_counter: int | None = None
 
 
 @dataclasses.dataclass
@@ -230,6 +231,53 @@ class TestAuthenticate:
 
         result = await totp_factor.authenticate(subject, valid_code)
         assert result is True
+
+    async def test_a_code_is_good_only_once(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        totp_factor: TOTPFactor[MockTOTPSubject],
+    ) -> None:
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+        totp = pyotp.TOTP(secret)
+        code = totp.now()
+        await totp_factor.authenticate(subject, code)
+
+        with pytest.raises(InvalidTOTPCodeError):
+            await totp_factor.authenticate(subject, code)
+
+        # Nor one from before it, still within the drift allowance.
+        earlier = totp.at(datetime.now(UTC) - timedelta(seconds=30))
+        with pytest.raises(InvalidTOTPCodeError):
+            await totp_factor.authenticate(subject, earlier)
+
+        # The next one is fine.
+        later = totp.at(datetime.now(UTC) + timedelta(seconds=30))
+        assert await totp_factor.authenticate(subject, later) is True
+
+    async def test_the_code_that_confirmed_enrollment_is_spent(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        totp_factor: TOTPFactor[MockTOTPSubject],
+    ) -> None:
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=False,
+        )
+        code = pyotp.TOTP(secret).now()
+        confirmed, _ = await totp_factor.confirm_enrollment(subject, code)
+
+        with pytest.raises(InvalidTOTPCodeError):
+            await totp_factor.authenticate(confirmed, code)
 
     async def test_authenticate_invalid_code(
         self,

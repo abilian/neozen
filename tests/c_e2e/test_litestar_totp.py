@@ -12,6 +12,7 @@ Builds the Litestar app explicitly so it can rebind the demo module's
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pyotp
@@ -266,7 +267,8 @@ class TestTOTPLoginFlow:
         )
 
         # Step 2: TOTP verify
-        code = pyotp.TOTP(secret).now()
+        # The code that confirmed enrollment is spent: the next one.
+        code = pyotp.TOTP(secret).at(datetime.now(UTC) + timedelta(seconds=30))
         verify_response = await client.post(
             "/totp/verify",
             data={"code": code},

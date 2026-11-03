@@ -8,6 +8,7 @@ Starlette app explicitly so it can rebind the demo module's
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pyotp
@@ -213,7 +214,8 @@ class TestStarletteTOTPLoginFlow:
             "/login",
             data={"email": "dave@example.com", "password": "password123"},
         )
-        code = pyotp.TOTP(secret).now()
+        # The code that confirmed enrollment is spent: the next one.
+        code = pyotp.TOTP(secret).at(datetime.now(UTC) + timedelta(seconds=30))
         verify_response = await client.post("/totp/verify", data={"code": code})
         assert verify_response.status_code in (302, 303, 307)
         assert verify_response.headers["location"] == "/dashboard"

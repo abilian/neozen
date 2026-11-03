@@ -439,20 +439,27 @@ class OAuthTokenService[
 
         Returns:
             Access token result with optional new refresh token.
+
+        Raises:
+            RefreshTokenRevokedError: A concurrent request rotated it first.
         """
         now = datetime.now(UTC)
+        # OAuth 2.1 §4.3.1: public clients' refresh tokens always rotate.
+        rotate = self.rotate_refresh_tokens or client.is_public_client()
+
+        # Before issuing anything: of two concurrent refreshes, one gets
+        # through and the other is a replay, which it is if the token leaked.
+        if rotate and not await self.refresh_token_repository.claim(
+            stored_refresh, "revoked_at", now
+        ):
+            await self._revoke_all(stored_refresh.client_id, stored_refresh.subject_id)
+            raise RefreshTokenRevokedError
 
         result = await self._issue_access_token(
             stored_refresh.subject_id, client.client_id, scope, now
         )
 
-        # Optionally rotate refresh token
-        # OAuth 2.1 §4.3.1: public clients' refresh tokens always rotate.
-        if self.rotate_refresh_tokens or client.is_public_client():
-            await self.refresh_token_repository.update_obj(
-                stored_refresh, revoked_at=now
-            )
-
+        if rotate:
             new_refresh, new_refresh_hash = generate_token_hash_pair(
                 self.token_hash_key, prefix=self.refresh_token_prefix
             )

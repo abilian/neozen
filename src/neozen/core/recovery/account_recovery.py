@@ -56,8 +56,8 @@ class RecoveryKeyRepository(Protocol):
         """Get recovery key by hash."""
         ...
 
-    async def mark_used(self, key_id: str, used_at: datetime) -> None:
-        """Mark recovery key as used."""
+    async def mark_used(self, key_id: str, used_at: datetime) -> bool:
+        """Mark recovery key as used; False if it already was."""
         ...
 
     async def get_for_subject(self, subject_id: str) -> RecoveryKeyModel | None:
@@ -464,10 +464,7 @@ class AccountRecoveryService:
                 key = await self.recovery_key_repository.get_by_hash(key_hash)
                 if key is None or key.subject_id != session.subject_id:
                     return False
-                if key.used_at is not None:
-                    return False
-                await self.recovery_key_repository.mark_used(key.id, now)
-                return True
+                return await self.recovery_key_repository.mark_used(key.id, now)
         return False
 
     async def complete_recovery(

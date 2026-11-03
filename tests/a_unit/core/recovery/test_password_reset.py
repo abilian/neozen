@@ -67,9 +67,9 @@ class MockTokenRepository:
             return self._tokens.get(token_id)
         return None
 
-    async def mark_used(self, token_id: str, used_at: datetime) -> None:
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
         """Mark token as used."""
-        if token_id in self._tokens:
+        if token_id in self._tokens and self._tokens[token_id].used_at is None:
             token = self._tokens[token_id]
             self._tokens[token_id] = MockPasswordResetToken(
                 id=token.id,
@@ -80,6 +80,8 @@ class MockTokenRepository:
                 used_at=used_at,
                 ip_address=token.ip_address,
             )
+            return True
+        return False
 
     async def count_pending(self, subject_id: str, since: datetime) -> int:
         """Count pending tokens."""

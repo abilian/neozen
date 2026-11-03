@@ -13,7 +13,7 @@ import io
 import secrets
 import typing
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from anyio import to_thread
 
@@ -65,6 +65,7 @@ class TOTPSubjectModel(typing.Protocol):
     totp_secret: str | None
     totp_enabled: bool
     totp_confirmed_at: datetime | None
+    totp_last_counter: int | None
 
 
 class BackupCodeModel(typing.Protocol):
@@ -93,6 +94,8 @@ class BackupCodeRepositoryProtocol[Model: BackupCodeModel](typing.Protocol):
     async def create(self, **data: typing.Any) -> Model: ...
 
     async def update_obj(self, obj: Model, **data: typing.Any) -> Model: ...
+
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool: ...
 
     async def delete(self, obj: Model) -> None: ...
 
@@ -262,6 +265,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
             totp_secret=secret,
             totp_enabled=False,
             totp_confirmed_at=None,
+            totp_last_counter=None,
         )
 
         totp = self._get_totp(secret)
@@ -303,15 +307,14 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if subject.totp_enabled:
             raise TOTPAlreadyEnabledError
 
-        totp = self._get_totp(subject.totp_secret)
-        if not totp.verify(code, valid_window=1):
-            raise InvalidTOTPCodeError
+        counter = self._accepted_counter(subject.totp_secret, code, None)
 
         # Enable TOTP
         updated_subject = await self.subject_repository.update_obj(
             subject,
             totp_enabled=True,
             totp_confirmed_at=datetime.now(UTC),
+            totp_last_counter=counter,
         )
 
         # Generate backup codes
@@ -368,11 +371,33 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if not subject.totp_enabled or subject.totp_secret is None:
             raise TOTPNotEnabledError
 
-        totp = self._get_totp(subject.totp_secret)
-        if not totp.verify(code, valid_window=1):
-            raise InvalidTOTPCodeError
-
+        counter = self._accepted_counter(
+            subject.totp_secret, code, subject.totp_last_counter
+        )
+        # ponytail: two simultaneous requests with one code can both pass;
+        # a conditional update if a concurrent replay ever matters here.
+        await self.subject_repository.update_obj(subject, totp_last_counter=counter)
         return True
+
+    def _accepted_counter(self, secret: str, code: str, last: int | None) -> int:
+        """The time step `code` belongs to, if it is valid and new.
+
+        Accepts one step of clock drift either way. A code is good once
+        (RFC 6238 §5.2): a step at or before the last accepted one is refused.
+
+        Raises:
+            InvalidTOTPCodeError: If the code is wrong or already used.
+        """
+        totp = self._get_totp(secret)
+        now = datetime.now(UTC)
+        for drift in (-1, 0, 1):
+            moment = now + timedelta(seconds=drift * self.config.interval)
+            if totp.verify(code, for_time=moment):
+                counter = totp.timecode(moment)
+                if last is not None and counter <= last:
+                    break
+                return counter
+        raise InvalidTOTPCodeError
 
     async def use_backup_code(
         self,
@@ -412,12 +437,12 @@ class TOTPFactor[S: TOTPSubjectModel]:
                 self.hasher.verify_and_update, normalized, backup_code.code_hash
             )
             if is_match:
-                # Mark as used
-                await self.backup_code_repository.update_obj(
-                    backup_code,
-                    used_at=datetime.now(UTC),
-                )
-                return True
+                # Of two concurrent uses, one gets through.
+                if await self.backup_code_repository.claim(
+                    backup_code, "used_at", datetime.now(UTC)
+                ):
+                    return True
+                break
 
         raise InvalidBackupCodeError
 

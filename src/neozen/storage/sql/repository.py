@@ -67,9 +67,12 @@ class SQLRepository[Model: DataclassInstance]:
         if not filters:
             return "", {}
 
-        conditions = [f"{key} = :{key}" for key in self._columns(filters)]
+        conditions = [
+            f"{key} IS NULL" if filters[key] is None else f"{key} = :{key}"
+            for key in self._columns(filters)
+        ]
         where_clause = " WHERE " + " AND ".join(conditions)
-        return where_clause, filters
+        return where_clause, {k: v for k, v in filters.items() if v is not None}
 
     async def get_one_by(self, **filters: typing.Any) -> Model:
         """Get one model by filters, raises DoesNotExist if not found."""
@@ -150,6 +153,20 @@ class SQLRepository[Model: DataclassInstance]:
             setattr(obj, key, value)
 
         return obj
+
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        [column] = self._columns([field])
+        query = (
+            f"UPDATE {self.table_name} SET {column} = :value"  # noqa: S608  # ken: names checked by _columns
+            f" WHERE {self.primary_key} = :pk_value AND {column} IS NULL"
+            f" RETURNING {self.primary_key}"
+        )
+        params = {"value": value, "pk_value": getattr(obj, self.primary_key)}
+        if await self.database.fetch_one(query, params) is None:
+            return False
+        setattr(obj, field, value)
+        return True
 
     async def delete(self, obj: Model) -> None:
         """Delete a model instance; DoesNotExist if it was already gone.

@@ -91,6 +91,8 @@ class InvitationRepository(Protocol):
 
     async def update_obj(self, obj: Invitation, **data: Any) -> Invitation: ...
 
+    async def claim(self, obj: Invitation, field: str, value: Any) -> bool: ...
+
     async def delete(self, obj: Invitation) -> None: ...
 
 
@@ -249,10 +251,15 @@ class InvitationService:
         """
         invitation = await self.validate_token(token)
 
+        # Of two concurrent acceptances, one gets through.
+        if not await self.repository.claim(
+            invitation, "accepted_at", datetime.now(UTC)
+        ):
+            msg = f"Invitation {invitation.id} has already been accepted."
+            raise InvitationAlreadyUsedError(msg)
         await self.repository.update_obj(
             invitation,
             status=InvitationStatus.ACCEPTED.value,
-            accepted_at=datetime.now(UTC),
             accepted_by=accepted_by,
         )
 

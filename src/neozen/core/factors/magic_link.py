@@ -72,8 +72,11 @@ class MagicLinkTokenRepository(Protocol):
         """Get token by hash."""
         ...
 
-    async def mark_used(self, token_id: str, used_at: datetime) -> None:
-        """Mark token as used."""
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was.
+
+        Decided in the database: of two concurrent calls, one gets True.
+        """
         ...
 
     async def count_pending(
@@ -295,8 +298,9 @@ class MagicLinkFactor:
         if ensure_utc(token_record.expires_at) <= now:
             return False
 
-        # Mark as used
-        await self.token_repository.mark_used(token_record.id, now)
+        # Decided in the database: of two concurrent requests, one gets through.
+        if not await self.token_repository.mark_used(token_record.id, now):
+            return False
 
         # Invalidate all other pending tokens for this subject
         await self.token_repository.invalidate_all(subject_id)

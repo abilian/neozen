@@ -88,8 +88,8 @@ class FakeRecoveryKeyRepository:
                 return key
         return None
 
-    async def mark_used(self, key_id: str, used_at: datetime) -> None:
-        if key_id in self.keys:
+    async def mark_used(self, key_id: str, used_at: datetime) -> bool:
+        if key_id in self.keys and self.keys[key_id].used_at is None:
             key = self.keys[key_id]
             self.keys[key_id] = FakeRecoveryKey(
                 id=key.id,
@@ -98,6 +98,8 @@ class FakeRecoveryKeyRepository:
                 created_at=key.created_at,
                 used_at=used_at,
             )
+            return True
+        return False
 
     async def get_for_subject(self, subject_id: str) -> FakeRecoveryKey | None:
         for key in self.keys.values():

@@ -164,6 +164,13 @@ class LDAPSubjectRepository:
         )
         raise NotImplementedError(msg)
 
+    async def claim(self, obj: LDAPSubject, field: str, value: Any) -> bool:
+        msg = (
+            "LDAPSubjectRepository is read-only. Subclass and override "
+            "claim() to add write support."
+        )
+        raise NotImplementedError(msg)
+
     async def update_obj(self, obj: LDAPSubject, **data: Any) -> LDAPSubject:
         msg = (
             "LDAPSubjectRepository is read-only. Subclass and override "

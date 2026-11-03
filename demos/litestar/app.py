@@ -133,8 +133,11 @@ class InMemoryMagicLinkTokenRepository:
         return self._tokens.get(token_id) if token_id else None
 
     async def mark_used(self, token_id, used_at):
-        if token_id in self._tokens:
-            self._tokens[token_id].used_at = used_at
+        token = self._tokens.get(token_id)
+        if token is None or token.used_at is not None:
+            return False
+        token.used_at = used_at
+        return True
 
     async def count_pending(self, subject_id, since):
         now = datetime.now(UTC)
@@ -245,9 +248,12 @@ class InMemoryEmailOTPCodeRepository:
                 latest = c
         return latest
 
-    async def mark_used(self, code_id: str, used_at: datetime) -> None:
-        if code_id in self._codes:
-            self._codes[code_id].used_at = used_at
+    async def mark_used(self, code_id: str, used_at: datetime) -> bool:
+        code = self._codes.get(code_id)
+        if code is None or code.used_at is not None:
+            return False
+        code.used_at = used_at
+        return True
 
     async def increment_attempts(self, code_id: str) -> int:
         if code_id not in self._codes:

@@ -11,6 +11,7 @@ from advanced_alchemy.filters import LimitOffset
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import class_mapper
+from sqlalchemy.orm.attributes import set_committed_value
 
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
@@ -80,6 +81,31 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
             setattr(obj, key, value)
         return await self.update(obj)
 
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        mapper = class_mapper(self.model_type)
+        column = getattr(self.model_type, field)
+        statement = (
+            sqlalchemy
+            .update(self.model_type)
+            .where(*self._primary_key_is(obj), column.is_(None))
+            .values({field: value})
+            .returning(*mapper.primary_key)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.session.execute(statement)
+        if result.first() is None:
+            return False
+        set_committed_value(obj, field, value)
+        return True
+
+    def _primary_key_is(self, obj: Model) -> list[typing.Any]:
+        mapper = class_mapper(self.model_type)
+        return [
+            column == getattr(obj, mapper.get_property_by_column(column).key)
+            for column in mapper.primary_key
+        ]
+
     async def delete(self, obj: Model) -> None:  # type: ignore[override]  # ty: ignore[invalid-method-override]
         """Delete a model instance, whatever its primary key.
 
@@ -87,14 +113,10 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
         concurrent transaction.
         """
         mapper = class_mapper(self.model_type)
-        key = [
-            column == getattr(obj, mapper.get_property_by_column(column).key)
-            for column in mapper.primary_key
-        ]
         statement = (
             sqlalchemy
             .delete(self.model_type)
-            .where(*key)
+            .where(*self._primary_key_is(obj))
             .returning(*mapper.primary_key)
         )
         result = await self.session.execute(statement)

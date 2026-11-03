@@ -162,6 +162,12 @@ class MockStorage[Model](RepositoryProtocol[Model]):
             setattr(obj, key, value)
         return obj
 
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
+        if getattr(obj, field) is not None:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         if obj not in self._data:
             raise DoesNotExist
