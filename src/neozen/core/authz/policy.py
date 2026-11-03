@@ -84,12 +84,24 @@ class PolicyChain:
         Returns:
             ALLOW if any policy allows, DENY if any denies or default
         """
+        decided = self.decide(subject_id, action, resource, context)
+        if decided != PolicyResult.ABSTAIN:
+            return decided
+        return PolicyResult.DENY if self.default_deny else PolicyResult.ALLOW
+
+    def decide(
+        self,
+        subject_id: str,
+        action: str,
+        resource: typing.Any | None = None,
+        context: dict[str, typing.Any] | None = None,
+    ) -> PolicyResult:
+        """The first ALLOW or DENY, or ABSTAIN if every policy abstains."""
         for policy in self.policies:
             result = policy.evaluate(subject_id, action, resource, context)
             if result != PolicyResult.ABSTAIN:
                 return result
-
-        return PolicyResult.DENY if self.default_deny else PolicyResult.ALLOW
+        return PolicyResult.ABSTAIN
 
     def add_policy(self, policy: Policy) -> None:
         """Add a policy to the chain."""

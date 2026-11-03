@@ -158,16 +158,19 @@ class GroupService:
         subject_id: str,
         *,
         role: GroupRole = GroupRole.MEMBER,
-        actor_id: str | None = None,
+        actor_id: str | None,
     ) -> GroupMembership:
         """Add a subject to a group.
 
-        If `actor_id` is given, the actor must be an admin or owner.
+        The actor must be an admin or owner, and only an owner grants
+        ownership. `actor_id=None` means the application itself, not a user.
         """
         await self.get_group(group_id)
 
         if actor_id is not None:
             await self._require_admin(group_id, actor_id)
+            if role == GroupRole.OWNER:
+                await self._require_owner(group_id, actor_id)
 
         existing = await self.membership_repository.get(group_id, subject_id)
         if existing is not None:
@@ -186,9 +189,12 @@ class GroupService:
         group_id: str,
         subject_id: str,
         *,
-        actor_id: str | None = None,
+        actor_id: str | None,
     ) -> None:
-        """Remove a subject from a group."""
+        """Remove a subject from a group: oneself, or as an admin or owner.
+
+        `actor_id=None` means the application itself, not a user.
+        """
         if actor_id is not None and actor_id != subject_id:
             await self._require_admin(group_id, actor_id)
 
@@ -198,12 +204,12 @@ class GroupService:
             raise NotAMemberError(msg)
 
         # Cannot remove the last owner
-        if membership.role == GroupRole.OWNER.value:
-            members = await self.membership_repository.list_for_group(group_id)
-            owners = [m for m in members if m.role == GroupRole.OWNER.value]
-            if len(owners) <= 1:
-                msg = "Cannot remove the last owner of a group"
-                raise InsufficientPermissionsError(msg)
+        if (
+            membership.role == GroupRole.OWNER.value
+            and await self._owner_count(group_id) <= 1
+        ):
+            msg = "Cannot remove the last owner of a group"
+            raise InsufficientPermissionsError(msg)
 
         await self.membership_repository.delete(membership)
 
@@ -213,30 +219,32 @@ class GroupService:
         subject_id: str,
         new_role: GroupRole,
         *,
-        actor_id: str | None = None,
+        actor_id: str | None,
     ) -> GroupMembership:
         """Change a member's role within a group.
 
         Only owners can change roles to/from OWNER. Admins can change
-        roles among ADMIN and MEMBER.
+        roles among ADMIN and MEMBER. The last owner keeps the role.
+        `actor_id=None` means the application itself, not a user.
         """
-        if actor_id is not None:
-            actor_membership = await self.membership_repository.get(group_id, actor_id)
-            if actor_membership is None:
-                msg = "Actor is not a member of the group"
-                raise InsufficientPermissionsError(msg)
-
-            if (
-                new_role == GroupRole.OWNER
-                and actor_membership.role != GroupRole.OWNER.value
-            ):
-                msg = "Only owners can grant ownership"
-                raise InsufficientPermissionsError(msg)
-
         membership = await self.membership_repository.get(group_id, subject_id)
         if membership is None:
             msg = f"Subject {subject_id} is not a member of {group_id}"
             raise NotAMemberError(msg)
+
+        involves_owner = GroupRole.OWNER.value in {membership.role, new_role.value}
+        if actor_id is not None:
+            await self._require_admin(group_id, actor_id)
+            if involves_owner:
+                await self._require_owner(group_id, actor_id)
+
+        if (
+            membership.role == GroupRole.OWNER.value
+            and new_role != GroupRole.OWNER
+            and await self._owner_count(group_id) <= 1
+        ):
+            msg = "Cannot demote the last owner of a group"
+            raise InsufficientPermissionsError(msg)
 
         return await self.membership_repository.update_obj(
             membership, role=new_role.value
@@ -258,6 +266,15 @@ class GroupService:
         if membership is None:
             return None
         return GroupRole(membership.role)
+
+    async def _owner_count(self, group_id: str) -> int:
+        members = await self.membership_repository.list_for_group(group_id)
+        return sum(m.role == GroupRole.OWNER.value for m in members)
+
+    async def _require_owner(self, group_id: str, subject_id: str) -> None:
+        if await self.get_member_role(group_id, subject_id) != GroupRole.OWNER:
+            msg = "Operation requires the owner role"
+            raise InsufficientPermissionsError(msg)
 
     async def _require_admin(self, group_id: str, subject_id: str) -> None:
         role = await self.get_member_role(group_id, subject_id)

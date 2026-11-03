@@ -443,42 +443,47 @@ class AuthorizationService:
             subject_id: The subject attempting the action
             permission: The permission required (e.g., "user:read")
             resource: The resource being accessed (optional)
-            scope_type: Filter roles by scope type (optional)
-            scope_id: Filter roles by scope ID (optional)
+            scope_type: The scope the action happens in. Without one, only
+                global roles count: `admin` of one team isn't admin everywhere.
+                With one, roles in that scope count, and global ones too.
+            scope_id: The scope's ID.
             context: Additional context for policy evaluation
 
         Returns:
             True if the subject has the permission
         """
-        # Get the subject's roles
-        roles = await self.role_service.get_subject_roles(
-            subject_id,
-            scope_type=scope_type,
-            scope_id=scope_id,
+        roles = await self._roles_applying(subject_id, scope_type, scope_id)
+
+        # Policies first: a DENY (an IP rule, a tenant rule) overrides any role.
+        for policy in self.policy_chain.policies:
+            if isinstance(policy, RolePolicy):  # sync, so it can't load them
+                policy.set_roles(subject_id, roles)
+        decided = self.policy_chain.decide(
+            subject_id=subject_id,
+            action=permission,
+            resource=resource,
+            context=context,
         )
+        if decided != PolicyResult.ABSTAIN:
+            return decided == PolicyResult.ALLOW
 
-        # Check role-based permissions
         required = Permission.parse(permission)
-        for role in roles:
-            if role.has_permission(required):
-                return True
+        if any(role.has_permission(required) for role in roles):
+            return True
+        return not self.policy_chain.default_deny
 
-        # Evaluate policies
-        if self.policy_chain.policies:
-            # Pre-populate roles for sync policy evaluation
-            for policy in self.policy_chain.policies:
-                if isinstance(policy, RolePolicy):
-                    policy.set_roles(subject_id, roles)
-
-            result = self.policy_chain.evaluate(
-                subject_id=subject_id,
-                action=permission,
-                resource=resource,
-                context=context,
-            )
-            return result == PolicyResult.ALLOW
-
-        return False
+    async def _roles_applying(
+        self, subject_id: str, scope_type: ScopeType | None, scope_id: str | None
+    ) -> list[Role]:
+        """The subject's global roles, and those in the given scope."""
+        roles = await self.role_service.get_subject_roles(
+            subject_id, scope_type=ScopeType.GLOBAL
+        )
+        if scope_type is None or scope_type == ScopeType.GLOBAL:
+            return roles
+        return roles + await self.role_service.get_subject_roles(
+            subject_id, scope_type=scope_type, scope_id=scope_id
+        )
 
     async def require_permission(
         self,
