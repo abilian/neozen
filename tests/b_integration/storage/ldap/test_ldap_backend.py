@@ -7,6 +7,7 @@ so these tests run without external dependencies.
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -403,3 +404,26 @@ class TestLDAPAttributeMap:
         assert attr_map.username == "sAMAccountName"
         attrs = attr_map.attribute_list()
         assert "sAMAccountName" in attrs
+
+
+class TestConnectionSecurity:
+    def test_ldaps_verifies_the_certificate(self) -> None:
+        import ssl
+
+        from neozen.storage.ldap.connection import _build_server
+
+        server = _build_server(LDAPConfig(url="ldaps://ldap.example.com"))
+
+        assert server.ssl is True
+        assert server.tls.validate == ssl.CERT_REQUIRED
+
+    def test_ca_bundle_is_passed_on(self, tmp_path: Path) -> None:
+        from neozen.storage.ldap.connection import _build_server
+
+        bundle = tmp_path / "ca.pem"
+        bundle.write_text("")
+        server = _build_server(
+            LDAPConfig(url="ldaps://ldap.example.com", ca_certs_file=str(bundle))
+        )
+
+        assert server.tls.ca_certs_file == str(bundle)

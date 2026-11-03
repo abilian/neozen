@@ -6,6 +6,7 @@ to keep the rest of NeoZen async.
 
 from __future__ import annotations
 
+import ssl
 from typing import TYPE_CHECKING, Any
 
 from anyio import to_thread
@@ -20,11 +21,14 @@ class LDAPConnectionError(Exception):
 
 def _build_server(config: LDAPConfig) -> Any:
     """Create an ldap3 Server from config (sync helper)."""
-    from ldap3 import Server  # noqa: PLC0415
+    from ldap3 import Server, Tls  # noqa: PLC0415
 
+    # ldap3 doesn't verify certificates unless told to: anyone on the network
+    # path could collect passwords and answer every bind with success.
     return Server(
         config.url,
         use_ssl=config.use_ssl or config.url.startswith("ldaps://"),
+        tls=Tls(validate=ssl.CERT_REQUIRED, ca_certs_file=config.ca_certs_file),
         connect_timeout=int(config.connect_timeout),
     )
 
@@ -34,7 +38,11 @@ def _bind(config: LDAPConfig, dn: str | None, password: str | None) -> Any:
 
     Returns the connection on success, raises LDAPConnectionError otherwise.
     """
-    from ldap3 import Connection  # noqa: PLC0415
+    from ldap3 import (  # noqa: PLC0415
+        AUTO_BIND_DEFAULT,
+        AUTO_BIND_TLS_BEFORE_BIND,
+        Connection,
+    )
     from ldap3.core.exceptions import LDAPException  # noqa: PLC0415
 
     server = _build_server(config)
@@ -43,7 +51,9 @@ def _bind(config: LDAPConfig, dn: str | None, password: str | None) -> Any:
             server,
             user=dn or None,
             password=password or None,
-            auto_bind=True,
+            auto_bind=(
+                AUTO_BIND_TLS_BEFORE_BIND if config.start_tls else AUTO_BIND_DEFAULT
+            ),
             receive_timeout=int(config.receive_timeout),
         )
     except LDAPException as e:

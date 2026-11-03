@@ -55,6 +55,10 @@ class LDAPConfig:
             attribute filters via `&`.
         use_ssl: Use ldaps:// (set automatically if URL starts with
             "ldaps://").
+        start_tls: Upgrade an `ldap://` connection with StartTLS before
+            binding, so the password doesn't cross the network in clear.
+        ca_certs_file: CA bundle for the server's certificate, which is
+            always verified. None uses the system's.
         connect_timeout: Connection timeout in seconds.
         receive_timeout: Receive timeout in seconds.
         attribute_map: How to map LDAP attributes to Subject fields.
@@ -66,6 +70,8 @@ class LDAPConfig:
     base_dn: str = ""
     user_filter: str = "(objectClass=inetOrgPerson)"
     use_ssl: bool = False
+    start_tls: bool = False
+    ca_certs_file: str | None = None
     connect_timeout: float = 5.0
     receive_timeout: float = 10.0
     attribute_map: LDAPAttributeMap = field(default_factory=LDAPAttributeMap)

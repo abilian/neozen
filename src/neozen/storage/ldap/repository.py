@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from neozen.core.repository import DoesNotExist
 from neozen.storage.ldap.connection import (
+    LDAPConnectionError,
     bind_async,
     search_async,
     unbind_async,
@@ -124,6 +125,11 @@ class LDAPSubjectRepository:
         results = await self._search(filters, size_limit=2)
         if not results:
             raise DoesNotExist
+        # Signing in as the first of several would let anyone who can edit
+        # their own `mail` take over the account they copied it from.
+        if len(results) > 1:
+            msg = f"Several LDAP entries match {sorted(filters)}"
+            raise LDAPConnectionError(msg)
         return results[0]
 
     async def get_many_by(
