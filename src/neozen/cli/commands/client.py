@@ -42,7 +42,7 @@ def _print_client(client: dict) -> None:
         print("  Redirect URIs:")
         for uri in client["redirect_uris"]:
             print(f"    - {uri}")
-    print(f"  Allowed Scopes: {' '.join(client['allowed_scopes']) or '(all)'}")
+    print(f"  Allowed Scopes: {' '.join(client['allowed_scopes']) or '(none)'}")
     print(f"  Grant Types:    {' '.join(client['grant_types'])}")
 
 

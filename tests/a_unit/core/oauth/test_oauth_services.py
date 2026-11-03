@@ -37,6 +37,7 @@ from tests.conftest import MockStorage
 class MockOAuthClient(OAuthClientModel):
     client_id: str
     client_type: str = "confidential"
+    allowed_grant_types: str = "authorization_code refresh_token"
 
 
 @dataclasses.dataclass

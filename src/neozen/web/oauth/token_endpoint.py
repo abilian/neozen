@@ -227,6 +227,9 @@ class TokenEndpoint[
         client_id = self._resolve_client_id(request.client_id, auth_client_id)
 
         client = await self._authenticate_client(client_id, auth_client_secret, payload)
+        if not client.is_grant_type_allowed("authorization_code"):
+            msg = "Client is not allowed to use the authorization_code grant."
+            raise TokenUnauthorizedClientError(msg)
 
         # Validate authorization code (delegates to service)
         try:
@@ -290,11 +293,11 @@ class TokenEndpoint[
         # Parse request
         request = self._parse_refresh_token_request(payload)
 
-        client_id = request.client_id or auth_client_id
-        if not client_id:
-            msg = "client_id is required"
-            raise TokenInvalidRequestError(msg)
+        client_id = self._resolve_client_id(request.client_id, auth_client_id)
         client = await self._authenticate_client(client_id, auth_client_secret, payload)
+        if not client.is_grant_type_allowed("refresh_token"):
+            msg = "Client is not allowed to use the refresh_token grant."
+            raise TokenUnauthorizedClientError(msg)
 
         try:
             stored_refresh = await self.service.validate_refresh_token(
@@ -365,15 +368,7 @@ class TokenEndpoint[
         request = self._parse_client_credentials_request(payload)
 
         # Resolve client_id from request body or auth header
-        client_id = request.client_id or auth_client_id
-        if not client_id:
-            msg = "client_id is required"
-            raise TokenInvalidRequestError(msg)
-
-        if request.client_id and auth_client_id and request.client_id != auth_client_id:
-            msg = "Client ID mismatch."
-            raise TokenInvalidClientError(msg)
-
+        client_id = self._resolve_client_id(request.client_id, auth_client_id)
         client = await self._authenticate_client(client_id, auth_client_secret, payload)
 
         # RFC 6749 §4.4: only confidential clients may use this grant.
@@ -384,7 +379,7 @@ class TokenEndpoint[
         # Verify client is allowed to use this grant type
         if not client.is_grant_type_allowed("client_credentials"):
             msg = "Client is not allowed to use client_credentials grant."
-            raise TokenInvalidGrantError(msg)
+            raise TokenUnauthorizedClientError(msg)
 
         # Validate scope
         scope = request.scope

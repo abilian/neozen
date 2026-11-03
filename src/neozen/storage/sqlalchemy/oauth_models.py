@@ -76,11 +76,8 @@ class OAuthClient(Base):
         return uri in self.get_redirect_uris()
 
     def is_scope_allowed(self, scope: str) -> bool:
-        """Check if a scope is allowed."""
-        allowed = self.get_allowed_scopes()
-        if not allowed:
-            return True  # No restrictions if no scopes configured
-        return scope in allowed
+        """Check if every scope in a space-separated list is allowed."""
+        return set(scope.split()) <= self.get_allowed_scopes()
 
     def is_grant_type_allowed(self, grant_type: str) -> bool:
         """Check if a grant type is allowed."""

@@ -61,8 +61,8 @@ class TokenPair:
 
     access_token: str
     access_token_hash: str
-    refresh_token: str
-    refresh_token_hash: str
+    refresh_token: str | None  # None if the client may not use that grant
+    refresh_token_hash: str | None
     access_expires_at: datetime
     refresh_expires_at: datetime | None
     scope: str | None
@@ -393,6 +393,17 @@ class OAuthTokenService[
         access = await self._issue_access_token(
             auth_code.subject_id, client.client_id, auth_code.scope, now
         )
+        if not client.is_grant_type_allowed("refresh_token"):
+            return TokenPair(
+                access_token=access.access_token,
+                access_token_hash=access.access_token_hash,
+                refresh_token=None,
+                refresh_token_hash=None,
+                access_expires_at=access.expires_at,
+                refresh_expires_at=None,
+                scope=auth_code.scope,
+            )
+
         refresh_token, refresh_token_hash = generate_token_hash_pair(
             self.token_hash_key, prefix=self.refresh_token_prefix
         )
@@ -563,9 +574,16 @@ class OAuthTokenService[
         except DoesNotExist:
             return False
 
+        now = datetime.now(UTC)
         if stored.revoked_at is None:
-            await self.refresh_token_repository.update_obj(
-                stored, revoked_at=datetime.now(UTC)
+            await self.refresh_token_repository.update_obj(stored, revoked_at=now)
+        # RFC 7009 §2.1: the access token issued with it goes too.
+        if stored.access_token_hash:
+            await _revoke_matching(
+                self.access_token_repository,
+                now,
+                token_hash=stored.access_token_hash,
+                revoked_at=None,
             )
         return True
 

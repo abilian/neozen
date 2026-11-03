@@ -17,8 +17,8 @@ from neozen.core.oauth import (
 @dataclasses.dataclass
 class MockOAuthClient(OAuthClientModel):
     client_id: str
-    allowed_grant_types: str = ""
-    allowed_scopes: str = ""
+    allowed_grant_types: str = "authorization_code refresh_token client_credentials"
+    allowed_scopes: str = "read write openid profile email"
     client_type: str = "public"
     client_secret_hash: str | None = None
     is_active: bool = True

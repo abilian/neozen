@@ -25,6 +25,7 @@ pytestmark = pytest.mark.anyio
 HASH_KEY = "hash-key"
 SECRET = "rs-secret"
 HASHER = PasswordHash.recommended()
+REFRESH = "nz_rt_refresh"
 TOKEN = "nz_at_alice"
 
 
@@ -58,9 +59,27 @@ async def access_tokens() -> MockStorage[MockOAuthAccessToken]:
 
 
 @pytest.fixture
+async def refresh_tokens() -> MockStorage[MockOAuthRefreshToken]:
+    storage = MockStorage(MockOAuthRefreshToken)
+    now = datetime.now(UTC)
+    await storage.create(
+        token_hash=get_token_hash(REFRESH, key=HASH_KEY),
+        client_id="app",
+        subject_id="alice",
+        scope="read",
+        expires_at=now + timedelta(days=1),
+        created_at=now,
+        revoked_at=None,
+        access_token_hash=get_token_hash(TOKEN, key=HASH_KEY),
+    )
+    return storage
+
+
+@pytest.fixture
 def services(
     clients: MockStorage[MockOAuthClient],
     access_tokens: MockStorage[MockOAuthAccessToken],
+    refresh_tokens: MockStorage[MockOAuthRefreshToken],
 ) -> dict[str, typing.Any]:
     return {
         "client_service": OAuthClientService(clients, HASHER),
@@ -68,7 +87,7 @@ def services(
             clients,
             MockStorage(MockOAuthAuthorizationCode),
             access_tokens,
-            MockStorage(MockOAuthRefreshToken),
+            refresh_tokens,
             HASH_KEY,
             subject_status=None,
         ),
@@ -98,8 +117,54 @@ class TestRevocation:
         await RevocationEndpoint(**services)({"token": TOKEN}, client_id="other")
         assert await _revoked_at(access_tokens) is None
 
+    @pytest.mark.parametrize("hint", [None, "access_token", "refresh_token"])
+    async def test_a_hint_never_leaves_the_token_alive(
+        self,
+        services: dict[str, typing.Any],
+        access_tokens: MockStorage[MockOAuthAccessToken],
+        refresh_tokens: MockStorage[MockOAuthRefreshToken],
+        hint: str | None,
+    ) -> None:
+        payload = {"token": TOKEN, **({"token_type_hint": hint} if hint else {})}
+        await RevocationEndpoint(**services)(payload, client_id="app")
+        assert await _revoked_at(access_tokens) is not None
+
+        payload["token"] = REFRESH
+        await RevocationEndpoint(**services)(payload, client_id="app")
+        [refresh] = await refresh_tokens.get_many_by()
+        assert refresh.revoked_at is not None
+
+    async def test_revoking_a_refresh_token_revokes_its_access_token(
+        self,
+        services: dict[str, typing.Any],
+        access_tokens: MockStorage[MockOAuthAccessToken],
+    ) -> None:
+        await RevocationEndpoint(**services)({"token": REFRESH}, client_id="app")
+        assert await _revoked_at(access_tokens) is not None
+
 
 class TestIntrospection:
+    @pytest.mark.parametrize("hint", ["access_token", "refresh_token"])
+    async def test_a_wrong_hint_still_finds_the_token(
+        self, services: dict[str, typing.Any], hint: str
+    ) -> None:
+        for token in (TOKEN, REFRESH):
+            response = await IntrospectionEndpoint(**services)(
+                {"token": token, "token_type_hint": hint},
+                client_id="rs",
+                client_secret=SECRET,
+            )
+            assert response.active
+
+    async def test_a_refresh_token_stops_being_active_once_revoked(
+        self, services: dict[str, typing.Any]
+    ) -> None:
+        await RevocationEndpoint(**services)({"token": REFRESH}, client_id="app")
+        response = await IntrospectionEndpoint(**services)(
+            {"token": REFRESH}, client_id="rs", client_secret=SECRET
+        )
+        assert not response.active
+
     async def test_confidential_client_introspects(
         self, services: dict[str, typing.Any]
     ) -> None:

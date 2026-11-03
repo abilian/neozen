@@ -401,7 +401,7 @@ class TestRefreshTokenGrant:
         self,
         token_endpoint: TokenEndpoint,
     ) -> None:
-        with pytest.raises(TokenInvalidRequestError) as exc_info:
+        with pytest.raises(TokenInvalidClientError) as exc_info:
             await token_endpoint({
                 "grant_type": "refresh_token",
                 "refresh_token": "some_token",
@@ -807,7 +807,7 @@ class TestClientCredentialsGrant:
         self,
         token_endpoint: TokenEndpoint,
     ) -> None:
-        with pytest.raises(TokenInvalidRequestError):
+        with pytest.raises(TokenInvalidClientError):
             await token_endpoint({"grant_type": "client_credentials"})
 
     async def test_unknown_client(
@@ -831,7 +831,7 @@ class TestClientCredentialsGrant:
             allowed_grant_types="authorization_code",  # No client_credentials
         )
 
-        with pytest.raises(TokenInvalidGrantError):
+        with pytest.raises(TokenUnauthorizedClientError):
             await token_endpoint(
                 {
                     "grant_type": "client_credentials",
@@ -1236,6 +1236,28 @@ class TestRefreshTokenReuse:
         assert rotated.refresh_token
         with pytest.raises(TokenInvalidGrantError):
             await self._refresh(token_endpoint, rotated.refresh_token)
+
+    async def test_a_client_without_the_grant_cannot_refresh(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await client_storage.create(
+            client_id="client_1", allowed_grant_types="authorization_code"
+        )
+        await refresh_token_storage.create(
+            token_hash=get_token_hash("nz_rt_x", key=TOKEN_HASH_KEY),
+            client_id="client_1",
+            subject_id="user_1",
+            scope="read",
+            expires_at=datetime.now(UTC) + timedelta(days=1),
+            created_at=datetime.now(UTC),
+            revoked_at=None,
+            access_token_hash=None,
+        )
+        with pytest.raises(TokenUnauthorizedClientError):
+            await self._refresh(token_endpoint, "nz_rt_x")
 
     async def test_replay_leaves_other_subjects_and_clients_alone(
         self,

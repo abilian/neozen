@@ -60,16 +60,10 @@ class OAuthClientModel(NeoZenModel):
 
     def is_scope_allowed(self, scope: str) -> bool:
         """Check if a scope is allowed for this client."""
-        if not self.allowed_scopes:
-            return True  # No restrictions
-        allowed = set(self.allowed_scopes.split())
-        requested = set(scope.split())
-        return requested <= allowed
+        return set(scope.split()) <= set(self.allowed_scopes.split())
 
     def is_grant_type_allowed(self, grant_type: str) -> bool:
         """Check if a grant type is allowed for this client."""
-        if not self.allowed_grant_types:
-            return True  # No restrictions
         return grant_type in self.allowed_grant_types.split()
 
     def is_public_client(self) -> bool:

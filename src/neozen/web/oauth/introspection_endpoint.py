@@ -170,16 +170,16 @@ class IntrospectionEndpoint[
         self, request: IntrospectionRequest
     ) -> dict[str, typing.Any] | None:
         """Introspect the token based on type hint."""
-        if request.token_type_hint == "access_token":
-            return await self.token_service.introspect_access_token(request.token)
-        if request.token_type_hint == "refresh_token":
-            return await self.token_service.introspect_refresh_token(request.token)
-
-        # Try access token first, then refresh token
-        result = await self.token_service.introspect_access_token(request.token)
-        if result is None:
-            result = await self.token_service.introspect_refresh_token(request.token)
-        return result
+        access = self.token_service.introspect_access_token
+        refresh = self.token_service.introspect_refresh_token
+        # RFC 7662 §2.1: the hint only says where to look first.
+        first, second = (
+            (refresh, access)
+            if request.token_type_hint == "refresh_token"
+            else (access, refresh)
+        )
+        result = await first(request.token)
+        return result if result is not None else await second(request.token)
 
 
 __all__ = [

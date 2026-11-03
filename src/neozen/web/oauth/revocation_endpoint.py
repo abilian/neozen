@@ -111,15 +111,18 @@ class RevocationEndpoint[
         # Revoke based on type hint. Only the caller's own tokens are revoked
         # (RFC 7009 §2.1); anyone else's are treated as unknown.
         owner = client.client_id
-        if request.token_type_hint == "access_token":
-            await self.token_service.revoke_access_token(request.token, owner)
-        elif request.token_type_hint == "refresh_token":
-            await self.token_service.revoke_refresh_token(request.token, owner)
-        else:
-            # Try both - access token first, then refresh token
-            revoked = await self.token_service.revoke_access_token(request.token, owner)
-            if not revoked:
-                await self.token_service.revoke_refresh_token(request.token, owner)
+        access = self.token_service.revoke_access_token
+        refresh = self.token_service.revoke_refresh_token
+        # RFC 7009 §2.1: the hint only says where to look first. A wrong one
+        # must not leave the token alive.
+        order = (
+            (refresh, access)
+            if request.token_type_hint == "refresh_token"
+            else (access, refresh)
+        )
+        for revoke in order:
+            if await revoke(request.token, owner):
+                break
 
         # Per RFC 7009, always return success (200 OK with empty body)
         # The caller handles the HTTP response
