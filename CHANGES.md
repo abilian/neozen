@@ -50,6 +50,8 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
+- **OAuth routes persist their work.** `create_oauth_router`, `create_oauth_routes` and `create_oauth_blueprint` take a required `transaction`. Each request gets its own session and transaction, committed before the reply. Before, the routes shared one session and never committed, so concurrent requests failed and issued or revoked tokens were lost. `neozen.storage.sqlalchemy.request_sessions` and `request_transaction` provide this for SQLAlchemy; other backends pass `contextlib.nullcontext`.
+- **Refresh-token reuse revocation survives the refused request**, because an OAuth error now commits. Hosts calling `TokenEndpoint` directly must commit on `TokenError` too. Another client presenting a used token no longer triggers the revocation.
 - `neozen serve --workers N` (or `NEOZEN_WORKERS`) starts: uvicorn refused several workers for an app object, so the command exited at once. The schema, built-in roles and first admin are set up once, before the workers start
 - `neozen client` stores OAuth clients in NeoZen's database: `create`, `list`, `show`, `rotate-secret`, `activate` and `deactivate` used to print made-up values and save nothing
 - Admin console: deactivating a subject, from its page or by a CSV import, revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen

@@ -11,6 +11,7 @@ Example:
         client_service=client_service,
         token_service=token_service,
         authorization_endpoint=auth_endpoint,
+        transaction=request_transaction(sessions),
     )
     app = Starlette(routes=[
         Mount("/oauth", routes=oauth_routes),
@@ -47,9 +48,11 @@ from neozen.web.oauth.http import (
     ConsentNeeded,
     HttpReply,
     LoginNeeded,
+    Transaction,
     authorize_outcome,
     consent_page_missing,
     current_subject,
+    in_transaction,
     introspection_reply,
     revocation_reply,
     token_reply,
@@ -75,20 +78,24 @@ def _response(reply: HttpReply) -> Response:
     return JSONResponse(reply.body, status_code=reply.status, headers=reply.headers)
 
 
-def _create_token_handler(token_ep: TokenEndpoint) -> typing.Callable:
+def _create_token_handler(
+    token_ep: TokenEndpoint, transaction: Transaction
+) -> typing.Callable:
     """Create the token endpoint handler."""
 
     async def token_handler(request: Request) -> Response:
         """OAuth 2.1 Token Endpoint."""
         form = await request.form()
         auth = request.headers.get("Authorization")
-        return _response(await token_reply(token_ep, form, auth))
+        return _response(
+            await in_transaction(transaction, token_reply(token_ep, form, auth))
+        )
 
     return token_handler
 
 
 def _create_introspect_handler(
-    introspection_ep: IntrospectionEndpoint,
+    introspection_ep: IntrospectionEndpoint, transaction: Transaction
 ) -> typing.Callable:
     """Create the introspection endpoint handler."""
 
@@ -96,19 +103,29 @@ def _create_introspect_handler(
         """OAuth 2.1 Token Introspection Endpoint (RFC 7662)."""
         form = await request.form()
         auth = request.headers.get("Authorization")
-        return _response(await introspection_reply(introspection_ep, form, auth))
+        return _response(
+            await in_transaction(
+                transaction, introspection_reply(introspection_ep, form, auth)
+            )
+        )
 
     return introspect_handler
 
 
-def _create_revoke_handler(revocation_ep: RevocationEndpoint) -> typing.Callable:
+def _create_revoke_handler(
+    revocation_ep: RevocationEndpoint, transaction: Transaction
+) -> typing.Callable:
     """Create the revocation endpoint handler."""
 
     async def revoke_handler(request: Request) -> Response:
         """OAuth 2.1 Token Revocation Endpoint (RFC 7009)."""
         form = await request.form()
         auth = request.headers.get("Authorization")
-        return _response(await revocation_reply(revocation_ep, form, auth))
+        return _response(
+            await in_transaction(
+                transaction, revocation_reply(revocation_ep, form, auth)
+            )
+        )
 
     return revoke_handler
 
@@ -118,14 +135,17 @@ def _create_authorize_handler(
     get_current_subject: SubjectGetter | None,
     login_url: str,
     consent_template_func: typing.Callable[[Request, typing.Any], Response] | None,
+    transaction: Transaction,
 ) -> typing.Callable:
     """Create the authorization endpoint GET handler."""
 
     async def authorize_handler(request: Request) -> Response:
         """OAuth 2.1 Authorization Endpoint."""
         payload = dict(request.query_params)
-        response = await authorization_endpoint.handle_authorization_request(
-            payload, await current_subject(get_current_subject, request)
+        subject = await current_subject(get_current_subject, request)
+        response = await in_transaction(
+            transaction,
+            authorization_endpoint.handle_authorization_request(payload, subject),
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
@@ -145,6 +165,7 @@ def _create_authorize_handler(
 def _create_authorize_consent_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: SubjectGetter | None,
+    transaction: Transaction,
 ) -> typing.Callable:
     """Create the authorization consent POST handler."""
 
@@ -154,7 +175,9 @@ def _create_authorize_consent_handler(
         if not subject:
             return _response(NOT_SIGNED_IN)
         form = await request.form()
-        response = await authorization_endpoint.handle_consent(dict(form), subject)
+        response = await in_transaction(
+            transaction, authorization_endpoint.handle_consent(dict(form), subject)
+        )
         match authorize_outcome(response):
             case str(url):
                 return RedirectResponse(url, status_code=302)
@@ -177,6 +200,7 @@ def create_oauth_routes[
     token_service: OAuthTokenService[OC, OAC, OAT, ORT],
     authorization_endpoint: AuthorizationEndpoint[OC, OG, OAC] | None = None,
     *,
+    transaction: Transaction,
     get_current_subject: SubjectGetter | None = None,
     login_url: str = "/login",
     consent_template_func: typing.Callable[[Request, typing.Any], Response]
@@ -188,6 +212,10 @@ def create_oauth_routes[
         client_service: Service for client management.
         token_service: Service for token operations.
         authorization_endpoint: Optional authorization endpoint.
+        transaction: Wraps each request's work in a database transaction.
+            `neozen.storage.sqlalchemy.request_transaction` provides it for
+            SQLAlchemy; a backend that commits on its own passes
+            `contextlib.nullcontext`.
         get_current_subject: Function to get current subject from request.
         login_url: URL to redirect unauthenticated users.
         consent_template_func: Function to render consent page.
@@ -206,13 +234,17 @@ def create_oauth_routes[
 
     # Build routes list
     routes = [
-        Route("/token", _create_token_handler(token_ep), methods=["POST"]),
+        Route("/token", _create_token_handler(token_ep, transaction), methods=["POST"]),
         Route(
             "/introspect",
-            _create_introspect_handler(introspection_ep),
+            _create_introspect_handler(introspection_ep, transaction),
             methods=["POST"],
         ),
-        Route("/revoke", _create_revoke_handler(revocation_ep), methods=["POST"]),
+        Route(
+            "/revoke",
+            _create_revoke_handler(revocation_ep, transaction),
+            methods=["POST"],
+        ),
     ]
 
     # Add authorization routes if provided
@@ -225,13 +257,14 @@ def create_oauth_routes[
                     get_current_subject,
                     login_url,
                     consent_template_func,
+                    transaction,
                 ),
                 methods=["GET"],
             ),
             Route(
                 "/authorize",
                 _create_authorize_consent_handler(
-                    authorization_endpoint, get_current_subject
+                    authorization_endpoint, get_current_subject, transaction
                 ),
                 methods=["POST"],
             ),

@@ -118,14 +118,36 @@ jwt_algorithm = "ES256"
 
 ```python
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
+from neozen.storage.sqlalchemy import request_sessions, request_transaction
+from neozen.storage.sqlalchemy.oauth_repositories import (
+    OAuthAccessTokenRepository,
+    OAuthAuthorizationCodeRepository,
+    OAuthClientRepository,
+    OAuthGrantRepository,
+    OAuthRefreshTokenRepository,
+)
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
 
 factory = NeoZenFactory(load_config(), key_manager=my_persistent_key_manager)
+# Built once, at startup; each request gets its own session behind `sessions`.
+sessions = request_sessions(factory.create_session_factory())
+client_repo = OAuthClientRepository(session=sessions)
+code_repo = OAuthAuthorizationCodeRepository(session=sessions)
+client_service = OAuthClientService(client_repo, PasswordHash.recommended())
 token_service = factory.create_oauth_token_service(
-    client_repo, code_repo, access_token_repo, refresh_token_repo
+    client_repo,
+    code_repo,
+    OAuthAccessTokenRepository(session=sessions),
+    OAuthRefreshTokenRepository(session=sessions),
 )
 authorization_endpoint = factory.create_authorization_endpoint(
-    client_service, grant_repo, code_repo
+    client_service, OAuthGrantRepository(session=sessions), code_repo
+)
+oauth_router = create_oauth_router(
+    client_service,
+    token_service,
+    authorization_endpoint,
+    transaction=request_transaction(sessions),
 )
 # Discovery and JWKS under /.well-known, so resource servers can verify tokens
 oidc_router = create_oidc_router(
@@ -135,6 +157,8 @@ oidc_router = create_oidc_router(
 ```
 
 Starlette and Flask have the same pair: `create_oauth_routes` / `create_oidc_routes` and `create_oauth_blueprint` / `create_oidc_blueprint`.
+
+`transaction` is required: it gives each request its own database transaction, committed before the reply is sent. An OAuth error is a reply, so its transaction commits too, which is what keeps the revocation when a used refresh token comes back. Another exception rolls back. A backend that commits by itself (Peewee, Tortoise, plain SQL) passes `contextlib.nullcontext`.
 
 ## Token Prefixes
 

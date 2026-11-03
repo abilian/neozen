@@ -11,6 +11,7 @@ import base64
 import hashlib
 import secrets
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -365,6 +366,7 @@ async def test_router_without_session_middleware(provider: Provider) -> None:
         provider.client_service,
         provider.token_service,
         provider.authorize,
+        transaction=nullcontext,
         get_current_subject=lambda _request: signed_in["sub"],
         login_redirect=login_redirect,
         id_token_generator=provider.id_token_generator,

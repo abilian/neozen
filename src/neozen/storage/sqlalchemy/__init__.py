@@ -21,6 +21,8 @@ if TYPE_CHECKING:
         SessionServiceFactory,
         create_subject_loader,
         get_subject_roles,
+        request_sessions,
+        request_transaction,
         role_service,
     )
     from neozen.storage.sqlalchemy.models import (
@@ -44,6 +46,8 @@ _LAZY = {  # noqa: RUF067  lazy re-exports, see module docstring
     "SessionServiceFactory": "factories",
     "create_subject_loader": "factories",
     "get_subject_roles": "factories",
+    "request_sessions": "factories",
+    "request_transaction": "factories",
     "role_service": "factories",
     "EmailVerificationToken": "models",
     "Session": "models",
@@ -73,6 +77,8 @@ __all__ = [
     "EmailVerificationTokenRepository",
     "NeoZenRepository",
     "RoleServiceFactory",
+    "request_sessions",
+    "request_transaction",
     "role_service",
     "SQLAlchemyProvider",
     "Session",

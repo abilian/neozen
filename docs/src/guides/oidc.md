@@ -153,6 +153,7 @@ An application with its own user table, sign-in and HTTP handlers can use the pr
 - **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
 - **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` for an anonymous request (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
 - **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
+- **Transactions.** Commit when `TokenEndpoint` raises `TokenError`, not only on success: a used refresh token coming back revokes the client's tokens for that subject, and rolling back would keep them valid.
 - **Disabled accounts.** Pass `subject_status=` (any object with `async is_active(subject_id, *, client_id) -> bool`) to `OAuthTokenService`, so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token.
 - **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app a different view of a subject (the role it has there); returning `None` refuses the subject to that client at userinfo.
 - **PKCE.** Required by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with the client secret at the token endpoint. A code issued with a challenge always needs the matching verifier. A public client cannot be exempted.
@@ -160,7 +161,7 @@ An application with its own user table, sign-in and HTTP handlers can use the pr
 - **Clients.** `OAuthClientService.create_client(...)` returns the plaintext secret once; `delete_client(client_id)` removes the client with its grants, codes and tokens.
 - **Keys.** `FileKeyManager(path)`, see [Key Management](#key-management).
 
-With Litestar, `create_oauth_router(..., login_redirect=...)` serves the same services without session middleware.
+With Litestar, `create_oauth_router(..., login_redirect=..., transaction=...)` serves the same services without session middleware. See [the configuration reference](../reference/configuration.md) for `transaction`.
 
 ## Consent Management
 

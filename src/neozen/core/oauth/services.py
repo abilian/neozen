@@ -292,18 +292,22 @@ class OAuthTokenService[
         except DoesNotExist as e:
             raise RefreshTokenNotFoundError from e
 
+        # Before reuse detection: another client must not be able to revoke
+        # this client's tokens by presenting one it got hold of.
+        if stored.client_id != client_id:
+            raise ClientMismatchError
+
         if stored.revoked_at is not None:
             # RFC 9700 §4.14.2: a revoked refresh token coming back has
             # leaked. Tokens don't record their rotation chain, so revoke
-            # everything this client holds for the subject.
+            # everything this client holds for the subject. The caller must
+            # commit even though this request fails: the adapters do, see
+            # `neozen.web.oauth.http.Transaction`.
             await self._revoke_all(stored.client_id, stored.subject_id)
             raise RefreshTokenRevokedError
 
         if stored.expires_at and ensure_utc(stored.expires_at) < datetime.now(UTC):
             raise RefreshTokenExpiredError
-
-        if stored.client_id != client_id:
-            raise ClientMismatchError
 
         await self._check_subject_active(stored.subject_id, stored.client_id)
         return stored

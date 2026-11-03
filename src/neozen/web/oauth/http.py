@@ -23,7 +23,8 @@ from neozen.web.oauth.utils import (
 )
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Coroutine, Mapping
+    from contextlib import AbstractAsyncContextManager
 
     from neozen.web.oauth.authorization_endpoint import (
         AuthorizationResponse,
@@ -32,6 +33,21 @@ if typing.TYPE_CHECKING:
     from neozen.web.oauth.introspection_endpoint import IntrospectionEndpoint
     from neozen.web.oauth.revocation_endpoint import RevocationEndpoint
     from neozen.web.oauth.token_endpoint import TokenEndpoint
+
+
+# One database transaction, around one request's work. It commits when the
+# work returns: an OAuth error is a reply, not an exception, and what led to
+# it must be kept (a replayed refresh token revokes the tokens that descend
+# from it). Any other exception rolls back.
+type Transaction = Callable[[], AbstractAsyncContextManager[typing.Any]]
+
+
+async def in_transaction[T](
+    transaction: Transaction, work: Coroutine[typing.Any, typing.Any, T]
+) -> T:
+    """Run a request's work in its own transaction."""
+    async with transaction():
+        return await work
 
 
 @dataclass(frozen=True)
@@ -165,10 +181,12 @@ __all__ = [
     "ConsentNeeded",
     "HttpReply",
     "LoginNeeded",
+    "Transaction",
     "authorize_outcome",
     "client_credentials",
     "consent_page_missing",
     "current_subject",
+    "in_transaction",
     "introspection_reply",
     "revocation_reply",
     "token_reply",

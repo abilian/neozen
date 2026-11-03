@@ -1236,6 +1236,70 @@ class TestRefreshTokenReuse:
         with pytest.raises(TokenInvalidGrantError):
             await self._refresh(token_endpoint, rotated.refresh_token)
 
+    async def test_replay_leaves_other_subjects_and_clients_alone(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await client_storage.create(client_id="client_1")
+        now = datetime.now(UTC)
+
+        async def stored(token: str, client_id: str, subject_id: str) -> None:
+            await refresh_token_storage.create(
+                token_hash=get_token_hash(token, key=TOKEN_HASH_KEY),
+                client_id=client_id,
+                subject_id=subject_id,
+                scope="read",
+                expires_at=now + timedelta(days=30),
+                created_at=now,
+                revoked_at=None,
+                access_token_hash=None,
+            )
+
+        await stored("nz_rt_mine", "client_1", "user_1")
+        await stored("nz_rt_other_subject", "client_1", "user_2")
+        await stored("nz_rt_other_client", "client_2", "user_1")
+        await self._refresh(token_endpoint, "nz_rt_mine")
+
+        with pytest.raises(TokenInvalidGrantError):
+            await self._refresh(token_endpoint, "nz_rt_mine")
+
+        live = {
+            token.subject_id + "/" + token.client_id
+            for token in await refresh_token_storage.get_many_by()
+            if token.revoked_at is None
+        }
+        assert live == {"user_2/client_1", "user_1/client_2"}
+
+    async def test_another_client_cannot_trigger_the_revocation(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+        token_endpoint: TokenEndpoint,
+    ) -> None:
+        await client_storage.create(client_id="client_1")
+        now = datetime.now(UTC)
+        for token, revoked_at in (("nz_rt_used", now), ("nz_rt_live", None)):
+            await refresh_token_storage.create(
+                token_hash=get_token_hash(token, key=TOKEN_HASH_KEY),
+                client_id="victim",
+                subject_id="user_1",
+                scope="read",
+                expires_at=now + timedelta(days=30),
+                created_at=now,
+                revoked_at=revoked_at,
+                access_token_hash=None,
+            )
+
+        with pytest.raises(TokenInvalidGrantError):
+            await self._refresh(token_endpoint, "nz_rt_used")
+
+        live = await refresh_token_storage.get_one_by(
+            token_hash=get_token_hash("nz_rt_live", key=TOKEN_HASH_KEY)
+        )
+        assert live.revoked_at is None
+
     async def test_public_client_tokens_rotate_even_if_disabled(
         self,
         client_storage: MockStorage[MockOAuthClient],

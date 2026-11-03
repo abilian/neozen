@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any, cast
 
 import pytest
@@ -52,16 +53,18 @@ class StubTokenEndpoint:
 def _post_token(framework: str, endpoint: StubTokenEndpoint) -> Any:
     token_ep = cast("TokenEndpoint", endpoint)
     if framework == "litestar":
-        app = Litestar(route_handlers=[litestar_handler(token_ep)])
+        app = Litestar(route_handlers=[litestar_handler(token_ep, nullcontext)])
         with LitestarClient(app) as client:
             return client.post("/token", data={"grant_type": "x"})
     if framework == "starlette":
-        routes = [Route("/token", starlette_handler(token_ep), methods=["POST"])]
+        routes = [
+            Route("/token", starlette_handler(token_ep, nullcontext), methods=["POST"])
+        ]
         with StarletteClient(Starlette(routes=routes)) as client:
             return client.post("/token", data={"grant_type": "x"})
     flask_app = Flask(__name__)
     flask_app.add_url_rule(
-        "/token", view_func=flask_handler(token_ep), methods=["POST"]
+        "/token", view_func=flask_handler(token_ep, nullcontext), methods=["POST"]
     )
     return flask_app.test_client().post("/token", data={"grant_type": "x"})
 
@@ -95,16 +98,18 @@ def test_other_errors_are_400(framework: str) -> None:
 def _post_revoke(framework: str, endpoint: StubTokenEndpoint) -> Any:
     revoke_ep = cast("RevocationEndpoint", endpoint)
     if framework == "litestar":
-        app = Litestar(route_handlers=[litestar_revoke(revoke_ep)])
+        app = Litestar(route_handlers=[litestar_revoke(revoke_ep, nullcontext)])
         with LitestarClient(app) as client:
             return client.post("/revoke", data={"token": "x"})
     if framework == "starlette":
-        routes = [Route("/revoke", starlette_revoke(revoke_ep), methods=["POST"])]
+        routes = [
+            Route("/revoke", starlette_revoke(revoke_ep, nullcontext), methods=["POST"])
+        ]
         with StarletteClient(Starlette(routes=routes)) as client:
             return client.post("/revoke", data={"token": "x"})
     flask_app = Flask(__name__)
     flask_app.add_url_rule(
-        "/revoke", view_func=flask_revoke(revoke_ep), methods=["POST"]
+        "/revoke", view_func=flask_revoke(revoke_ep, nullcontext), methods=["POST"]
     )
     return flask_app.test_client().post("/revoke", data={"token": "x"})
 
@@ -129,7 +134,7 @@ def test_litestar_token_endpoint_works_with_csrf_on() -> None:
 
     token_ep = cast("TokenEndpoint", StubTokenEndpoint())
     app = Litestar(
-        route_handlers=[litestar_handler(token_ep)],
+        route_handlers=[litestar_handler(token_ep, nullcontext)],
         csrf_config=CSRFConfig(secret="0123456789abcdef0123456789abcdef"),
     )
     with LitestarClient(app) as client:
@@ -160,7 +165,11 @@ def test_litestar_awaits_an_async_subject_getter() -> None:
         return None
 
     handler = litestar_authorize(
-        cast("Any", _NeedsLogin()), nobody, _session_login_redirect("/login"), None
+        cast("Any", _NeedsLogin()),
+        nobody,
+        _session_login_redirect("/login"),
+        None,
+        nullcontext,
     )
     app = Litestar(
         route_handlers=[handler],

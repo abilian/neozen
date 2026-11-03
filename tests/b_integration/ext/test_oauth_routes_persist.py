@@ -1,0 +1,234 @@
+"""OAuth routes on real SQLAlchemy sessions, on every framework.
+
+Each request gets its own session and transaction, so what a route does
+is visible to the next request and to other workers.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import anyio
+import httpx
+import pytest
+from flask import Flask
+from litestar import Litestar
+from pwdlib import PasswordHash
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from starlette.applications import Starlette
+from starlette.routing import Mount
+
+from neozen.core.crypto import generate_token_hash_pair
+from neozen.core.oauth.client_service import OAuthClientService
+from neozen.core.oauth.services import OAuthTokenService
+from neozen.ext.flask.oauth import create_oauth_blueprint
+from neozen.ext.litestar.oauth import create_oauth_router
+from neozen.ext.starlette.oauth import create_oauth_routes
+from neozen.storage.sqlalchemy import request_sessions, request_transaction
+from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.oauth_models import OAuthAccessToken, OAuthRefreshToken
+from neozen.storage.sqlalchemy.oauth_repositories import (
+    OAuthAccessTokenRepository,
+    OAuthAuthorizationCodeRepository,
+    OAuthClientRepository,
+    OAuthRefreshTokenRepository,
+)
+
+FRAMEWORKS = ["litestar", "starlette", "flask"]
+HASH_KEY = "k" * 32
+
+
+@pytest.fixture
+async def engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'oauth.db'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> Any:
+    sessions = request_sessions(session_factory)
+    client_service = OAuthClientService(
+        OAuthClientRepository(session=sessions), PasswordHash.recommended()
+    )
+    token_service = OAuthTokenService(
+        OAuthClientRepository(session=sessions),
+        OAuthAuthorizationCodeRepository(session=sessions),
+        OAuthAccessTokenRepository(session=sessions),
+        OAuthRefreshTokenRepository(session=sessions),
+        token_hash_key=HASH_KEY,
+    )
+    transaction = request_transaction(sessions)
+    if framework == "litestar":
+        router = create_oauth_router(
+            client_service, token_service, transaction=transaction
+        )
+        return Litestar(route_handlers=[router])
+    if framework == "starlette":
+        routes = create_oauth_routes(
+            client_service, token_service, transaction=transaction
+        )
+        return Starlette(routes=[Mount("/oauth", routes=routes)])
+    app = Flask(__name__)
+    app.register_blueprint(
+        create_oauth_blueprint(client_service, token_service, transaction=transaction),
+        url_prefix="/oauth",
+    )
+    return app
+
+
+async def _create_client(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> tuple[str, str]:
+    async with session_factory() as session:
+        service = OAuthClientService(
+            OAuthClientRepository(session=session), PasswordHash.recommended()
+        )
+        client, credentials = await service.create_client(
+            "app",
+            ["https://app.example/cb"],
+            client_type="confidential",
+            allowed_scopes=["read"],
+            allowed_grant_types=["client_credentials", "refresh_token"],
+            token_endpoint_auth_method="client_secret_basic",
+        )
+        await session.commit()
+    assert credentials.client_secret is not None
+    return client.client_id, credentials.client_secret
+
+
+def _http(framework: str, app: Any) -> httpx.AsyncClient:
+    if framework == "flask":
+        transport: httpx.AsyncBaseTransport = _FlaskTransport(app)
+    else:
+        transport = httpx.ASGITransport(app=app)
+    return httpx.AsyncClient(transport=transport, base_url="http://test")
+
+
+class _FlaskTransport(httpx.AsyncBaseTransport):
+    """Calls the WSGI app off the event loop, as a threaded server would."""
+
+    def __init__(self, app: Flask) -> None:
+        self.client = app.test_client()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        body = await request.aread()
+
+        def call() -> Any:
+            return self.client.open(
+                request.url.path,
+                method=request.method,
+                headers=dict(request.headers),
+                data=body,
+            )
+
+        response = await anyio.to_thread.run_sync(call)
+        return httpx.Response(
+            response.status_code,
+            headers=dict(response.headers),
+            content=response.data,
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_issued_token_is_committed(framework: str, engine: AsyncEngine) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+
+    async with _http(framework, _app(framework, factory)) as http:
+        reply = await http.post(
+            "/oauth/token",
+            data={"grant_type": "client_credentials", "scope": "read"},
+            auth=(client_id, secret),
+        )
+    assert reply.status_code == 200, reply.text
+
+    async with factory() as session:
+        tokens = (await session.scalars(select(OAuthAccessToken))).all()
+    assert len(tokens) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_concurrent_requests_get_their_own_session(
+    framework: str, engine: AsyncEngine
+) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+    statuses: list[int] = []
+
+    async with _http(framework, _app(framework, factory)) as http:
+
+        async def ask() -> None:
+            reply = await http.post(
+                "/oauth/token",
+                data={"grant_type": "client_credentials", "scope": "read"},
+                auth=(client_id, secret),
+            )
+            statuses.append(reply.status_code)
+
+        async with anyio.create_task_group() as group:
+            for _ in range(8):
+                group.start_soon(ask)
+
+    assert statuses == [200] * 8
+    async with factory() as session:
+        tokens = (await session.scalars(select(OAuthAccessToken))).all()
+    assert len(tokens) == 8
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_refused_replay_still_commits_the_revocation(
+    framework: str, engine: AsyncEngine
+) -> None:
+    """A refresh token coming back has leaked: its successor dies too."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+    first, first_hash = generate_token_hash_pair(HASH_KEY, prefix="nz_rt_")
+    async with factory() as session:
+        session.add(
+            OAuthRefreshToken(
+                token_hash=first_hash,
+                client_id=client_id,
+                subject_id="subject-1",
+                scope="read",
+                created_at=datetime.now(UTC),
+            )
+        )
+        await session.commit()
+
+    async with _http(framework, _app(framework, factory)) as http:
+
+        async def refresh(token: str) -> httpx.Response:
+            return await http.post(
+                "/oauth/token",
+                data={"grant_type": "refresh_token", "refresh_token": token},
+                auth=(client_id, secret),
+            )
+
+        rotated = await refresh(first)
+        assert rotated.status_code == 200, rotated.text
+        second = rotated.json()["refresh_token"]
+
+        replay = await refresh(first)
+        assert replay.status_code == 400
+        assert replay.json()["error"] == "invalid_grant"
+
+        assert (await refresh(second)).status_code == 400
+
+    async with factory() as session:
+        stored = (await session.scalars(select(OAuthRefreshToken))).all()
+    assert len(stored) == 2
+    assert all(token.revoked_at is not None for token in stored)

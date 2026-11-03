@@ -24,8 +24,12 @@ Example usage:
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import TYPE_CHECKING, Any
+
+from sqlalchemy.ext.asyncio import async_scoped_session
 
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
@@ -42,6 +46,37 @@ from neozen.storage.sqlalchemy.repositories import (
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+
+def request_sessions(session_factory: async_sessionmaker) -> async_scoped_session:
+    """A session proxy for long-lived repositories: one real session per task.
+
+    Build the OAuth repositories on it once at startup. Each request, which
+    runs in its own task, then gets its own session; `request_transaction`
+    ends it.
+    """
+    return async_scoped_session(session_factory, scopefunc=asyncio.current_task)
+
+
+def request_transaction(
+    sessions: async_scoped_session,
+) -> Callable[[], AbstractAsyncContextManager[None]]:
+    """The `transaction` for the OAuth routes, on `request_sessions`.
+
+    Commits when the work returns, so the reply never reports what a failed
+    commit lost. Rolls back on an exception. Either way the task's session
+    is closed.
+    """
+
+    @asynccontextmanager
+    async def transaction() -> AsyncIterator[None]:
+        try:
+            yield
+            await sessions.commit()
+        finally:
+            await sessions.remove()
+
+    return transaction
 
 
 class SessionServiceFactory:
