@@ -1,0 +1,106 @@
+"""The permission checks and session backend the framework adapters share."""
+
+from __future__ import annotations
+
+import dataclasses
+
+import pytest
+
+from neozen.core.authz import Permission
+from neozen.core.session import SessionNotFoundError
+from neozen.web.auth import AuthBackendBase
+from neozen.web.auth.permissions import (
+    check_user_permission,
+    check_user_permissions,
+    check_user_roles_any,
+)
+
+
+@dataclasses.dataclass
+class User:
+    roles: list[str] = dataclasses.field(default_factory=list)
+    permissions: list[str] = dataclasses.field(default_factory=list)
+
+
+class PolicyUser:
+    """A user deciding for itself, through `has_permission` and `has_role`."""
+
+    def has_permission(self, required: Permission) -> bool:
+        return required.resource == "report"
+
+    def has_role(self, name: str) -> bool:
+        return name == "auditor"
+
+
+class TestPermissions:
+    @pytest.mark.parametrize(
+        ("granted", "required", "allowed"),
+        [
+            ("article:edit", "article:edit", True),
+            ("article:*", "article:delete", True),
+            ("*:*", "user:delete", True),
+            ("article:edit", "article:delete", False),
+            ("article:edit", "user:edit", False),
+        ],
+    )
+    def test_permissions_attribute(
+        self, granted: str, required: str, allowed: bool
+    ) -> None:
+        user = User(permissions=[granted])
+        assert check_user_permission(user, required) is allowed
+
+    def test_has_permission_method_wins_over_the_attribute(self) -> None:
+        assert check_user_permission(PolicyUser(), "report:read")
+        assert not check_user_permission(PolicyUser(), "user:read")
+
+    def test_the_first_missing_permission_is_named(self) -> None:
+        user = User(permissions=["article:read"])
+        assert check_user_permissions(user, ["article:read"]) is None
+        missing = check_user_permissions(user, ["article:read", "article:edit"])
+        assert missing == "article:edit"
+
+    def test_any_of_the_roles_will_do(self) -> None:
+        assert check_user_roles_any(User(roles=["editor"]), ["admin", "editor"])
+        assert not check_user_roles_any(User(roles=["reader"]), ["admin", "editor"])
+        assert check_user_roles_any(PolicyUser(), ["auditor"])
+        assert not check_user_roles_any(object(), ["admin"])
+
+
+class OneTokenSessions:
+    """Knows the token "good"; revoking anything else is an error."""
+
+    def __init__(self) -> None:
+        self.revoked: list[str] = []
+
+    async def validate_session(self, token: str) -> str:
+        if token != "good":
+            raise SessionNotFoundError
+        return "the-session"
+
+    async def revoke_session_by_token(self, token: str) -> None:
+        if token != "good":
+            raise SessionNotFoundError
+        self.revoked.append(token)
+
+
+@pytest.mark.anyio
+class TestAuthBackend:
+    @pytest.fixture
+    def backend(self) -> AuthBackendBase:
+        async def no_subject(subject_id: str) -> None:
+            return None
+
+        return AuthBackendBase(OneTokenSessions(), no_subject)
+
+    async def test_an_invalid_token_gives_no_session(
+        self, backend: AuthBackendBase
+    ) -> None:
+        assert await backend.get_session("good") == "the-session"
+        assert await backend.get_session("bad") is None
+
+    async def test_revoking_an_unknown_session_is_quiet(
+        self, backend: AuthBackendBase
+    ) -> None:
+        await backend.revoke_session("bad")
+        await backend.revoke_session("good")
+        assert backend.session_service.revoked == ["good"]
