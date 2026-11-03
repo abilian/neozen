@@ -12,7 +12,7 @@ class AdminConfig:
 
     Attributes:
         db_url: SQLAlchemy database URL
-        secret_key: Secret key for session encryption
+        secret_key: Signs the console's CSRF tokens
         require_role: Role required to access admin (default: "admin")
         cookie_name: Session cookie name
         cookie_secure: Whether to set Secure flag on cookies

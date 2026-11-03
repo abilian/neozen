@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import StaticPool
 
+from neozen.config import ConfigError
 from neozen.serve import (
     BOOTSTRAP_NOTICE_BANNER,
     ServeConfig,
@@ -94,14 +95,45 @@ class TestServeConfig:
         )
         assert config.secret_key == "from-env"
 
-    def test_validate_warns_on_default_secret(self) -> None:
-        config = ServeConfig.from_env(env={})
-        warnings = config.validate()
-        assert any("NEOZEN_SECRET_KEY" in w for w in warnings)
+    @pytest.mark.parametrize("key", [None, "", "change-me-in-production"])
+    def test_refuses_to_run_without_a_real_secret(self, key: str | None) -> None:
+        env = {} if key is None else {"NEOZEN_SECRET_KEY": key}
+        with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY"):
+            build_serve_app(ServeConfig.from_env(env=env))
+
+    def test_validate_warns_on_a_short_secret(self) -> None:
+        config = ServeConfig.from_env(env={"NEOZEN_SECRET_KEY": "short"})
+        assert any("NEOZEN_SECRET_KEY" in w for w in config.validate())
 
     def test_validate_clean_with_real_secret(self) -> None:
-        config = ServeConfig.from_env(env={"NEOZEN_SECRET_KEY": "production-secret"})
+        config = ServeConfig.from_env(env={"NEOZEN_SECRET_KEY": "s" * 32})
         assert config.validate() == []
+
+    def test_missing_secret_file_stops_the_server(self, tmp_path: Path) -> None:
+        env = {"NEOZEN_SECRET_KEY_FILE": str(tmp_path / "nope")}
+        with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY_FILE"):
+            ServeConfig.from_env(env=env)
+
+    def test_neozen_toml_is_honoured_below_the_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "neozen.toml").write_text(
+            '[database]\nurl = "sqlite+aiosqlite:///from-toml.db"\n'
+            '[security]\nsecret_key = "from-toml"\n'
+            "[session]\ncookie_secure = false\n"
+        )
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("NEOZEN_DATABASE_URL", raising=False)
+        monkeypatch.delenv("NEOZEN_SECRET_KEY", raising=False)
+        monkeypatch.delenv("NEOZEN_CONFIG", raising=False)
+
+        config = ServeConfig.from_env()
+        assert config.db_url == "sqlite+aiosqlite:///from-toml.db"
+        assert config.secret_key == "from-toml"
+        assert config.cookie_secure is False
+
+        monkeypatch.setenv("NEOZEN_SECRET_KEY", "from-env")
+        assert ServeConfig.from_env().secret_key == "from-env"
 
     def test_validate_warns_on_bad_port(self) -> None:
         config = ServeConfig.from_env(

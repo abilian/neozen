@@ -17,13 +17,13 @@ from __future__ import annotations
 
 import os
 from logging.config import fileConfig
-from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 # The schema module imports every model, so Base.metadata is NeoZen's
 # whole schema.
+from neozen.config.runtime import database_url, env_or_file
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.schema import VERSION_TABLE, adopt_legacy_version_table
 
@@ -40,21 +40,14 @@ def _get_url() -> str:
     # 0. upgrade_schema(url)
     if url := config.attributes.get("url"):
         return _to_sync_url(url)
-    # 1. NEOZEN_DATABASE_URL_FILE (secret mount)
-    file_var = os.environ.get("NEOZEN_DATABASE_URL_FILE")
-    if file_var:
-        path = Path(file_var)
-        if path.is_file():
-            return _to_sync_url(path.read_text(encoding="utf-8").strip())
-    # 2. NEOZEN_DATABASE_URL
-    env_url = os.environ.get("NEOZEN_DATABASE_URL")
-    if env_url:
+    # 1. The environment
+    if env_url := env_or_file(os.environ, "NEOZEN_DATABASE_URL"):
         return _to_sync_url(env_url)
-    # 3. Fallback to alembic.ini sqlalchemy.url (usually empty)
-    ini_url = config.get_main_option("sqlalchemy.url")
-    if ini_url:
+    # 2. alembic.ini sqlalchemy.url (usually empty)
+    if ini_url := config.get_main_option("sqlalchemy.url"):
         return _to_sync_url(ini_url)
-    return "sqlite:///data/neozen.db"
+    # 3. neozen.toml or the default, as for `neozen serve` and the CLI
+    return _to_sync_url(database_url())
 
 
 def _to_sync_url(url: str) -> str:

@@ -35,7 +35,7 @@ services:
         condition: service_healthy
     environment:
       NEOZEN_DATABASE_URL: postgresql+asyncpg://neozen:${POSTGRES_PASSWORD:-neozen-dev-password}@postgres:5432/neozen
-      NEOZEN_SECRET_KEY: ${NEOZEN_SECRET_KEY:-change-me-in-production}
+      NEOZEN_SECRET_KEY: ${NEOZEN_SECRET_KEY:?Set NEOZEN_SECRET_KEY, for instance with openssl rand -hex 32}
       NEOZEN_BIND_HOST: 0.0.0.0
       NEOZEN_BIND_PORT: 8000
       NEOZEN_LOG_LEVEL: INFO

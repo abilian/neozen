@@ -54,7 +54,8 @@ neozen:
 secrets:
   existingSecret: ""
   # Inline values used only when existingSecret is empty.
-  secretKey: "change-me-in-production"
+  # Required: the server refuses to start without a real key.
+  secretKey: ""
   databaseUrl: "sqlite+aiosqlite:///data/neozen.db"
 
 # Liveness/readiness probe settings — usually fine as-is.

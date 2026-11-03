@@ -114,7 +114,7 @@ Have the proxy send `Strict-Transport-Security: max-age=31536000; includeSubDoma
 
 ### Real secret key
 
-Replace `change-me-in-production` with a real secret key:
+Generate a real secret key; `docker compose` and the server refuse to start without one:
 
 ```bash
 openssl rand -hex 32 > .env.secret
@@ -215,7 +215,7 @@ The migrations automatically translate async-driver URLs (`postgresql+asyncpg://
 | Environment variable | Default | Notes |
 |---|---|---|
 | `NEOZEN_DATABASE_URL` | `sqlite+aiosqlite:///data/neozen.db` | Async SQLAlchemy URL. The `_FILE` variant reads from a file. |
-| `NEOZEN_SECRET_KEY` | `change-me-in-production` | **Required in production**. Used for session HMAC and token hashing. The `_FILE` variant reads from a file. |
+| `NEOZEN_SECRET_KEY` | none | **Required**: the server refuses to start without it or with the old `change-me-in-production` placeholder. In `neozen serve` it signs the console's CSRF tokens. The `_FILE` variant reads from a file, and a path it can't read stops the server. |
 | `NEOZEN_BIND_HOST` | `0.0.0.0` | Bind interface for the HTTP server. |
 | `NEOZEN_BIND_PORT` | `8000` | Bind port. |
 | `NEOZEN_WORKERS` | `1` | Uvicorn worker processes. They share admin sign-ins through `NEOZEN_SESSION_DIR`; running several hosts is deferred to a future enterprise-focused release. |

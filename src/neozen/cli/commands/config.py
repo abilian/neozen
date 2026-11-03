@@ -58,11 +58,11 @@ def validate_command(args: argparse.Namespace) -> int:
         validate_config(config, require_secret_key=not args.skip_secret)
         print("Configuration is valid!")
         return 0
-    except ConfigError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
     except ConfigValidationError as e:
         print(str(e), file=sys.stderr)
+        return 1
+    except ConfigError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return 1
 
 
@@ -128,7 +128,7 @@ def _get_template(*, minimal: bool = False) -> str:
 
 [security]
 # REQUIRED: Generate with: python -c "import secrets; print(secrets.token_hex(32))"
-secret_key = "${NEOZEN_SECRET_KEY}"
+secret_key = "${NEOZEN_SECRET_KEY:}"
 
 [database]
 url = "sqlite+aiosqlite:///data/neozen.db"
@@ -224,7 +224,7 @@ scopes = ["user:email", "read:user"]
 
 [security]
 # REQUIRED: Generate with: python -c "import secrets; print(secrets.token_hex(32))"
-secret_key = "${NEOZEN_SECRET_KEY}"
+secret_key = "${NEOZEN_SECRET_KEY:}"
 
 # =============================================================================
 # Email

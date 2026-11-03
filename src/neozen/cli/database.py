@@ -6,7 +6,6 @@ Provides SQLite database initialization and access for CLI commands.
 from __future__ import annotations
 
 import asyncio
-import os
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import TracebackType
@@ -20,6 +19,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+from neozen.config.runtime import database_url, ensure_sqlite_directory
 from neozen.storage.sqlalchemy import Base
 
 # Default database location (relative to current working directory)
@@ -36,24 +36,14 @@ def get_database_url(db_path: Path | str | None = None) -> str:
     Returns:
         SQLAlchemy database URL.
     """
-    # Check environment variable first
-    env_url = os.environ.get("NEOZEN_DATABASE_URL")
-    if env_url:
-        return env_url
-
     if db_path is None:
-        db_path = DEFAULT_DB_PATH
-
-    if isinstance(db_path, str):
-        # If it looks like a URL, use it directly
-        if "://" in db_path:
-            return db_path
-        db_path = Path(db_path)
-
-    # Ensure parent directory exists
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-
-    return f"sqlite+aiosqlite:///{db_path}"
+        url = database_url()
+    elif "://" in str(db_path):
+        url = str(db_path)
+    else:
+        url = f"sqlite+aiosqlite:///{db_path}"
+    ensure_sqlite_directory(url)
+    return url
 
 
 async def init_database(db_url: str | None = None) -> AsyncEngine:

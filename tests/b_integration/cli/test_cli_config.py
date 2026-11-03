@@ -41,7 +41,9 @@ def test_the_template_validates_once_the_secret_is_set(
     main(["config", "init", *variant])
 
     assert main(["config", "validate"]) == 1
-    assert "NEOZEN_SECRET_KEY" in capsys.readouterr().err
+    assert "secret_key" in capsys.readouterr().err
+    assert main(["config", "validate", "--skip-secret"]) == 0
+    capsys.readouterr()
 
     monkeypatch.setenv("NEOZEN_SECRET_KEY", SECRET)
     assert main(["config", "validate"]) == 0

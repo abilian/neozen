@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from .exceptions import ConfigError
 from .types import NeoZenConfig, OAuthServerConfig
+from .validation import MIN_SECRET_KEY_LENGTH
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
@@ -172,6 +173,21 @@ class NeoZenFactory:
             self._key_manager = InMemoryKeyManager(self._oauth_server().jwt_algorithm)
         return self._key_manager
 
+    def _hash_key(self) -> str:
+        """The key behind token hashes and consent tokens.
+
+        `load_config` doesn't validate, and with an empty key anyone could
+        compute both.
+        """
+        key = self.config.security.secret_key or ""
+        if len(key) < MIN_SECRET_KEY_LENGTH:
+            msg = (
+                "security.secret_key must be at least "
+                f"{MIN_SECRET_KEY_LENGTH} characters"
+            )
+            raise ConfigError(msg)
+        return key
+
     def _issuer(self) -> str:
         issuer = self._oauth_server().issuer
         if not issuer:
@@ -219,7 +235,7 @@ class NeoZenFactory:
             authorization_code_repository=authorization_code_repository,
             access_token_repository=access_token_repository,
             refresh_token_repository=refresh_token_repository,
-            token_hash_key=self.config.security.secret_key,
+            token_hash_key=self._hash_key(),
             access_token_lifetime=cfg.access_token_lifetime,
             refresh_token_lifetime=cfg.refresh_token_lifetime,
             rotate_refresh_tokens=cfg.allow_refresh_token_rotation,
@@ -247,7 +263,7 @@ class NeoZenFactory:
             client_service=client_service,
             grant_repository=grant_repository,
             authorization_code_repository=authorization_code_repository,
-            code_hash_key=self.config.security.secret_key,
+            code_hash_key=self._hash_key(),
             code_lifetime=cfg.authorization_code_lifetime,
             require_pkce=cfg.require_pkce,
         )

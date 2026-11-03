@@ -21,7 +21,11 @@ def served(
     calls: list[tuple[Any, dict[str, Any]]] = []
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.append((app, kw)))
     monkeypatch.setenv("NEOZEN_SESSION_DIR", str(tmp_path / "sessions"))
-    monkeypatch.delenv("NEOZEN_BOOTSTRAP_ADMIN", raising=False)
+    monkeypatch.setenv("NEOZEN_SECRET_KEY", "s" * 32)
+    # `serve` sets this for its workers. Set first, so monkeypatch restores it:
+    # delenv alone records nothing when the variable is absent.
+    monkeypatch.setenv("NEOZEN_BOOTSTRAP_ADMIN", "true")
+    monkeypatch.delenv("NEOZEN_BOOTSTRAP_ADMIN")
     return calls
 
 

@@ -115,6 +115,8 @@ from neozen.admin.routes.users import (
 )
 from neozen.admin.services import AdminService
 from neozen.admin.web import get_admin_service, get_templates
+from neozen.config.exceptions import ConfigError
+from neozen.config.runtime import database_url, env_or_file
 from neozen.core.security import InMemoryRateLimitStore, RateLimitConfig, RateLimiter
 from neozen.storage.sqlalchemy.schema import prepare_schema
 
@@ -273,14 +275,11 @@ def create_admin_app(
         Configured Litestar application
     """
     if config is None:
-        config = AdminConfig(
-            db_url=os.environ.get(
-                "NEOZEN_DATABASE_URL", "sqlite+aiosqlite:///data/neozen.db"
-            ),
-            secret_key=os.environ.get(
-                "NEOZEN_SECRET_KEY", "admin-secret-key-change-me"
-            ),
-        )
+        secret_key = env_or_file(os.environ, "NEOZEN_SECRET_KEY")
+        if not secret_key:
+            msg = "Set NEOZEN_SECRET_KEY, or pass an AdminConfig."
+            raise ConfigError(msg)
+        config = AdminConfig(db_url=database_url(), secret_key=secret_key)
 
     engine = create_async_engine(config.db_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
