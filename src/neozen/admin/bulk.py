@@ -19,16 +19,12 @@ import re
 import typing
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
 
 from advanced_alchemy.exceptions import RepositoryError
 from sqlalchemy.exc import SQLAlchemyError
 
+from neozen.admin.services import AdminService, LastSuperadminError
 from neozen.storage.base import DoesNotExist
-
-if TYPE_CHECKING:
-    from neozen.admin.services import AdminService
-
 
 # =============================================================================
 # Result types
@@ -163,12 +159,14 @@ def validate_row(row: dict[str, str]) -> tuple[str, dict[str, typing.Any]]:
         msg = f"invalid username: {username!r}"
         raise ValueError(msg)
 
-    fields: dict[str, typing.Any] = {
-        "email": email,
-        "username": username,
-        "is_active": _parse_bool(row.get("is_active"), default=True),
-        "is_verified": _parse_bool(row.get("is_verified"), default=False),
-    }
+    fields: dict[str, typing.Any] = {"email": email, "username": username}
+    # A column the file doesn't have says nothing about an existing subject:
+    # renaming users mustn't reactivate them. New subjects get the model's
+    # defaults.
+    if row.get("is_active") not in {None, ""}:
+        fields["is_active"] = _parse_bool(row["is_active"], default=True)
+    if row.get("is_verified") not in {None, ""}:
+        fields["is_verified"] = _parse_bool(row["is_verified"], default=False)
     return email, fields
 
 
@@ -339,7 +337,7 @@ async def _row_outcome(
                 subject = await service.update_subject(existing.id, **fields)
             else:
                 subject = await service.create_subject(**fields)
-    except (RepositoryError, SQLAlchemyError) as e:
+    except (RepositoryError, SQLAlchemyError, LastSuperadminError) as e:
         verb = "update" if existing else "create"
         return outcome(BulkRowStatus.FAILED, error=f"{verb} failed: {e}")
     return outcome(status, subject.id)

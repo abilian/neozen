@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from litestar import Request, Response
 from litestar.connection import ASGIConnection
@@ -19,7 +19,8 @@ from litestar.middleware.session.server_side import (
 )
 from litestar.status_codes import HTTP_303_SEE_OTHER
 
-from neozen.admin.services import AdminService
+from neozen.admin.services import SUPERUSER_ROLE, AdminService
+from neozen.core.authz.models import Permission, ScopeType
 from neozen.storage import DoesNotExist
 
 if TYPE_CHECKING:
@@ -58,10 +59,6 @@ class AdminUser:
         return self.role == AdminRole.SUPERADMIN
 
 
-# NeoZen role that grants full admin console access (see BUILTIN_ROLES).
-SUPERUSER_ROLE = "superuser"
-
-
 def admin_role_for(role_names: Collection[str], require_role: str) -> AdminRole | None:
     """Map a subject's NeoZen role names to an admin console role.
 
@@ -86,7 +83,11 @@ async def admin_for_subject(
     """The admin console identity of `subject`, or None if it has no access."""
     if not subject.is_active:
         return None
-    roles = await service.get_subject_roles(subject.id)
+    # Only live, global grants open the console: a role on one team, or one
+    # that has expired, doesn't.
+    roles = await service.role_service.get_subject_roles(
+        subject.id, scope_type=ScopeType.GLOBAL
+    )
     role = admin_role_for({r.name for r in roles}, require_role)
     if role is None:
         return None
@@ -249,22 +250,31 @@ class AdminAuthMiddleware(AbstractAuthenticationMiddleware):
         admin_data = connection.session.get(ADMIN_SESSION_KEY)
         if not admin_data:
             raise NotAuthorizedException(detail="Not authenticated")
-
-        # Reload the subject so deactivation and role changes apply at once.
-        state = connection.app.state
-        async with state.session_factory() as session:
-            service = AdminService(session)
-            try:
-                subject = await service.subject_repo.get_one_by(id=admin_data["id"])
-            except DoesNotExist as e:
-                raise NotAuthorizedException(detail="Unknown admin") from e
-            admin = await admin_for_subject(service, subject, state.config.require_role)
+        admin = await reload_admin(connection, admin_data)
         if admin is None:
-            raise NotAuthorizedException(detail="No admin access")
-        # A password changed since sign-in ends every other session.
-        if admin.password_stamp != admin_data.get("password_stamp"):
-            raise NotAuthorizedException(detail="Password changed")
+            raise NotAuthorizedException(detail="Admin session ended")
         return AuthenticationResult(user=admin, auth=None)
+
+
+async def reload_admin(
+    connection: ASGIConnection, admin_data: dict[str, Any]
+) -> AdminUser | None:
+    """The session's admin as of now, or None if they may no longer be one.
+
+    Deactivation and role changes apply at once, and a password changed
+    since sign-in ends every other session.
+    """
+    state = connection.app.state
+    async with state.session_factory() as session:
+        service = AdminService(session)
+        try:
+            subject = await service.subject_repo.get_one_by(id=admin_data["id"])
+        except DoesNotExist:
+            return None
+        admin = await admin_for_subject(service, subject, state.config.require_role)
+    if admin is None or admin.password_stamp != admin_data.get("password_stamp"):
+        return None
+    return admin
 
 
 def redirect_to_login_handler(
@@ -312,6 +322,34 @@ def require_superadmin_for_role(admin: AdminUser | None, role_name: str) -> None
         require_superadmin(admin)
 
 
+async def require_power_to_grant(
+    service: AdminService, admin: AdminUser | None, role_name: str
+) -> None:
+    """Refuse a plain admin a role granting more than they hold themselves.
+
+    Whatever it is called: a custom role with ``*:*`` is ``superuser`` in
+    all but name. An unknown role is left to the caller, which reports it.
+    """
+    require_superadmin_for_role(admin, role_name)
+    if admin is None or admin.is_superadmin:
+        return
+    try:
+        role = await service.get_role(role_name)
+    except DoesNotExist:
+        return
+    held = [
+        Permission.parse(permission)
+        for mine in await service.role_service.get_subject_roles(
+            admin.id, scope_type=ScopeType.GLOBAL
+        )
+        for permission in mine.permissions
+    ]
+    for wanted in map(Permission.parse, role.get_permissions_list()):
+        if not any(permission.matches(wanted) for permission in held):
+            msg = f"Role '{role_name}' grants {wanted}, which you don't hold."
+            raise PermissionDeniedException(msg)
+
+
 __all__ = [
     "ADMIN_SESSION_KEY",
     "SUPERUSER_ROLE",
@@ -328,7 +366,9 @@ __all__ = [
     "password_stamp",
     "redirect_to_login",
     "redirect_to_login_handler",
+    "reload_admin",
     "require_power_over",
+    "require_power_to_grant",
     "require_superadmin",
     "require_superadmin_for_role",
     "set_current_admin",

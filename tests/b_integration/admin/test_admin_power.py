@@ -1,0 +1,245 @@
+"""Who may use the console, and what a plain admin can't do."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from litestar import Litestar
+from litestar.testing import TestClient
+
+from neozen.admin import AdminConfig, create_admin_app
+from neozen.admin.bulk import import_subjects_from_csv
+from neozen.admin.services import AdminService
+from neozen.storage.sqlalchemy.models import Session
+
+from .conftest import admin_client, superadmin_client
+
+
+@pytest.fixture
+def app() -> Litestar:
+    return create_admin_app(
+        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+    )
+
+
+class TestWhoGetsIn:
+    @pytest.mark.parametrize(
+        "assignment",
+        [
+            {"expires_at": datetime.now(UTC) - timedelta(days=1)},
+            {"scope_type": "team", "scope_id": "team-a"},
+        ],
+        ids=["expired", "scoped"],
+    )
+    def test_only_live_global_roles_open_the_console(
+        self, app: Litestar, assignment: dict[str, Any]
+    ) -> None:
+        holder = superadmin_client(app)
+        with holder as client:
+            assert client.get("/users", follow_redirects=False).status_code == 200
+
+            async def narrow(service: AdminService) -> None:
+                [granted] = await service.role_assignment_repo.get_many_by(
+                    subject_id=holder.subject_id
+                )
+                await service.role_assignment_repo.update_obj(granted, **assignment)
+
+            _run(client, app, narrow)
+            response = client.get("/users", follow_redirects=False)
+
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login"
+
+    def test_ended_session_reaches_the_login_page(self, app: Litestar) -> None:
+        """A deactivated admin used to bounce between /login and / forever."""
+        holder = superadmin_client(app)
+        with holder as client:
+
+            async def deactivate(service: AdminService) -> None:
+                subject = await service.subject_repo.get_one_by(id=holder.subject_id)
+                await service.subject_repo.update_obj(subject, is_active=False)
+
+            _run(client, app, deactivate)
+
+            assert client.get("/users", follow_redirects=False).status_code == 303
+            response = client.get("/login", follow_redirects=False)
+
+        assert response.status_code == 200
+        assert "password" in response.text
+
+
+def _run(client: TestClient, app: Litestar, work: Any) -> Any:
+    """Run `work` on the app's own database, from the test's thread."""
+    with client.portal() as portal:
+        return portal.call(_commit, app, work)
+
+
+async def _commit(app: Litestar, work: Callable[[AdminService], Awaitable[Any]]) -> Any:
+    async with app.state.session_factory() as session:
+        result = await work(AdminService(session))
+        await session.commit()
+        return result
+
+
+class TestLastSuperadmin:
+    @pytest.mark.parametrize(
+        ("path", "flash"),
+        [
+            ("/users/{id}/deactivate", "last active superadmin"),
+            ("/users/{id}/delete", "last active superadmin"),
+            ("/users/{id}/roles/superuser/remove", "last active superadmin"),
+        ],
+    )
+    def test_is_kept(self, app: Litestar, path: str, flash: str) -> None:
+        holder = superadmin_client(app)
+        with holder as client:
+            response = client.post(path.format(id=holder.subject_id))
+
+            assert flash in response.text
+            assert client.get("/users", follow_redirects=False).status_code == 200
+
+    def test_can_go_once_there_is_another(self, app: Litestar) -> None:
+        holder = superadmin_client(app)
+        with holder as client:
+
+            async def appoint(service: AdminService) -> None:
+                other = await service.create_subject(email="other@example.com")
+                await service.assign_role_to_subject(other.id, "superuser")
+
+            _run(client, app, appoint)
+            client.post(f"/users/{holder.subject_id}/roles/superuser/remove")
+
+            response = client.get("/users", follow_redirects=False)
+
+        assert response.status_code == 303
+
+    def test_an_inactive_one_does_not_count(self, app: Litestar) -> None:
+        holder = superadmin_client(app)
+        with holder as client:
+
+            async def appoint(service: AdminService) -> None:
+                other = await service.create_subject(
+                    email="other@example.com", is_active=False
+                )
+                await service.assign_role_to_subject(other.id, "superuser")
+
+            _run(client, app, appoint)
+            response = client.post(f"/users/{holder.subject_id}/deactivate")
+
+        assert "last active superadmin" in response.text
+
+    def test_import_cannot_deactivate_them(self, app: Litestar) -> None:
+        holder = superadmin_client(app)
+        with holder as client:
+
+            async def run(service: AdminService) -> Any:
+                return await import_subjects_from_csv(
+                    service,
+                    "email,is_active\nadmin@example.com,false\n",
+                    update_existing=True,
+                )
+
+            result = _run(client, app, run)
+
+            assert result.failed == 1
+            assert client.get("/users", follow_redirects=False).status_code == 200
+
+
+class TestPlainAdmin:
+    def _superuser_with_session(self, app: Litestar, client: TestClient) -> str:
+        async def run(service: AdminService) -> str:
+            boss = await service.create_subject(email="boss@example.com")
+            await service.assign_role_to_subject(boss.id, "superuser")
+            now = datetime.now(UTC)
+            session = Session(
+                token_hash="boss-session",
+                subject_id=boss.id,
+                created_at=now,
+                expires_at=now + timedelta(days=1),
+                last_activity_at=now,
+            )
+            service.session.add(session)
+            return session.token_hash
+
+        return _run(client, app, run)
+
+    def test_cannot_revoke_a_superadmins_session(self, app: Litestar) -> None:
+        with admin_client(app) as client:
+            token_hash = self._superuser_with_session(app, client)
+
+            response = client.post(f"/sessions/{token_hash}/revoke")
+
+            async def still_live(service: AdminService) -> bool:
+                session = await service.session_repo.get_one_by(token_hash=token_hash)
+                return session.revoked_at is None
+
+            assert _run(client, app, still_live)
+        assert response.status_code == 403
+
+    def _custom_role(self, app: Litestar, client: TestClient, permissions: str) -> None:
+        async def run(service: AdminService) -> None:
+            await service.create_role("custom", permissions=permissions.split())
+
+        _run(client, app, run)
+
+    def test_cannot_grant_a_role_stronger_than_their_own(self, app: Litestar) -> None:
+        holder = admin_client(app)
+        with holder as client:
+            self._custom_role(app, client, "*:*")
+
+            response = client.post(
+                f"/users/{holder.subject_id}/roles/add", data={"role_name": "custom"}
+            )
+        assert response.status_code == 403
+
+    def test_can_grant_what_they_hold(self, app: Litestar) -> None:
+        holder = admin_client(app)
+        with holder as client:
+            self._custom_role(app, client, "user:read")
+
+            response = client.post(
+                f"/users/{holder.subject_id}/roles/add", data={"role_name": "custom"}
+            )
+        assert "assigned successfully" in response.text
+
+    @pytest.mark.parametrize("role", ["superuser", "custom"])
+    def test_cannot_attach_a_stronger_role_to_a_group(
+        self, app: Litestar, role: str
+    ) -> None:
+        with admin_client(app) as client:
+            self._custom_role(app, client, "*:*")
+
+            async def group(service: AdminService) -> str:
+                return (await service.create_group(name="g")).id
+
+            group_id = _run(client, app, group)
+            response = client.post(
+                f"/groups/{group_id}/roles/add", data={"role_name": role}
+            )
+        assert response.status_code == 403
+
+
+class TestImportKeepsWhatTheFileDoesNotSay:
+    @pytest.mark.parametrize("flags", [{"is_active": False}, {"is_verified": True}])
+    def test_absent_columns_change_nothing(
+        self, app: Litestar, flags: dict[str, bool]
+    ) -> None:
+        with superadmin_client(app) as client:
+
+            async def run(service: AdminService) -> Any:
+                alice = await service.create_subject(email="alice@example.com", **flags)
+                await import_subjects_from_csv(
+                    service,
+                    "email,username\nalice@example.com,alice2\n",
+                    update_existing=True,
+                )
+                return await service.get_subject(alice.id)
+
+            alice = _run(client, app, run)
+
+        assert alice.username == "alice2"
+        for name, value in flags.items():
+            assert getattr(alice, name) is value

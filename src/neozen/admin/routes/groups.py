@@ -5,9 +5,7 @@ from __future__ import annotations
 from litestar import Request, Response, get, post
 from litestar.params import FromPath
 
-from neozen.admin.auth import (
-    get_current_admin,
-)
+from neozen.admin.auth import get_current_admin, require_power_to_grant
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
     ADMIN_ERRORS,
@@ -145,6 +143,7 @@ async def add_group_role(
         return redirect(f"/groups/{group_id}?tab=roles")
 
     admin = get_current_admin(request)
+    await require_power_to_grant(service, admin, role_name)
     try:
         await service.assign_role_to_group(
             group_id, role_name, granted_by=admin.id if admin else None

@@ -63,8 +63,8 @@ class TestValidateRow:
         assert email == "alice@example.com"
         assert fields["email"] == "alice@example.com"
         assert fields["username"] is None
-        assert fields["is_active"] is True
-        assert fields["is_verified"] is False
+        assert "is_active" not in fields
+        assert "is_verified" not in fields
 
     def test_valid_full(self) -> None:
         email, fields = validate_row({
@@ -93,6 +93,10 @@ class TestValidateRow:
                 "username": "has spaces",
             })
 
+    def test_empty_cell_says_nothing(self) -> None:
+        _, fields = validate_row({"email": "a@b.com", "is_active": ""})
+        assert "is_active" not in fields
+
     def test_boolean_variants(self) -> None:
         for value, expected in [
             ("true", True),
@@ -104,7 +108,6 @@ class TestValidateRow:
             ("False", False),
             ("no", False),
             ("0", False),
-            ("", True),  # default for is_active
         ]:
             _, fields = validate_row({
                 "email": "a@b.com",

@@ -5,6 +5,7 @@ from __future__ import annotations
 from litestar import Request, Response, get, post
 from litestar.params import FromPath
 
+from neozen.admin.auth import get_current_admin, require_power_over
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
     ADMIN_ERRORS,
@@ -47,6 +48,8 @@ async def revoke_session(
 ) -> Response:
     """Revoke a session."""
     try:
+        owner = await service.get_session_owner(token_hash)
+        await require_power_over(service, get_current_admin(request), owner)
         await service.revoke_session(token_hash)
         await commit_audited(request, service)
         flash(request, "Session revoked successfully.", "success")

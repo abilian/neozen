@@ -13,6 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
+from neozen.core.authz.models import ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import (
@@ -195,6 +196,17 @@ class PaginatedResult:
     @property
     def total_pages(self) -> int:
         return -(-self.total // self.per_page) if self.per_page > 0 else 0
+
+
+# NeoZen role that grants full admin console access (see BUILTIN_ROLES).
+SUPERUSER_ROLE = "superuser"
+
+
+class LastSuperadminError(ValueError):
+    """The change would leave nobody able to administer the console."""
+
+    def __init__(self) -> None:
+        super().__init__("This is the last active superadmin; appoint another first.")
 
 
 class AdminService:
@@ -438,6 +450,8 @@ class AdminService:
             The updated subject
         """
         subject = await self.get_subject(subject_id)
+        if is_active is False:
+            await self._keep_a_superadmin(subject_id)
 
         updates: dict[str, Any] = {}
         if email is not None:
@@ -462,6 +476,7 @@ class AdminService:
             subject_id: The subject ID
         """
         subject = await self.get_subject(subject_id)
+        await self._keep_a_superadmin(subject_id)
         await self.subject_repo.delete(subject)
 
     async def get_subject_sessions(
@@ -555,11 +570,38 @@ class AdminService:
             role_name: The role name
         """
         role = await self.get_role(role_name)
+        if role_name == SUPERUSER_ROLE:
+            await self._keep_a_superadmin(subject_id)
         assignments = await self.role_assignment_repo.get_many_by(
             subject_id=subject_id, role_id=role.id
         )
         for assignment in assignments:
             await self.role_assignment_repo.delete(assignment)
+
+    async def _keep_a_superadmin(self, leaving_subject_id: str) -> None:
+        """Refuse to remove the last active superadmin.
+
+        Recovering from that takes the command line: the first-run admin is
+        only created on an empty database.
+        """
+        now = datetime.now(UTC)
+        stmt = (
+            select(Subject.id)
+            .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
+            .join(Role, Role.id == RoleAssignment.role_id)
+            .where(
+                Role.name == SUPERUSER_ROLE,
+                Subject.is_active.is_(True),
+                RoleAssignment.scope_type == ScopeType.GLOBAL,
+                or_(
+                    RoleAssignment.expires_at.is_(None), RoleAssignment.expires_at > now
+                ),
+            )
+            .distinct()
+        )
+        superadmins = set((await self.session.scalars(stmt)).all())
+        if superadmins == {leaving_subject_id}:
+            raise LastSuperadminError
 
     # -------------------------------------------------------------------------
     # Role Management
@@ -905,6 +947,11 @@ class AdminService:
         """
         session = await self.session_repo.get_one_by(token_hash=token_hash)
         await self.session_repo.update_obj(session, revoked_at=datetime.now(UTC))
+
+    async def get_session_owner(self, token_hash: str) -> str:
+        """The subject a session belongs to."""
+        session = await self.session_repo.get_one_by(token_hash=token_hash)
+        return session.subject_id
 
     # -------------------------------------------------------------------------
     # Group Management

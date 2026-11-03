@@ -16,6 +16,7 @@ from neozen.admin.auth import (
     clear_current_admin,
     get_current_admin,
     password_stamp,
+    reload_admin,
     set_current_admin,
 )
 from neozen.admin.config import AdminConfig
@@ -72,11 +73,11 @@ async def _authenticate_admin(
     return await admin_for_subject(service, subject, require_role)
 
 
-@get("/login", sync_to_thread=False, exclude_from_auth=True)
-def login_page(request: Request) -> Response:
-    """Show login page."""
-    # If already logged in, redirect to dashboard (the middleware checks it)
-    if ADMIN_SESSION_KEY in request.session:
+@get("/login", exclude_from_auth=True)
+async def login_page(request: Request) -> Response:
+    """Show login page, unless the session is still that of an admin."""
+    admin_data = request.session.get(ADMIN_SESSION_KEY)
+    if admin_data and await reload_admin(request, admin_data):
         return redirect("/")
     return render_template(request, "auth/login.html")
 

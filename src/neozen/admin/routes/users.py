@@ -10,6 +10,7 @@ from neozen.admin.auth import (
     get_current_admin,
     get_impersonation,
     require_power_over,
+    require_power_to_grant,
     require_superadmin,
     require_superadmin_for_role,
     start_impersonation,
@@ -221,7 +222,7 @@ async def add_user_role(
         return redirect(f"/users/{user_id}?tab=roles")
 
     admin = get_current_admin(request)
-    require_superadmin_for_role(admin, role_name)
+    await require_power_to_grant(service, admin, role_name)
     await require_power_over(service, admin, user_id)
     try:
         await service.assign_role_to_subject(
