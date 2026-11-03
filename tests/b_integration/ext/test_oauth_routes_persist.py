@@ -7,7 +7,7 @@ is visible to the next request and to other workers.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,13 +29,23 @@ from starlette.routing import Mount
 
 from neozen.core.crypto import generate_token_hash_pair
 from neozen.core.oauth.client_service import OAuthClientService
+from neozen.core.oauth.exceptions import SubjectInactiveError
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.ext.flask.oauth import create_oauth_blueprint
 from neozen.ext.litestar.oauth import create_oauth_router
 from neozen.ext.starlette.oauth import create_oauth_routes
-from neozen.storage.sqlalchemy import request_sessions, request_transaction
+from neozen.storage.sqlalchemy import (
+    ActiveSubjects,
+    Subject,
+    request_sessions,
+    request_transaction,
+)
 from neozen.storage.sqlalchemy.base import Base
-from neozen.storage.sqlalchemy.oauth_models import OAuthAccessToken, OAuthRefreshToken
+from neozen.storage.sqlalchemy.oauth_models import (
+    OAuthAccessToken,
+    OAuthClient,
+    OAuthRefreshToken,
+)
 from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthAccessTokenRepository,
     OAuthAuthorizationCodeRepository,
@@ -67,6 +77,7 @@ def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> A
         OAuthAccessTokenRepository(session=sessions),
         OAuthRefreshTokenRepository(session=sessions),
         token_hash_key=HASH_KEY,
+        subject_status=None,
     )
     transaction = request_transaction(sessions)
     if framework == "litestar":
@@ -232,3 +243,94 @@ async def test_refused_replay_still_commits_the_revocation(
         stored = (await session.scalars(select(OAuthRefreshToken))).all()
     assert len(stored) == 2
     assert all(token.revoked_at is not None for token in stored)
+
+
+@pytest.mark.anyio
+async def test_a_deactivated_subject_loses_its_tokens(engine: AsyncEngine) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, _ = await _create_client(factory)
+    now = datetime.now(UTC)
+    access, access_hash = generate_token_hash_pair(HASH_KEY, prefix="nz_at_")
+    refresh, refresh_hash = generate_token_hash_pair(HASH_KEY, prefix="nz_rt_")
+    async with factory() as session:
+        subject = Subject(id="s1", email="s1@example.com", is_active=True)
+        session.add(subject)
+        session.add(
+            OAuthAccessToken(
+                token_hash=access_hash,
+                client_id=client_id,
+                subject_id="s1",
+                scope="read",
+                created_at=now,
+                expires_at=now + timedelta(hours=1),
+            )
+        )
+        session.add(
+            OAuthRefreshToken(
+                token_hash=refresh_hash,
+                client_id=client_id,
+                subject_id="s1",
+                scope="read",
+                created_at=now,
+            )
+        )
+        await session.commit()
+
+    async with factory() as session:
+        service = OAuthTokenService(
+            OAuthClientRepository(session=session),
+            OAuthAuthorizationCodeRepository(session=session),
+            OAuthAccessTokenRepository(session=session),
+            OAuthRefreshTokenRepository(session=session),
+            token_hash_key=HASH_KEY,
+            subject_status=ActiveSubjects(factory),
+        )
+        assert (await service.introspect_access_token(access))["active"] is True
+
+        async with factory() as other:
+            stored = await other.get(Subject, "s1")
+            stored.is_active = False
+            await other.commit()
+
+        assert await service.introspect_access_token(access) == {"active": False}
+        assert await service.introspect_refresh_token(refresh) == {"active": False}
+        with pytest.raises(SubjectInactiveError):
+            await service.validate_refresh_token(refresh, client_id)
+
+
+@pytest.mark.anyio
+async def test_a_deactivated_clients_tokens_introspect_as_inactive(
+    engine: AsyncEngine,
+) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, _ = await _create_client(factory)
+    now = datetime.now(UTC)
+    access, access_hash = generate_token_hash_pair(HASH_KEY, prefix="nz_at_")
+    async with factory() as session:
+        session.add(
+            OAuthAccessToken(
+                token_hash=access_hash,
+                client_id=client_id,
+                subject_id=client_id,
+                scope="read",
+                created_at=now,
+                expires_at=now + timedelta(hours=1),
+            )
+        )
+        await session.commit()
+
+        service = OAuthTokenService(
+            OAuthClientRepository(session=session),
+            OAuthAuthorizationCodeRepository(session=session),
+            OAuthAccessTokenRepository(session=session),
+            OAuthRefreshTokenRepository(session=session),
+            token_hash_key=HASH_KEY,
+            subject_status=None,
+        )
+        assert (await service.introspect_access_token(access))["active"] is True
+
+        client = await session.get(OAuthClient, client_id)
+        client.is_active = False
+        await session.flush()
+
+        assert await service.introspect_access_token(access) == {"active": False}

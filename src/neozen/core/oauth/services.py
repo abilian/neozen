@@ -110,16 +110,17 @@ class OAuthTokenService[
         access_token_lifetime: timedelta = timedelta(hours=1),
         refresh_token_lifetime: timedelta | None = timedelta(days=30),
         rotate_refresh_tokens: bool = True,
-        subject_status: SubjectStatusProtocol | None = None,
+        subject_status: SubjectStatusProtocol | None,
         access_token_signer: JWTAccessTokenSigner | None = None,
     ) -> None:
         """Initialize the token service.
 
-        `subject_status`, when set, is asked at each authorization code
-        exchange and refresh whether the subject is still active; a
-        disabled subject gets `SubjectInactiveError` (`invalid_grant` at
-        the token endpoint). Without it, tokens keep refreshing for a
-        disabled account until they expire.
+        `subject_status` is asked at each authorization code exchange,
+        refresh and introspection whether the subject is still active; a
+        disabled subject gets `SubjectInactiveError` (`invalid_grant` at the
+        token endpoint), and its tokens introspect as inactive. It is
+        required: pass None only if nothing can disable a subject, since
+        tokens then keep refreshing for a disabled account.
         """
         self.client_repository = client_repository
         self.authorization_code_repository = authorization_code_repository
@@ -179,6 +180,26 @@ class OAuthTokenService[
             str(subject_id), client_id=client_id
         ):
             raise SubjectInactiveError
+
+    async def _parties_active(self, token: OAT | ORT) -> bool:
+        """Whether the client and subject a token was issued to are still active.
+
+        Deactivating either doesn't touch its tokens, which resource servers
+        learn about here.
+        """
+        try:
+            client = await self.client_repository.get_one_by(client_id=token.client_id)
+        except DoesNotExist:
+            return False
+        if not client.is_active:
+            return False
+        if token.subject_id == token.client_id:  # client_credentials
+            return True
+        try:
+            await self._check_subject_active(token.subject_id, token.client_id)
+        except SubjectInactiveError:
+            return False
+        return True
 
     async def get_client(self, client_id: str) -> OC:
         """Get OAuth client by ID.
@@ -570,7 +591,7 @@ class OAuthTokenService[
         now = datetime.now(UTC)
         is_active = stored.revoked_at is None and ensure_utc(stored.expires_at) > now
 
-        if not is_active:
+        if not is_active or not await self._parties_active(stored):
             return {"active": False}
 
         return {
@@ -609,7 +630,7 @@ class OAuthTokenService[
         if stored.expires_at:
             is_active = is_active and ensure_utc(stored.expires_at) > now
 
-        if not is_active:
+        if not is_active or not await self._parties_active(stored):
             return {"active": False}
 
         result: dict[str, typing.Any] = {

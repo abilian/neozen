@@ -124,7 +124,7 @@ class SubjectEmailLookupAdapter:
             repo = SubjectRepository(session=s)
             try:
                 subject = await repo.get_one_by(id=subject_id)
-                return subject.email
+                return subject.email if subject.is_active else None
             except DoesNotExist:
                 return None
 

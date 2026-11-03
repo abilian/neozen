@@ -82,6 +82,7 @@ def test_access_token_verifies_against_served_jwks(
         MockStorage(MockOAuthAuthorizationCode),
         MockStorage(MockOAuthAccessToken),
         MockStorage(MockOAuthRefreshToken),
+        subject_status=None,
     )
     result = anyio.run(
         service.issue_client_credentials_token, MockOAuthClient(client_id="app"), "read"

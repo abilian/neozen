@@ -247,6 +247,10 @@ class EmailOTPFactor:
         if not hmac.compare_digest(record.code_hash, expected_hash):
             return False
 
+        # An account disabled since the email was sent.
+        if await self.subject_email_lookup.get_email(subject_id) is None:
+            return False
+
         # Of two concurrent requests with the right code, one gets through.
         if not await self.code_repository.mark_used(record.id, now):
             return False

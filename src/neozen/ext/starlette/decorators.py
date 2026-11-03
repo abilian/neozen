@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from neozen.web.auth.responses import forbidden_body, unauthorized_body
 
-from .helpers import is_authenticated
+from .helpers import get_current_user
 
 if typing.TYPE_CHECKING:
     pass
@@ -61,7 +61,8 @@ def login_required(
         async def decorated_function(
             request: Request, *args: typing.Any, **kwargs: typing.Any
         ) -> Response:
-            if not is_authenticated(request):
+            # The subject too, not just the session: it may have been deactivated.
+            if await get_current_user(request) is None:
                 # Custom handler takes precedence
                 if on_unauthorized is not None:
                     return await on_unauthorized(request)

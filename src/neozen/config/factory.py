@@ -24,7 +24,7 @@ if TYPE_CHECKING:
         OAuthGrantModel,
         OAuthRefreshTokenModel,
     )
-    from neozen.core.oauth.services import OAuthTokenService
+    from neozen.core.oauth.services import OAuthTokenService, SubjectStatusProtocol
     from neozen.core.oidc.discovery import OIDCProviderMetadata
     from neozen.core.oidc.id_token import IDTokenGenerator
     from neozen.core.oidc.keys import KeyManager
@@ -190,6 +190,8 @@ class NeoZenFactory:
         authorization_code_repository: RepositoryProtocol[OAC],
         access_token_repository: RepositoryProtocol[OAT],
         refresh_token_repository: RepositoryProtocol[ORT],
+        *,
+        subject_status: SubjectStatusProtocol | None,
     ) -> OAuthTokenService[OC, OAC, OAT, ORT]:
         """Create the token service with the configured lifetimes and rotation.
 
@@ -221,6 +223,7 @@ class NeoZenFactory:
             access_token_lifetime=cfg.access_token_lifetime,
             refresh_token_lifetime=cfg.refresh_token_lifetime,
             rotate_refresh_tokens=cfg.allow_refresh_token_rotation,
+            subject_status=subject_status,
             access_token_signer=signer,
         )
 

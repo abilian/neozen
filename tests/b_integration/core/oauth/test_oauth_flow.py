@@ -97,6 +97,7 @@ def token_service(
         access_token_repository=access_token_repo,
         refresh_token_repository=refresh_token_repo,
         token_hash_key=TOKEN_HASH_KEY,
+        subject_status=None,
     )
 
 

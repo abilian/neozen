@@ -86,11 +86,10 @@ class LoginRequiredGuard:
         Raises:
             AuthenticationRequiredError: If user is not authenticated
         """
-        # Get session from state
         state = connection.scope.get("state", {})
-        session = state.get("neozen_session")
 
-        if session is None:
+        # The subject too, not just the session: it may have been deactivated.
+        if await get_current_user(connection) is None:
             redirect_to = None
 
             if self.redirect:

@@ -118,7 +118,11 @@ jwt_algorithm = "ES256"
 
 ```python
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
-from neozen.storage.sqlalchemy import request_sessions, request_transaction
+from neozen.storage.sqlalchemy import (
+    ActiveSubjects,
+    request_sessions,
+    request_transaction,
+)
 from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthAccessTokenRepository,
     OAuthAuthorizationCodeRepository,
@@ -139,6 +143,7 @@ token_service = factory.create_oauth_token_service(
     code_repo,
     OAuthAccessTokenRepository(session=sessions),
     OAuthRefreshTokenRepository(session=sessions),
+    subject_status=ActiveSubjects(factory.create_session_factory()),
 )
 authorization_endpoint = factory.create_authorization_endpoint(
     client_service, OAuthGrantRepository(session=sessions), code_repo

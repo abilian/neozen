@@ -17,6 +17,7 @@ from neozen.storage.sqlalchemy.base import Base
 
 if TYPE_CHECKING:
     from neozen.storage.sqlalchemy.factories import (
+        ActiveSubjects,
         RoleServiceFactory,
         SessionServiceFactory,
         create_subject_loader,
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
     )
 
 _LAZY = {  # noqa: RUF067  lazy re-exports, see module docstring
+    "ActiveSubjects": "factories",
     "RoleServiceFactory": "factories",
     "SessionServiceFactory": "factories",
     "create_subject_loader": "factories",
@@ -72,6 +74,7 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
+    "ActiveSubjects",
     "Base",
     "EmailVerificationToken",
     "EmailVerificationTokenRepository",

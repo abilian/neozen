@@ -56,6 +56,7 @@ def _token_service(factory: NeoZenFactory) -> TokenService:
         MockStorage(MockOAuthAuthorizationCode),
         MockStorage(MockOAuthAccessToken),
         MockStorage(MockOAuthRefreshToken),
+        subject_status=None,
     )
 
 

@@ -293,18 +293,32 @@ def create_subject_loader(
         session_factory: SQLAlchemy async session factory.
 
     Returns:
-        Async function that loads a subject by ID.
+        Async function that loads a subject by ID: None if it is unknown or
+        deactivated.
     """
 
     async def load_subject(subject_id: str) -> Subject | None:
         async with session_factory() as db_session:
             repo = SubjectRepository(session=db_session)
             try:
-                return await repo.get_one_by(id=subject_id)
+                subject = await repo.get_one_by(id=subject_id)
             except DoesNotExist:
                 return None
+            # A deactivated subject's cookie signs nobody in.
+            return subject if subject.is_active else None
 
     return load_subject
+
+
+class ActiveSubjects:
+    """`subject_status` for `OAuthTokenService`, on NeoZen's subject table."""
+
+    def __init__(self, session_factory: async_sessionmaker) -> None:
+        self._load = create_subject_loader(session_factory)
+
+    async def is_active(self, subject_id: str, *, client_id: str) -> bool:
+        """False for a deactivated or deleted subject, whatever the client."""
+        return await self._load(subject_id) is not None
 
 
 async def get_subject_roles(

@@ -77,6 +77,7 @@ class TestDiscoveryEndpoint:
 @dataclasses.dataclass
 class MockOAuthClient(OAuthClientModel):
     client_id: str
+    is_active: bool = True
 
 
 @dataclasses.dataclass
@@ -137,11 +138,14 @@ def token_service(
     MockOAuthRefreshToken,
 ]:
     return OAuthTokenService(
-        client_repository=MockStorage(MockOAuthClient, []),
+        client_repository=MockStorage(
+            MockOAuthClient, [MockOAuthClient(client_id="client_1")]
+        ),
         authorization_code_repository=MockStorage(OAuthAuthorizationCodeModel, []),
         access_token_repository=access_token_storage,
         refresh_token_repository=MockStorage(MockOAuthRefreshToken, []),
         token_hash_key=TOKEN_HASH_KEY,
+        subject_status=None,
     )
 
 

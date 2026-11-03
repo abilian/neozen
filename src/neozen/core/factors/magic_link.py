@@ -96,7 +96,11 @@ class SubjectEmailLookup(Protocol):
     """Protocol for looking up subject email addresses."""
 
     async def get_email(self, subject_id: str) -> str | None:
-        """Get email address for a subject."""
+        """Email address of an active subject; None if unknown or disabled.
+
+        Factors using this neither send to a disabled account nor let it
+        sign in with what was sent earlier.
+        """
         ...
 
     async def subject_exists(self, subject_id: str) -> bool:
@@ -296,6 +300,10 @@ class MagicLinkFactor:
         # Check if expired
         now = datetime.now(UTC)
         if ensure_utc(token_record.expires_at) <= now:
+            return False
+
+        # An account disabled since the email was sent.
+        if await self.subject_email_lookup.get_email(subject_id) is None:
             return False
 
         # Decided in the database: of two concurrent requests, one gets through.

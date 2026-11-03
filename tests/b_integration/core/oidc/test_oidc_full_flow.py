@@ -221,6 +221,7 @@ def oauth_service(
         access_token_repository=access_token_storage,
         refresh_token_repository=refresh_token_storage,
         token_hash_key=TOKEN_HASH_KEY,
+        subject_status=None,
     )
 
 
