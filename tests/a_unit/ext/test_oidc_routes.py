@@ -18,7 +18,7 @@ from neozen.ext.flask.oauth import create_oidc_blueprint
 from neozen.ext.litestar.oauth import create_oidc_router
 from neozen.ext.starlette.oauth import create_oidc_routes
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
-from tests.a_unit.oauth.stubs import (
+from tests.a_unit.core.oauth.stubs import (
     MockOAuthAccessToken,
     MockOAuthAuthorizationCode,
     MockOAuthClient,

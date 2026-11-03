@@ -24,15 +24,14 @@ from neozen.core.crypto import get_token_hash
 from neozen.core.oauth import OAuthClientService, OAuthTokenService
 from neozen.core.oidc import IDTokenGenerator, IDTokenVerifier, InMemoryKeyManager
 from neozen.core.oidc.keys import KeyManager, SigningAlgorithm
-from tests.conftest import MockStorage
-
-from .stubs import (
+from tests.a_unit.core.oauth.stubs import (
     MockOAuthAccessToken,
     MockOAuthAuthorizationCode,
     MockOAuthClient,
     MockOAuthRefreshToken,
 )
-from .test_authorization_consent import AuthCode, Client, Grant
+from tests.a_unit.web.oauth.test_authorization_consent import AuthCode, Client, Grant
+from tests.conftest import MockStorage
 
 SECRET = "s" * 32
 ALGORITHMS: list[SigningAlgorithm] = ["RS256", "ES256"]

@@ -33,8 +33,7 @@ from neozen.serve import (
 )
 from neozen.serve.bootstrap import format_bootstrap_notice
 from neozen.storage.sqlalchemy.base import Base
-
-from .conftest import superadmin_client
+from tests.b_integration.admin.conftest import superadmin_client
 
 # =============================================================================
 # ServeConfig

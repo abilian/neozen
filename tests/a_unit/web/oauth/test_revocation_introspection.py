@@ -12,14 +12,13 @@ from neozen.core.crypto import get_token_hash
 from neozen.core.oauth import OAuthClientService, OAuthTokenService
 from neozen.core.oauth.exceptions import TokenInvalidClientError
 from neozen.web.oauth import IntrospectionEndpoint, RevocationEndpoint
-from tests.conftest import MockStorage
-
-from .stubs import (
+from tests.a_unit.core.oauth.stubs import (
     MockOAuthAccessToken,
     MockOAuthAuthorizationCode,
     MockOAuthClient,
     MockOAuthRefreshToken,
 )
+from tests.conftest import MockStorage
 
 pytestmark = pytest.mark.anyio
 

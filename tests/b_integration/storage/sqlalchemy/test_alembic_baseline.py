@@ -36,7 +36,7 @@ from neozen.storage.sqlalchemy.schema import (
     prepare_schema,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 ALEMBIC_INI = REPO_ROOT / "alembic.ini"
 
 
