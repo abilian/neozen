@@ -71,7 +71,8 @@ def get_token_hash(token: str, key: str) -> str:
         The hexadecimal representation of the HMAC-SHA256 hash.
 
     """
-    hash_obj = hmac.new(key.encode("ascii"), token.encode("ascii"), hashlib.sha256)
+    # Tokens arrive from the outside: a non-ASCII one is just a wrong one.
+    hash_obj = hmac.new(key.encode(), token.encode(), hashlib.sha256)
     return hash_obj.hexdigest()
 
 

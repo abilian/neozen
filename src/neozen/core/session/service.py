@@ -212,7 +212,10 @@ class SessionService[S: SessionModel]:
                 max_expires = created_at + timedelta(
                     seconds=self.session_lifetime_seconds
                 )
-                updates["expires_at"] = min(new_expires, max_expires)
+                # Only ever extend: this session may have longer left already.
+                updates["expires_at"] = max(
+                    ensure_utc(session.expires_at), min(new_expires, max_expires)
+                )
 
             await self.storage.update_obj(session, **updates)
 

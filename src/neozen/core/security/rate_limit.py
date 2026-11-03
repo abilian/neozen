@@ -104,6 +104,43 @@ class RateLimiter:
             parts.append(f"sub:{subject_id}")
         return ":".join(parts)
 
+    def make_keys(
+        self,
+        ip_address: str | None = None,
+        subject_id: str | None = None,
+        action: str = "default",
+    ) -> list[str]:
+        """One key per configured dimension, for limits on sign-in.
+
+        `make_key` gives one counter per IP and subject pair, which never
+        trips for one address trying many accounts or many addresses trying
+        one. These count each separately. Use with `check_all` and
+        `record_attempts`.
+        """
+        keys = []
+        if self.config.by_ip and ip_address:
+            keys.append(f"{action}:ip:{ip_address}")
+        if self.config.by_subject and subject_id:
+            keys.append(f"{action}:sub:{subject_id}")
+        return keys
+
+    async def check_all(self, keys: list[str]) -> RateLimitResult:
+        """Whether every one of `keys` allows the request."""
+        results = [await self.check(key) for key in keys]
+        denied = (result for result in results if not result.allowed)
+        return next(denied, results[-1])
+
+    async def record_attempts(self, keys: list[str], *, success: bool) -> None:
+        """Record a sign-in on every one of `keys`.
+
+        Success clears the subject's counter but not the address's: signing
+        in to one's own account must not reset a guessing attacker's count.
+        """
+        for key in keys:
+            if success and ":ip:" in key:
+                continue
+            await self.record_attempt(key, success=success)
+
     async def check(
         self,
         key: str,

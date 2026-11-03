@@ -17,6 +17,8 @@ from starlette.routing import Route
 from starlette.testclient import TestClient as StarletteClient
 
 from neozen.core.authz.models import Role
+from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
+from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.session import SessionNotFoundError
 from neozen.ext.litestar import NeoZenConfig, NeoZenPlugin
 from neozen.ext.litestar.guards import (
@@ -30,6 +32,7 @@ from neozen.ext.starlette import (
     permissions_required,
     roles_required,
 )
+from neozen.ext.starlette.rate_limit import LoginRateLimitMiddleware, report_login
 
 COOKIE = {"neozen_session": "good"}
 FRAMEWORKS = ["starlette", "litestar"]
@@ -149,3 +152,30 @@ class TestWithARoleService:
 def test_login_required_needs_a_live_subject() -> None:
     assert _status("starlette", "/login-only", HostUser()) == 200
     assert _status("starlette", "/login-only", None) == 401
+
+
+class TestLoginRateLimitMiddleware:
+    def _client(self, *, report: bool | None) -> StarletteClient:
+        async def login(request: Request) -> Response:
+            if report is not None:
+                report_login(request, success=report)
+            return JSONResponse({"page": "form"})
+
+        limiter = RateLimiter(RateLimitConfig(max_attempts=3), InMemoryRateLimitStore())
+        app = Starlette(
+            routes=[Route("/login", login, methods=["POST"])],
+            middleware=[Middleware(LoginRateLimitMiddleware, limiter=limiter)],
+        )
+        return StarletteClient(app)
+
+    @pytest.mark.parametrize("report", [False, None])
+    def test_a_200_is_not_a_success(self, report: bool | None) -> None:
+        with self._client(report=report) as client:
+            statuses = [client.post("/login").status_code for _ in range(5)]
+        assert statuses[0] == 200
+        assert statuses[-1] == 429
+
+    def test_a_reported_success_counts_for_nothing_against_the_user(self) -> None:
+        with self._client(report=True) as client:
+            statuses = [client.post("/login").status_code for _ in range(5)]
+        assert statuses == [200] * 5

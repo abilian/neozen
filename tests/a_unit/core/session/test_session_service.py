@@ -96,8 +96,23 @@ class TestValidate:
         assert session.expires_at > datetime.now(UTC) + timedelta(seconds=3500)
 
         session.created_at -= timedelta(seconds=7000)  # 200 s of lifetime left
+        session.expires_at = datetime.now(UTC) + timedelta(seconds=60)
         await service.validate_session(token)
         assert session.expires_at < datetime.now(UTC) + timedelta(seconds=201)
+
+    async def test_a_use_never_shortens_the_session(
+        self, storage: MockStorage[Session]
+    ) -> None:
+        service = _service(
+            storage, session_lifetime_seconds=7200, sliding_window_seconds=3600
+        )
+        token = await service.create_session("s1")
+        session = await _session(storage, token)
+        before = session.expires_at
+
+        await service.validate_session(token)
+
+        assert session.expires_at == before
 
     async def test_validating_without_activity_changes_nothing(
         self, storage: MockStorage[Session]

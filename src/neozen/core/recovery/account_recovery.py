@@ -448,7 +448,8 @@ class AccountRecoveryService:
         """Whether ``code`` proves the session's recovery method."""
         match RecoveryMethod(session.method):
             case RecoveryMethod.EMAIL:
-                if hmac.compare_digest(code, self._email_code(session.id)):
+                expected = self._email_code(session.id)
+                if hmac.compare_digest(code.encode(), expected.encode()):
                     return True
                 # One guess per code: a short code can't be brute-forced.
                 await self.session_repository.update(session.id, expires_at=now)

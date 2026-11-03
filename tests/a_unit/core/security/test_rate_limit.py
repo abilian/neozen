@@ -283,3 +283,49 @@ async def test_concurrent_attempts_cannot_exceed_the_limit(
             tg.start_soon(attempt)
 
     assert sum(r.allowed for r in results) == config.max_attempts
+
+
+@pytest.mark.anyio
+class TestSeparateCounters:
+    @pytest.fixture
+    def limiter(self) -> RateLimiter:
+        config = RateLimitConfig(max_attempts=3)
+        return RateLimiter(config, InMemoryRateLimitStore())
+
+    async def _fail(self, limiter: RateLimiter, ip: str, subject: str) -> bool:
+        keys = limiter.make_keys(ip_address=ip, subject_id=subject, action="login")
+        allowed = (await limiter.check_all(keys)).allowed
+        await limiter.record_attempts(keys, success=False)
+        return allowed
+
+    async def test_one_address_spraying_many_accounts_is_stopped(
+        self, limiter: RateLimiter
+    ) -> None:
+        results = [
+            await self._fail(limiter, "1.2.3.4", f"user{n}@example.com")
+            for n in range(5)
+        ]
+        assert results[0] is True
+        assert results[-1] is False
+
+    async def test_many_addresses_on_one_account_are_stopped(
+        self, limiter: RateLimiter
+    ) -> None:
+        results = [
+            await self._fail(limiter, f"10.0.0.{n}", "victim@example.com")
+            for n in range(5)
+        ]
+        assert results[0] is True
+        assert results[-1] is False
+
+    async def test_signing_in_does_not_clear_the_addresss_count(
+        self, limiter: RateLimiter
+    ) -> None:
+        for n in range(2):
+            await self._fail(limiter, "1.2.3.4", f"user{n}@example.com")
+
+        keys = limiter.make_keys(ip_address="1.2.3.4", subject_id="me@example.com")
+        await limiter.record_attempts(keys, success=True)
+
+        await self._fail(limiter, "1.2.3.4", "user3@example.com")
+        assert not await self._fail(limiter, "1.2.3.4", "user4@example.com")

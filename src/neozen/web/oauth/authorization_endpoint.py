@@ -158,6 +158,8 @@ CONSENT_TOKEN_LIFETIME = timedelta(minutes=10)
 
 
 # RFC 7636 §4.2: 43 to 128 unreserved characters.
+# Twelve digits are good for thousands of years; more isn't an expiry.
+_CONSENT_EXPIRY = re.compile(r"[0-9]{1,12}")
 _CODE_CHALLENGE = re.compile(r"[A-Za-z0-9\-._~]{43,128}")
 
 
@@ -465,10 +467,12 @@ class AuthorizationEndpoint[
         self, token: str, subject_id: typing.Any, request: AuthorizationRequest
     ) -> bool:
         expires, _, _ = token.partition(".")
-        if not expires.isdigit() or int(expires) < datetime.now(UTC).timestamp():
+        if not _CONSENT_EXPIRY.fullmatch(expires):
+            return False
+        if int(expires) < datetime.now(UTC).timestamp():
             return False
         expected = self._consent_token(subject_id, request, int(expires))
-        return hmac.compare_digest(token, expected)
+        return hmac.compare_digest(token.encode(), expected.encode())
 
     async def handle_consent(
         self,

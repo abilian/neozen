@@ -5,11 +5,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 from pathlib import Path
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.commands import data
+from neozen.cli.database import in_session
+from neozen.cli.main import main
+from neozen.storage.sqlalchemy import Subject
 
 
 def make_args(**kwargs: object) -> argparse.Namespace:
@@ -125,3 +130,29 @@ class TestRestore:
         data.dump(make_args(output=str(verify_dump)))
         verify = json.loads(verify_dump.read_text())
         assert len(verify["subjects"]) == 3
+
+
+def test_dump_keeps_mfa_and_is_private(tmp_path: Path) -> None:
+    """A restore used to switch MFA off for everyone, with no warning."""
+    dump_file = tmp_path / "dump.json"
+
+    async def seed(session: AsyncSession) -> int:
+        session.add(
+            Subject(
+                id="s1",
+                email="s1@example.com",
+                is_active=True,
+                totp_secret="JBSWY3DPEHPK3PXP",
+                totp_enabled=True,
+                totp_last_counter=42,
+            )
+        )
+        return 0
+
+    in_session(seed)
+    assert main(["data", "dump", "--output", str(dump_file)]) == 0
+    assert stat.S_IMODE(dump_file.stat().st_mode) == 0o600
+    subject = json.loads(dump_file.read_text())["subjects"][0]
+    assert subject["totp_secret"] == "JBSWY3DPEHPK3PXP"
+    assert subject["totp_enabled"] is True
+    assert subject["totp_last_counter"] == 42

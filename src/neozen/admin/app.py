@@ -18,7 +18,7 @@ from litestar.di import Provide
 from litestar.exceptions import NotAuthorizedException
 from litestar.middleware import DefineMiddleware
 from litestar.stores.file import FileStore
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.admin.auth import (
     AdminAuthMiddleware,
@@ -117,8 +117,10 @@ from neozen.admin.services import AdminService
 from neozen.admin.web import get_admin_service, get_templates
 from neozen.config.exceptions import ConfigError
 from neozen.config.runtime import database_url, env_or_file
-from neozen.core.security import InMemoryRateLimitStore, RateLimitConfig, RateLimiter
+from neozen.core.security import RateLimitConfig, RateLimiter
+from neozen.storage.sqlalchemy.base import create_engine
 from neozen.storage.sqlalchemy.schema import prepare_schema
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
 
 # -----------------------------------------------------------------------------
 # App Factory
@@ -281,7 +283,7 @@ def create_admin_app(
             raise ConfigError(msg)
         config = AdminConfig(db_url=database_url(), secret_key=secret_key)
 
-    engine = create_async_engine(config.db_url, echo=False)
+    engine = create_engine(config.db_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def on_startup() -> None:
@@ -310,8 +312,11 @@ def create_admin_app(
             "config": config,
             "session_factory": session_factory,
             "templates": get_templates(config),
-            # ponytail: per process; a shared store when running several workers
-            "login_limiter": RateLimiter(LOGIN_LIMITS, InMemoryRateLimitStore()),
+            # In the database: the limit holds across workers, and the keys,
+            # attacker-chosen emails among them, don't pile up in memory.
+            "login_limiter": RateLimiter(
+                LOGIN_LIMITS, SQLAlchemyRateLimitStore(session_factory)
+            ),
         }),
     )
 

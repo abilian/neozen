@@ -46,6 +46,11 @@ async def _dump_subjects(session: AsyncSession) -> list[dict[str, Any]]:
             "hashed_password": s.hashed_password,
             "is_active": s.is_active,
             "is_verified": s.is_verified,
+            "password_changed_at": _to_iso(s.password_changed_at),
+            "totp_secret": s.totp_secret,
+            "totp_enabled": s.totp_enabled,
+            "totp_confirmed_at": _to_iso(s.totp_confirmed_at),
+            "totp_last_counter": s.totp_last_counter,
             "created_at": _to_iso(s.created_at),
         }
         for s in result.scalars().all()
@@ -110,6 +115,9 @@ def dump(args: argparse.Namespace) -> int:
 
         text = json.dumps(data, indent=2, default=str)
         if output_path:
+            # Password hashes and TOTP seeds: for the owner's eyes only.
+            output_path.touch(mode=0o600)
+            output_path.chmod(0o600)
             output_path.write_text(text)
             print(
                 f"Dumped {len(subjects)} subjects, "
@@ -147,6 +155,11 @@ async def _restore_subjects(
             hashed_password=s.get("hashed_password"),
             is_active=s.get("is_active", True),
             is_verified=s.get("is_verified", False),
+            password_changed_at=_from_iso(s.get("password_changed_at")),
+            totp_secret=s.get("totp_secret"),
+            totp_enabled=s.get("totp_enabled", False),
+            totp_confirmed_at=_from_iso(s.get("totp_confirmed_at")),
+            totp_last_counter=s.get("totp_last_counter"),
         )
         count += 1
     return count

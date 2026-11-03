@@ -1539,18 +1539,27 @@ class AdminService:
         ip_address: str | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
-        """Write an audit entry for an admin action (on a subject, if any)."""
+        """Write an audit entry for an admin action (on a subject, if any).
+
+        An entry can't point at a subject this action just deleted (a foreign
+        key forbids it, so the deletion would fail); `details` keeps the id.
+        """
         await self.audit_log_repo.create(
             id=generate_id(),
             timestamp=datetime.now(UTC),
             event_type="admin",
             action=action,
             outcome=AuditOutcome.SUCCESS,
-            subject_id=subject_id,
-            actor_id=actor_id,
+            subject_id=await self._if_still_there(subject_id),
+            actor_id=await self._if_still_there(actor_id),
             ip_address=ip_address,
             details=json.dumps(details) if details else None,
         )
+
+    async def _if_still_there(self, subject_id: str | None) -> str | None:
+        if subject_id and await self.subject_repo.exists(id=subject_id):
+            return subject_id
+        return None
 
     async def commit(self) -> None:
         """Commit the request's changes."""

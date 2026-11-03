@@ -90,17 +90,17 @@ async def login(request: Request, service: AdminService) -> Response:
     password = form_data.get("password", "")
     config: AdminConfig = request.app.state.config
     limiter: RateLimiter = request.app.state.login_limiter
-    key = limiter.make_key(
+    keys = limiter.make_keys(
         ip_address=get_client_ip(request.scope),
         subject_id=email.lower(),
         action="admin_login",
     )
-    if not (await limiter.check(key)).allowed:
+    if not (await limiter.check_all(keys)).allowed:
         flash(request, "Too many failed sign-ins. Try again later.", "error")
         return redirect("/login")
 
     admin = await _authenticate_admin(service, email, password, config.require_role)
-    await limiter.record_attempt(key, success=admin is not None)
+    await limiter.record_attempts(keys, success=admin is not None)
 
     if admin is None:
         flash(request, "Invalid email or password.", "error")

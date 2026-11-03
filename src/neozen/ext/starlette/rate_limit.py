@@ -132,6 +132,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def report_login(request: Request, *, success: bool) -> None:
+    """Tell `LoginRateLimitMiddleware` how this sign-in went.
+
+    Call it from the login handler. An attempt not reported as a success
+    counts as a failure.
+    """
+    request.state.login_succeeded = success
+
+
 class LoginRateLimitMiddleware(BaseHTTPMiddleware):
     """Specialized middleware for rate limiting login attempts.
 
@@ -191,14 +200,11 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
         # Get client IP
         ip_address = get_client_ip(request)
 
-        # Create rate limit key
-        key = self.limiter.make_key(
-            ip_address=ip_address,
-            action=self.action,
-        )
+        # Create rate limit keys
+        keys = self.limiter.make_keys(ip_address=ip_address, action=self.action)
 
         # Check rate limit (don't increment yet)
-        result = await self.limiter.check(key)
+        result = await self.limiter.check_all(keys)
 
         if not result.allowed:
             body, headers = too_many_requests(
@@ -208,15 +214,12 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
             )
             return JSONResponse(body, status_code=429, headers=headers)
 
-        # Store key in request state for later recording
-        request.state.rate_limit_key = key
-
-        # Process request
         response = await call_next(request)
 
-        # Record attempt based on response status
-        success = 200 <= response.status_code < 400
-        await self.limiter.record_attempt(key, success=success)
+        # Only the handler knows: a wrong password is often a 200 re-rendering
+        # the form, so the status can't tell a success from a guess.
+        success = getattr(request.state, "login_succeeded", False)
+        await self.limiter.record_attempts(keys, success=success)
 
         return response
 
@@ -225,4 +228,5 @@ __all__ = [
     "LoginRateLimitMiddleware",
     "RateLimitMiddleware",
     "get_client_ip",
+    "report_login",
 ]

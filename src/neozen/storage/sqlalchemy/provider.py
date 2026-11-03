@@ -11,10 +11,10 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 from neozen.core.repository import RepositoryProtocol
+from neozen.storage.sqlalchemy.base import create_engine
 
 if typing.TYPE_CHECKING:
     from neozen.config import DatabaseConfig
@@ -69,7 +69,7 @@ class SQLAlchemyProvider(dishka.Provider):
 
     @dishka.provide(scope=dishka.Scope.APP)
     async def engine(self) -> AsyncIterator[AsyncEngine]:
-        engine = create_async_engine(self.url, **self.engine_options)
+        engine = create_engine(self.url, **self.engine_options)
         yield engine
         await engine.dispose()
 

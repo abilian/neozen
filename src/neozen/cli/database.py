@@ -16,11 +16,11 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 from neozen.config.runtime import database_url, ensure_sqlite_directory
 from neozen.storage.sqlalchemy import Base
+from neozen.storage.sqlalchemy.base import create_engine
 
 # Default database location (relative to current working directory)
 DEFAULT_DB_PATH = Path("data") / "neozen.db"
@@ -58,7 +58,7 @@ async def init_database(db_url: str | None = None) -> AsyncEngine:
     if db_url is None:
         db_url = get_database_url()
 
-    engine = create_async_engine(db_url, echo=False)
+    engine = create_engine(db_url, echo=False)
 
     # Register every model with Base
     import neozen.storage.sqlalchemy.schema  # noqa: F401, PLC0415

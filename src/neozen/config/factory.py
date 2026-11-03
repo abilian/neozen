@@ -75,13 +75,11 @@ class NeoZenFactory:
             Configured AsyncEngine instance.
 
         """
-        from sqlalchemy.ext.asyncio import create_async_engine  # noqa: PLC0415
+        from neozen.storage.sqlalchemy.base import create_engine  # noqa: PLC0415
 
         if self._engine is None:
             database = self.config.database
-            self._engine = create_async_engine(
-                database.url, **database.engine_options()
-            )
+            self._engine = create_engine(database.url, **database.engine_options())
         return self._engine
 
     def create_session_factory(self) -> async_sessionmaker:

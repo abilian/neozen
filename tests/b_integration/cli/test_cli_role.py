@@ -3,10 +3,24 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from neozen.cli.database import in_session
 from neozen.cli.main import main
+from neozen.storage.sqlalchemy import Subject
 
 from .conftest import run_json
+
+
+@pytest.fixture(autouse=True)
+def subject() -> None:
+    """The subject the assignments below are for."""
+
+    async def create(session: AsyncSession) -> int:
+        session.add(Subject(id="s1", email="s1@example.com", is_active=True))
+        return 0
+
+    in_session(create)
 
 
 def test_init_creates_the_builtin_roles(capsys: pytest.CaptureFixture[str]) -> None:
