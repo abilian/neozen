@@ -235,6 +235,7 @@ class TestHandleCallback:
                 provider_id="google",
                 code="auth-code-123",
                 state="invalid-state",
+                browser_state="invalid-state",
             )
 
 

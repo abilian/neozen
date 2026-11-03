@@ -243,12 +243,15 @@ service = OAuthClientService(
 service.register_provider(GoogleProvider(config=google_config, http_client=http))
 
 # Step 1: redirect user to provider
-result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
+result = await service.begin_authorization(
+    "google", redirect_uri="https://app.com/callback"
+)
+session["oauth_state"] = result.state
 return redirect(result.authorization_url)
 
 # Step 2: handle callback
 callback = await service.handle_callback(
-    "google", code=code, state=state, redirect_uri=...
+    "google", code=code, state=state, browser_state=session.pop("oauth_state", None)
 )
 subject_id, is_new = await service.get_or_create_subject_id(callback)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import typing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from neozen.core.oauth_client.exceptions import (
     OAuthCallbackError,
     OAuthProviderNotFoundError,
     OAuthStateError,
+    OAuthUserInfoError,
 )
 from neozen.core.oauth_client.models import (
     AuthorizationResult,
@@ -147,6 +149,8 @@ class OAuthClientService:
         provider_id: str,
         code: str,
         state: str,
+        *,
+        browser_state: str | None,
         error: str | None = None,
         error_description: str | None = None,
     ) -> CallbackResult:
@@ -155,7 +159,12 @@ class OAuthClientService:
         Args:
             provider_id: The provider ID.
             code: The authorization code.
-            state: The state parameter.
+            state: The state parameter of the callback.
+            browser_state: The `state` of `begin_authorization`, as kept in
+                this browser's session. A state in the database only proves
+                that someone started a flow: without this, an attacker could
+                send their own callback URL to a victim, whose provider
+                identity would end up on the attacker's account.
             error: Optional error code from the provider.
             error_description: Optional error description.
 
@@ -173,15 +182,21 @@ class OAuthClientService:
             msg = error_description or error
             raise OAuthCallbackError(msg, error_code=error)
 
-        # Validate and retrieve state
+        if browser_state is None or not hmac.compare_digest(
+            state.encode(), browser_state.encode()
+        ):
+            raise OAuthStateError(_INVALID_STATE)
+
+        # Validate and retrieve state. It is spent whatever happens next, and
+        # of two concurrent callbacks one gets it.
         try:
             state_record = await self.state_repository.get_one_by(state=state)
+            await self.state_repository.delete(state_record)
         except DoesNotExist:
             raise OAuthStateError(_INVALID_STATE) from None
 
         # Check expiration
         if datetime.now(UTC) > ensure_utc(state_record.expires_at):
-            await self.state_repository.delete(state_record)
             raise OAuthStateError(_STATE_EXPIRED)
 
         # Check provider matches
@@ -201,9 +216,10 @@ class OAuthClientService:
 
         # Get user info
         user_info = await provider.get_user_info(tokens.access_token)
-
-        # Clean up state
-        await self.state_repository.delete(state_record)
+        # An empty ID would make unrelated users one account.
+        if not user_info.provider_user_id:
+            msg = f"{provider_id} returned no user ID"
+            raise OAuthUserInfoError(msg)
 
         return CallbackResult(
             tokens=tokens,

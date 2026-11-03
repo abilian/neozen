@@ -1208,7 +1208,6 @@ def security_register_passkey_complete():
     data = request.get_json()
     credential = data.get("credential")
     name = data.get("name", "My Passkey")
-    challenge = data.get("challenge")
 
     async def complete_registration():
         async with session_factory() as db_session:
@@ -1222,7 +1221,7 @@ def security_register_passkey_complete():
                 challenge_repository=challenge_repo,
             )
             cred = await webauthn_factor.complete_registration(
-                subject, credential, challenge, credential_name=name
+                subject, name, credential
             )
             await db_session.commit()
             return cred
@@ -1378,11 +1377,24 @@ def oauth_begin(provider: str):
             return result
 
     result = run_sync(begin_oauth())
+    # The callback must come back to this browser (see handle_callback).
+    session["oauth_state"] = result.state
     return redirect(result.authorization_url)
+
+
+def _token_expiry(tokens):
+    """When provider tokens expire, if the provider said."""
+    from datetime import UTC, datetime, timedelta
+
+    if tokens.expires_in is None:
+        return None
+    return datetime.now(UTC) + timedelta(seconds=tokens.expires_in)
 
 
 @app.route("/oauth/<provider>/callback")
 def oauth_callback(provider: str):
+    browser_state = session.pop("oauth_state", None)
+
     """Handle OAuth callback."""
     if not OAUTH_AVAILABLE:
         flash("OAuth is not available", "error")
@@ -1424,6 +1436,7 @@ def oauth_callback(provider: str):
                 provider_id=provider,
                 code=code,
                 state=state,
+                browser_state=browser_state,
             )
 
             # Check if this is account linking or login/registration
@@ -1433,12 +1446,12 @@ def oauth_callback(provider: str):
                     id=secrets.token_hex(16),
                     subject_id=result.existing_subject_id,
                     provider_id=provider,
-                    provider_user_id=result.user_info.get("id", ""),
-                    email=result.user_info.get("email"),
-                    display_name=result.user_info.get("name"),
-                    access_token=result.access_token,
-                    refresh_token=result.refresh_token,
-                    token_expires_at=result.token_expires_at,
+                    provider_user_id=result.user_info.provider_user_id,
+                    email=result.user_info.email,
+                    display_name=result.user_info.display_name,
+                    access_token=result.tokens.access_token,
+                    refresh_token=result.tokens.refresh_token,
+                    token_expires_at=_token_expiry(result.tokens),
                 )
                 await db_session.commit()
                 return ("linked", result.existing_subject_id)
@@ -1447,22 +1460,23 @@ def oauth_callback(provider: str):
             try:
                 existing_account = await social_repo.get_one_by(
                     provider_id=provider,
-                    provider_user_id=result.user_info.get("id", ""),
+                    provider_user_id=result.user_info.provider_user_id,
                 )
                 # Update tokens
                 await social_repo.update_obj(
                     existing_account,
-                    access_token=result.access_token,
-                    refresh_token=result.refresh_token,
-                    token_expires_at=result.token_expires_at,
+                    access_token=result.tokens.access_token,
+                    refresh_token=result.tokens.refresh_token,
+                    token_expires_at=_token_expiry(result.tokens),
                 )
                 await db_session.commit()
                 return ("login", existing_account.subject_id)
             except DoesNotExist:
                 pass
 
-            # Check if user exists by email
-            email = result.user_info.get("email")
+            # Check if user exists by email. Only a verified one: anyone can
+            # claim an address at a provider that doesn't check it.
+            email = result.user_info.email if result.user_info.email_verified else None
             if email:
                 try:
                     existing_subject = await subject_repo.get_one_by(
@@ -1473,12 +1487,12 @@ def oauth_callback(provider: str):
                         id=secrets.token_hex(16),
                         subject_id=existing_subject.id,
                         provider_id=provider,
-                        provider_user_id=result.user_info.get("id", ""),
+                        provider_user_id=result.user_info.provider_user_id,
                         email=email,
-                        display_name=result.user_info.get("name"),
-                        access_token=result.access_token,
-                        refresh_token=result.refresh_token,
-                        token_expires_at=result.token_expires_at,
+                        display_name=result.user_info.display_name,
+                        access_token=result.tokens.access_token,
+                        refresh_token=result.tokens.refresh_token,
+                        token_expires_at=_token_expiry(result.tokens),
                     )
                     await db_session.commit()
                     return ("login", existing_subject.id)
@@ -1492,11 +1506,11 @@ def oauth_callback(provider: str):
                 id=subject_id,
                 email=email.lower()
                 if email
-                else f"{provider}_{result.user_info.get('id')}@oauth.local",
+                else f"{provider}_{result.user_info.provider_user_id}@oauth.local",
                 hashed_password=None,  # No password for OAuth users
                 is_active=True,
                 is_verified=True,  # Verified via OAuth
-                username=result.user_info.get("name"),
+                username=result.user_info.display_name,
             )
 
             # Create social account
@@ -1504,12 +1518,12 @@ def oauth_callback(provider: str):
                 id=secrets.token_hex(16),
                 subject_id=subject_id,
                 provider_id=provider,
-                provider_user_id=result.user_info.get("id", ""),
+                provider_user_id=result.user_info.provider_user_id,
                 email=email,
-                display_name=result.user_info.get("name"),
-                access_token=result.access_token,
-                refresh_token=result.refresh_token,
-                token_expires_at=result.token_expires_at,
+                display_name=result.user_info.display_name,
+                access_token=result.tokens.access_token,
+                refresh_token=result.tokens.refresh_token,
+                token_expires_at=_token_expiry(result.tokens),
             )
             await db_session.commit()
 

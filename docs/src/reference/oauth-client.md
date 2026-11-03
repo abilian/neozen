@@ -27,7 +27,7 @@ service.register_provider(GitHubProvider(config=github_config, http_client=http)
 | Method | Description |
 |--------|-------------|
 | `begin_authorization(provider_id, redirect_uri)` | Start OAuth flow, returns URL + state |
-| `handle_callback(provider_id, code, state, redirect_uri)` | Exchange code for tokens + user info |
+| `handle_callback(provider_id, code, state, *, browser_state)` | Check the state belongs to this browser, exchange code for tokens + user info |
 | `create_social_account(subject_id, callback_result)` | Link account to subject |
 | `get_or_create_subject_id(callback_result)` | Find existing subject by social account |
 | `update_tokens(subject_id, provider_id, callback_result)` | Update stored tokens |
@@ -42,7 +42,8 @@ service.register_provider(GitHubProvider(config=github_config, http_client=http)
 ```python
 result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
 # result.authorization_url -- redirect the user here
-# result.state             -- stored for CSRF validation
+# result.state             -- keep it in this browser's session
+session["oauth_state"] = result.state
 ```
 
 ### 2. Handle Callback
@@ -52,7 +53,7 @@ callback = await service.handle_callback(
     provider_id="google",
     code=request.query_params["code"],
     state=request.query_params["state"],
-    redirect_uri="https://app.com/callback",
+    browser_state=session.pop("oauth_state", None),
 )
 # callback.user_info  -- OAuthUserInfo (email, name, avatar, etc.)
 # callback.tokens     -- OAuthTokens (access_token, refresh_token, etc.)

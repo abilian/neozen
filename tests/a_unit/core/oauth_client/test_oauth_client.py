@@ -232,6 +232,30 @@ class TestOAuthClientService:
         states = await state_storage.get_many_by()
         assert states[0].existing_subject_id == "user123"
 
+    @pytest.mark.parametrize("browser_state", [None, "other", "é"])
+    async def test_callback_in_another_browser_is_refused(
+        self,
+        oauth_service: OAuthClientService,
+        test_config: OAuthProviderConfig,
+        state_storage: MockStorage[MockOAuthState],
+        browser_state: str | None,
+    ) -> None:
+        """The attacker's callback URL, opened by a victim: not their flow."""
+        oauth_service.register_provider(test_config)
+        started = await oauth_service.begin_authorization(
+            provider_id="test",
+            redirect_uri="https://app.test.com/callback",
+            existing_subject_id="attacker",
+        )
+
+        with pytest.raises(OAuthStateError):
+            await oauth_service.handle_callback(
+                provider_id="test",
+                code="auth-code",
+                state=started.state,
+                browser_state=browser_state,
+            )
+
     async def test_handle_callback_invalid_state(
         self,
         oauth_service: OAuthClientService,
@@ -244,6 +268,7 @@ class TestOAuthClientService:
                 provider_id="test",
                 code="auth-code",
                 state="invalid-state",
+                browser_state="invalid-state",
             )
 
     async def test_handle_callback_expired_state(
@@ -269,6 +294,7 @@ class TestOAuthClientService:
                 provider_id="test",
                 code="auth-code",
                 state="expired-state",
+                browser_state="expired-state",
             )
 
         assert "expired" in str(exc_info.value.message)
@@ -296,6 +322,7 @@ class TestOAuthClientService:
                 provider_id="test",
                 code="auth-code",
                 state="test-state",
+                browser_state="test-state",
             )
 
     async def test_link_account(
