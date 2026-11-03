@@ -125,9 +125,9 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## API Clients (Bearer Tokens)
 
-An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request carries both, the cookie wins.
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request has both, the cookie wins.
 
-Pass `None` instead of a response to `login_user`: it sets no cookie and returns the token.
+Pass `None` as the response to `login_user`: it sets no cookie and returns the token.
 
 ```python
 @post("/api/login")
@@ -144,11 +144,11 @@ async def api_logout(request: Request) -> Response:
     return response
 ```
 
-Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401 rather than a redirect to the sign-in page. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
+Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
 
 ## Login Throttling and Lockout
 
-Two defenses, which can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
+Two defenses can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
 
 - **Per address**: `rate_limit_guard` on the login route refuses an address that tries too often (429). It stops one machine guessing fast, but also every user behind a shared NAT.
 - **Per account**: `LockoutManager` locks an account after consecutive failures, whatever address they come from. It stops a password spray spread over many addresses. NeoZen's factors don't call it: the login handler does.
@@ -178,7 +178,7 @@ async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
     return {"token": await login_user(request, None, subject)}
 ```
 
-Check the lock before the password, so a locked account refuses the right password too. Key the lockout by the address the client sent rather than by subject: an unknown address then behaves like a known one, and the response doesn't tell which accounts exist. When a lock ends, failures count from zero again. With `progressive=True` (the default) each lock since the last successful sign-in is twice as long as the one before, up to `max_lockout_duration`. `lockout.unlock(email)` ends a lock early.
+Check the lock before the password, so a locked account refuses the right password too. Key the lockout by the address the client sent rather than by subject: an unknown address then behaves like a known one, so the response doesn't tell which accounts exist. When a lock ends, failures count from zero again. With `progressive=True` (the default) each lock since the last successful sign-in is twice as long as the one before, up to `max_lockout_duration`. `lockout.unlock(email)` ends a lock early.
 
 ## CSRF Protection
 

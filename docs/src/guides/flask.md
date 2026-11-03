@@ -102,7 +102,7 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## Threads and the Event Loop
 
-NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a coroutine on NeoZen's event loop, one per process in a background thread, and waits for the result. The adapter uses it for you on every request. Use it in your own views, CLI commands and background jobs:
+NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a coroutine on NeoZen's event loop, one per process in a background thread, and waits for the result. The adapter uses it for you on every request. Use it in your views, CLI commands and background jobs:
 
 ```python
 from neozen.ext.flask import run_sync
@@ -114,11 +114,11 @@ def promote(subject_id):
     return redirect(url_for("team"))
 ```
 
-Because every coroutine runs on that one loop, an async engine with a connection pool works from any number of threads: a threaded server, or a job queue's worker threads (Dramatiq, RQ, Celery). Database connections belong to the loop that opened them, and there is only one.
+Because every coroutine runs on that one loop, an async engine with a connection pool works from any number of threads: a threaded server, or a job queue's worker threads (Dramatiq, RQ, Celery). Database connections belong to the loop that opened them, which is always NeoZen's.
 
-- **Write `def` views, not `async def` ones, to call NeoZen.** Flask runs each `async def` view on a new event loop of its own, where a pooled connection opened on NeoZen's loop fails. The decorators accept both kinds of view.
+- **Write `def` views, not `async def` ones, to call NeoZen.** Flask runs each `async def` view on a new event loop, where a pooled connection opened on NeoZen's loop fails. The decorators accept both kinds of view.
 - **A coroutine doesn't see Flask's request context.** It runs in NeoZen's thread: read `request`, `g` or `session` in the view and pass the values as arguments. An async subject loader can't use `flask.g` or Flask-SQLAlchemy's session; make it a plain function instead.
-- **Forking servers.** Each process gets its own loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
+- **Forking servers.** Each process gets a loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
 - **Shutdown.** The loop's thread is a daemon and stops with the process. For a clean close of the pool, call `run_sync(engine.dispose())` at exit.
 
 ## CSRF Protection
@@ -146,7 +146,7 @@ NeoZen doesn't set headers on your app's responses. Behind HTTPS, send at least 
 
 ## Roles and Permissions
 
-Give the extension a `role_service`, and the role checks ask NeoZen for the signed-in subject's roles, whatever your user model holds:
+With a `role_service`, the role checks ask NeoZen for the signed-in subject's roles, whatever your user model holds:
 
 ```python
 from neozen.storage.sqlalchemy import RoleServiceFactory
@@ -168,7 +168,7 @@ def delete_article(id):
     ...
 ```
 
-`roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in, and a signed-in one without them gets your app's 403. In your own code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
+`roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in. A signed-in one without them gets your app's 403. In your code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
 
 Without a `role_service`, the decorators read the user object's `roles` (role names) and `permissions` attribute instead, or its `has_permission` method.
 

@@ -63,7 +63,7 @@ You'll see something like:
 ======================================================================
 ```
 
-**Copy this password now**. It's not stored anywhere else, and the banner only fires the first time the database is empty.
+**Copy this password now**. It's not stored anywhere else. The banner only fires the first time the database is empty.
 
 ## 4. Open the admin console
 

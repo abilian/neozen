@@ -70,7 +70,7 @@ With `prompt=none`, the authorization endpoint never shows a page: it sends the 
 
 ## Consent Form
 
-When a user hasn't yet granted a client access, the authorization endpoint answers with `requires_consent` and a `consent_data` object, and your app renders the consent page. Its form posts back to the authorization endpoint with every field of `consent_data` as a hidden input, plus the user's answer:
+When a user hasn't yet granted a client access, the authorization endpoint answers with `requires_consent` and a `consent_data` object, and your app renders the consent page. The form posts back to the authorization endpoint with every field of `consent_data` as a hidden input, plus the user's answer:
 
 ```html
 <form method="post" action="/oauth/authorize">
@@ -103,7 +103,7 @@ new_key = await manager.rotate_key()
 jwks = await manager.get_jwks()
 ```
 
-`InMemoryKeyManager` loses its keys on restart, which logs every user out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
+`InMemoryKeyManager` forgets the keys on restart, which signs users out of every relying party. In production use `FileKeyManager`, which keeps the key in a PEM file:
 
 ```python
 from datetime import timedelta
@@ -144,19 +144,19 @@ Standard OIDC scope-to-claims mapping is built in:
 | `phone` | phone_number, phone_number_verified |
 | `address` | address |
 
-The ID token and UserInfo carry the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
+The ID token and UserInfo contain the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
 
 ## Embedding in a Host Application
 
 An application with its own user table, sign-in and HTTP handlers can use the provider services without NeoZen's subject table, session middleware or routes:
 
 - **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
-- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` when nobody is signed in (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
+- **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` for an anonymous request (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
 - **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
 - **Disabled accounts.** Pass `subject_status=` (any object with `async is_active(subject_id, *, client_id) -> bool`) to `OAuthTokenService`, so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token.
-- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app its own view of a subject (its role there); returning `None` refuses the subject to that client at userinfo.
-- **PKCE.** Required for every client by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with its secret at the token endpoint, and a code issued with a challenge always needs its verifier. A public client cannot be exempted.
-- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends every session of that subject. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
+- **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app a different view of a subject (the role it has there); returning `None` refuses the subject to that client at userinfo.
+- **PKCE.** Required by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with the client secret at the token endpoint. A code issued with a challenge always needs the matching verifier. A public client cannot be exempted.
+- **Back-channel logout.** A client that ends its sessions on request registers `backchannel_logout_uri` (`create_client` or `update_client`; an empty string removes it). `LogoutTokenGenerator(key_manager, issuer).generate(subject_id, client_id)` signs the logout token to POST there as `logout_token` (OIDC Back-Channel Logout 1.0): it names the subject, no session, so the client ends all of that subject's sessions. Deciding when to send it, and delivering it, are the host application's; set `backchannel_logout_supported` in the discovery metadata when it does.
 - **Clients.** `OAuthClientService.create_client(...)` returns the plaintext secret once; `delete_client(client_id)` removes the client with its grants, codes and tokens.
 - **Keys.** `FileKeyManager(path)`, see [Key Management](#key-management).
 

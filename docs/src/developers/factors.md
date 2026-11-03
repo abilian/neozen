@@ -52,7 +52,7 @@ class AuthenticatingFactorProtocol(FactorProtocol, Protocol):
 
 ## ChallengingFactorProtocol
 
-For two-step flows where a challenge must be issued before authentication can proceed.
+A factor implements it when it must issue a challenge before it can authenticate.
 
 ```python
 class ChallengingFactorProtocol(FactorProtocol, Protocol):

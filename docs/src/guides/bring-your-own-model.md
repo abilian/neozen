@@ -1,6 +1,6 @@
 # Bring Your Own Model
 
-NeoZen's factors and identifiers use generic protocols. If your application has its own User model (e.g., an SQLAlchemy model from Advanced Alchemy), you don't need to inherit from NeoZen's base classes. You just need to satisfy the structural interface.
+NeoZen's factors and identifiers use generic protocols. If your application has a User model (e.g., an SQLAlchemy model from Advanced Alchemy), you don't need to inherit from NeoZen's base classes. You just need to satisfy the structural interface.
 
 ## The Problem
 
@@ -79,17 +79,11 @@ Your model must structurally match these fields:
 | `is_active` | `bool` | Refuse disabled accounts |
 | `id` | `str` | Subject identifier |
 
-If your flag has another name, pass `active_attribute="active"` to
-`create_password_factor` (or `None` to skip the check). A disabled account
-gets the same `InvalidCredentialsError`, after the same hashing work, as a
-wrong password.
+If your flag has another name, pass `active_attribute="active"` to `create_password_factor` (or `None` to skip the check). A disabled account gets the same `InvalidCredentialsError`, after the same hashing work, as a wrong password.
 
 ### Existing bcrypt hashes
 
-`PasswordHash.recommended()` knows Argon2id only and raises
-`UnknownHashError` on a bcrypt hash. To take over a user base hashed with
-bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support)
-and list both hashers, Argon2id first:
+`PasswordHash.recommended()` knows Argon2id only and raises `UnknownHashError` on a bcrypt hash. To take over a user base hashed with bcrypt, install `neozen[password]` (which brings pwdlib's bcrypt support) and list both hashers, Argon2id first:
 
 ```python
 from pwdlib import PasswordHash
@@ -100,11 +94,7 @@ hasher = PasswordHash((Argon2Hasher(), BcryptHasher()))
 factor = create_password_factor(identifier, adapter, hasher)
 ```
 
-New hashes are Argon2id. A bcrypt hash still verifies, and a successful
-sign-in rewrites it as Argon2id through `update_obj`. Until every account
-has signed in once, an unknown identifier (which burns an Argon2id hash)
-and a bcrypt account do not cost the same time; write new passwords as
-Argon2id from the start so the bcrypt population only shrinks.
+New hashes are Argon2id. A bcrypt hash still verifies, and a successful sign-in rewrites it as Argon2id through `update_obj`. Until every account has signed in once, an unknown identifier (which burns an Argon2id hash) and a bcrypt account do not cost the same time; write new passwords as Argon2id from the start so the bcrypt population only shrinks.
 
 ### Flask-Security hashes
 
@@ -165,11 +155,11 @@ class MinimalAdapter:
 | TOTPFactor | Yes | Yes | -- | -- | -- | -- | -- |
 | MagicLinkFactor | -- | -- | Yes | -- | Yes* | -- | -- |
 
-*Via the token repository, not the subject repository.
+*Via the token repository.
 
 ## Dependency Injection with Dishka
 
-If your app uses [dishka](https://dishka.readthedocs.io/), NeoZen ships providers instead of factory functions. `SQLAlchemyProvider` supplies the engine, one session per request and a `RepositoryProtocol[Model]` for any mapped model. The session never commits on its own: commit what you mean to keep. Anything uncommitted is rolled back when the request scope closes. The identifier providers build on it:
+If your app uses [dishka](https://dishka.readthedocs.io/), NeoZen ships dishka providers. `SQLAlchemyProvider` supplies the engine, one session per request and a `RepositoryProtocol[Model]` for any mapped model. The session doesn't commit for you: commit what you mean to keep. Anything uncommitted is rolled back when the request scope closes. The identifier providers build on it:
 
 ```python
 import dishka
@@ -192,13 +182,13 @@ async with container() as request:
 
 The email, username and phone providers all provide `IdentifierProtocol[M]` for any model, so register only one of them per container (or per dishka component).
 
-For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](../reference/configuration.md#oauth-server)) inside a provider of your own, passing it the repositories from `SQLAlchemyProvider`.
+For the OAuth authorization endpoint, build it from your configuration with `NeoZenFactory.create_authorization_endpoint(...)` (see the [configuration reference](../reference/configuration.md#oauth-server)) inside a provider you write, passing it the repositories from `SQLAlchemyProvider`.
 
 ## Keeping Your Own User Table
 
-The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: its sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and its verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
+The factory functions above let factors and identifiers work on your model. NeoZen's SQLAlchemy storage is another matter: the tables for sessions, role assignments, group memberships, audit log, login attempts, lockouts, social accounts, and verification, reset and magic-link tokens all have a foreign key to `subjects.id`. To use them, every user of your application must be a NeoZen subject.
 
-That doesn't mean giving up your user table. Identity and access is a domain of its own: NeoZen's `Subject` is the person as someone who signs in (email, password hash, verified and active flags, sessions, roles), and your `User` is the same person as your product sees them (a name, a tenant, preferences). Keep the two apart, and let your table refer to the subject by its id:
+That doesn't mean giving up your user table. Identity and access is a separate domain: NeoZen's `Subject` is the person as someone who signs in (email, password hash, verified and active flags, sessions, roles), and your `User` is the same person as your product sees them (a name, a tenant, preferences). Keep the two apart, and store the subject's id in your table:
 
 ```python
 from datetime import datetime
@@ -226,7 +216,7 @@ class User(AppBase):
 ```
 
 - **Each fact has one owner.** Email, password hash, email verification and the active flag live in `subjects`, and nowhere else: sign-in, password changes and lockouts read and write them there. Your table keeps what NeoZen doesn't know about.
-- **Your ids stay yours.** `users.id` keeps its own type (a UUID here, an integer elsewhere); only `subject_id` follows NeoZen's. Using the subject's id as your primary key would tie your ids, and every foreign key to them, to NeoZen's string ids.
+- **Your ids stay yours.** `users.id` keeps its type (a UUID here, an integer elsewhere); only `subject_id` follows NeoZen's. Using the subject's id as your primary key would tie your ids, and every foreign key to them, to NeoZen's string ids.
 - **One place crosses the boundary.** Your subject loader turns the signed-in subject into your `User`, so `get_current_user` gives your handlers your model. Going the other way, NeoZen's calls take the subject: `login_user(request, response, subject)`, and `user.subject_id` for role checks. Keep both directions in one module, and the rest of your code never imports NeoZen's `Subject`.
 
   ```python
@@ -237,7 +227,7 @@ class User(AppBase):
   neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
   ```
 
-- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a step of its own in your deploy: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Don't call it from your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package, and NeoZen records its revision in its own `neozen_alembic_version` table, so your Alembic chain keeps `alembic_version`. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
+- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a separate deploy step: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Keep it out of your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package. NeoZen's revision lives in a `neozen_alembic_version` table, so `alembic_version` stays yours. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
 
   ```python
   from neozen.storage.sqlalchemy.schema import exclude_neozen_tables
@@ -245,8 +235,8 @@ class User(AppBase):
   context.configure(..., include_name=exclude_neozen_tables)
   ```
 
-- **Changing a password or the active flag in your own code ends the subject's sessions too.** NeoZen's own paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
+- **Changing a password or the active flag in your code ends the subject's sessions too.** NeoZen's paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
 - **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.
-- **Deleting a subject deletes its sessions, its role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
+- **Deleting a subject deletes its sessions, role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
 
-Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen refers to your account by its id and knows nothing else about it. Filtering your own queries by tenant stays with you: NeoZen checks who may call a route, not which rows it returns.
+Roles can follow your tenants: `assign_role(user.subject_id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id)` gives a role in one account, and `get_subject_roles(user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id)` reads it back. NeoZen stores your account's id and knows nothing else about it. Filtering your queries by tenant stays with you: NeoZen decides who may call a route and never looks at the rows it returns.
