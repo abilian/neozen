@@ -226,18 +226,25 @@ name = "a_unit"
 root = "tests/a_unit"
 label = "unit"
 target_share = 0.6
+# Where each package is meant to be tested: admin, cli, serve and the
+# storage backends need a database or the HTTP stack, and the framework
+# adapters and the admin console are also driven over HTTP and in a browser.
+expects = ["core", "ext", "web", "config", "monitoring"]
 
 [[tool.tepyd.tiers]]
 name = "b_integration"
 root = "tests/b_integration"
 label = "integration"
+expects = ["core", "ext", "web", "config", "admin", "cli", "serve", "storage"]
 
 [[tool.tepyd.tiers]]
 name = "c_e2e"
 root = "tests/c_e2e"
 label = "e2e"
+expects = ["ext", "admin"]
 
 [[tool.tepyd.tiers]]
 name = "d_playwright"
 root = "tests/d_playwright"
 label = "browser"
+expects = ["ext", "admin"]
