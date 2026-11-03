@@ -87,7 +87,7 @@ async def login_user(
         request: The Starlette request
         response: The Starlette response (cookie will be set on this)
         subject: The Subject to log in
-        remember: If True, use longer cookie lifetime (not yet implemented)
+        remember: Keep the cookie after the browser closes
 
     Returns:
         The session token
@@ -116,7 +116,7 @@ async def login_user(
     )
 
     # Set cookie
-    backend.set_session_cookie(response, token)
+    backend.set_session_cookie(response, token, remember=remember)
 
     # Update request state
     request.state.neozen_user = subject

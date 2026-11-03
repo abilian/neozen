@@ -6,10 +6,12 @@ against brute force attacks.
 
 from __future__ import annotations
 
+import inspect
 import typing
-from functools import wraps
+from functools import partial, wraps
 
-from flask import Response, g, jsonify, request
+from flask import Response, g, jsonify, make_response, request
+from flask.typing import ResponseReturnValue
 
 from neozen.core.security import RateLimiter, RateLimitResult
 from neozen.web.rate_limit import rate_limit_headers, too_many_requests
@@ -32,6 +34,39 @@ def get_client_ip() -> str:
     (uvicorn ``--proxy-headers --forwarded-allow-ips``, Werkzeug ``ProxyFix``).
     """
     return request.remote_addr or "unknown"
+
+
+def _refusal(
+    limiter: RateLimiter,
+    action: str,
+    get_subject_id: Callable[[], str | None] | None,
+    on_limited: Callable[[RateLimitResult], Response | None] | None,
+) -> ResponseReturnValue | None:
+    """Count this request; the answer if it is over the limit, else None."""
+    key = limiter.make_key(
+        ip_address=get_client_ip(),
+        subject_id=get_subject_id() if get_subject_id else None,
+        action=action,
+    )
+    result = run_sync(limiter.check(key, increment=True))
+
+    # Store result in g for access in view
+    g.rate_limit_result = result
+
+    if result.allowed:
+        return None
+    if on_limited and (custom_response := on_limited(result)):
+        return custom_response
+    return _too_many_requests(result, limiter.config.max_attempts)
+
+
+def _with_headers(limiter: RateLimiter, response: ResponseReturnValue) -> Response:
+    # make_response: a view may return a dict or a tuple, not a Response.
+    made = make_response(response)
+    made.headers.update(
+        rate_limit_headers(g.rate_limit_result, limiter.config.max_attempts)
+    )
+    return made
 
 
 def rate_limit(
@@ -72,45 +107,25 @@ def rate_limit(
     """
 
     def decorator(f: F) -> F:
+        refusal = partial(_refusal, limiter, action, get_subject_id, on_limited)
+
+        if inspect.iscoroutinefunction(f):
+
+            @wraps(f)
+            async def async_view(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+                if (response := refusal()) is not None:
+                    return response
+                return _with_headers(limiter, await f(*args, **kwargs))
+
+            return typing.cast("F", async_view)
+
         @wraps(f)
-        def decorated_function(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
-            # Get client identifiers
-            ip_address = get_client_ip()
-            subject_id = get_subject_id() if get_subject_id else None
-
-            # Create rate limit key
-            key = limiter.make_key(
-                ip_address=ip_address,
-                subject_id=subject_id,
-                action=action,
-            )
-
-            result = run_sync(limiter.check(key, increment=True))
-
-            # Store result in g for access in view
-            g.rate_limit_result = result
-
-            if not result.allowed:
-                if on_limited:
-                    custom_response = on_limited(result)
-                    if custom_response:
-                        return custom_response
-
-                return _too_many_requests(result, limiter.config.max_attempts)
-
-            # Add rate limit headers to response
-            response = f(*args, **kwargs)
-
-            # Ensure response is a Response object
-            if not isinstance(response, Response):
+        def sync_view(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+            if (response := refusal()) is not None:
                 return response
+            return _with_headers(limiter, f(*args, **kwargs))
 
-            response.headers.update(
-                rate_limit_headers(result, limiter.config.max_attempts)
-            )
-            return response
-
-        return decorated_function  # type: ignore[return-value]  # ty: ignore[invalid-return-type]
+        return typing.cast("F", sync_view)
 
     return decorator
 

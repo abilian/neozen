@@ -79,14 +79,18 @@ def is_origin_allowed(origin: str, allowed: set[str]) -> bool:
     if not origin:
         return False
 
-    parsed = urlparse(origin)
+    try:
+        parsed = urlparse(origin)
+        port = parsed.port
+    except ValueError:  # `https://x:99999` comes from the outside too
+        return False
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return False
 
-    if parsed.port is None:
+    if port is None:
         normalized = f"{parsed.scheme}://{parsed.hostname.lower()}"
     else:
-        normalized = f"{parsed.scheme}://{parsed.hostname.lower()}:{parsed.port}"
+        normalized = f"{parsed.scheme}://{parsed.hostname.lower()}:{port}"
 
     return normalized in allowed
 

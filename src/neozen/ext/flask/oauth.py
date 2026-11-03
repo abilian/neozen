@@ -26,10 +26,10 @@ from flask import (
     Blueprint,
     Response,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
-    session,
 )
 from flask.sansio.blueprints import BlueprintSetupState
 from werkzeug.wrappers import Response as WerkzeugResponse
@@ -45,6 +45,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
+from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -53,12 +54,14 @@ from neozen.web.oauth import (
     parse_basic_auth,
 )
 from neozen.web.oauth.http import (
+    CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
     HttpReply,
     LoginNeeded,
     Transaction,
     authorize_outcome,
+    consent_page_missing,
     in_transaction,
     introspection_reply,
     revocation_reply,
@@ -130,7 +133,9 @@ def _signed_in(
     if get_current_subject is None:
         return None
     subject = get_current_subject()
-    return run_sync(subject) if inspect.iscoroutine(subject) else subject
+    subject = run_sync(subject) if inspect.iscoroutine(subject) else subject
+    # `current_user` is a proxy, never None: an anonymous one is falsy.
+    return subject or None
 
 
 def _create_revoke_handler(
@@ -156,7 +161,7 @@ def _create_authorize_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: typing.Callable[[], typing.Any] | None,
     login_url: str,
-    consent_template: str,
+    consent_template: str | None,
     transaction: Transaction,
 ) -> typing.Callable:
     """Create the authorization endpoint GET handler."""
@@ -173,10 +178,16 @@ def _create_authorize_handler(
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            session["oauth_params"] = payload
-            return redirect(login_url)
+            query = request.query_string.decode()
+            return redirect(login_url_with_next(login_url, request.path, query))
         if isinstance(outcome, ConsentNeeded):
-            return render_template(consent_template, consent_data=outcome.data)
+            if consent_template is None:
+                return _response(consent_page_missing(outcome.data))
+            page = make_response(
+                render_template(consent_template, consent_data=outcome.data)
+            )
+            page.headers.update(CONSENT_PAGE_HEADERS)
+            return page
         if isinstance(outcome, str):
             return redirect(outcome)
         return _response(outcome)
@@ -227,7 +238,7 @@ def create_oauth_blueprint[
     transaction: Transaction,
     get_current_subject: typing.Callable[[], typing.Any] | None = None,
     login_url: str = "/login",
-    consent_template: str = "oauth/consent.html",
+    consent_template: str | None = None,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
 ) -> Blueprint:
@@ -246,7 +257,8 @@ def create_oauth_blueprint[
         claims_provider: Claims for the ID token.
         get_current_subject: Function to get the current authenticated subject.
         login_url: URL to redirect unauthenticated users.
-        consent_template: Template for the consent page.
+        consent_template: Template for the consent page. Without one, the
+            consent data is returned as JSON with a 403.
 
     Returns:
         Flask Blueprint with OAuth endpoints.

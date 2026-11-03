@@ -56,9 +56,10 @@ class AuthorizationRequest(BaseModel):
     code_challenge: str | None = None
     code_challenge_method: str = "S256"
     nonce: str | None = None  # OIDC Core §3.1.2.1
-    # OIDC Core §3.1.2.1. Only "none" is acted on; "login" and max_age
-    # would need the time the subject signed in.
+    # OIDC Core §3.1.2.1. "login" and max_age would need the time the subject
+    # signed in, which NeoZen doesn't get: they are refused, not ignored.
     prompt: str | None = None
+    max_age: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -293,7 +294,15 @@ class AuthorizationEndpoint[
             nonce=request.nonce,
         )
 
-        silent = "none" in (request.prompt or "").split()
+        prompts = set((request.prompt or "").split())
+        silent = "none" in prompts
+        if silent and len(prompts) > 1:
+            return self._error_response(
+                redirect_uri,
+                request.state,
+                "invalid_request",
+                "prompt=none can't be combined with other values.",
+            )
         if subject is None:
             if silent:
                 return self._error_response(
@@ -301,8 +310,23 @@ class AuthorizationEndpoint[
                 )
             return AuthorizationResponse(requires_login=True, consent_data=consent_data)
 
+        # A relying party asking to re-authenticate must not get the existing
+        # session with no signal that it wasn't.
+        if "login" in prompts or request.max_age is not None:
+            return self._error_response(
+                redirect_uri,
+                request.state,
+                "login_required",
+                "Re-authentication on request is not supported.",
+            )
+
         response = await self._handle_grant_check(
-            client, _subject_id(subject), redirect_uri, request, consent_data
+            client,
+            _subject_id(subject),
+            redirect_uri,
+            request,
+            consent_data,
+            force_consent="consent" in prompts,
         )
         if silent and response.requires_consent:
             return self._error_response(
@@ -418,6 +442,8 @@ class AuthorizationEndpoint[
         redirect_uri: str,
         request: AuthorizationRequest,
         consent_data: ConsentData,
+        *,
+        force_consent: bool = False,
     ) -> AuthorizationResponse:
         """Issue a code if a grant covers the scopes, else require consent."""
         try:
@@ -427,7 +453,8 @@ class AuthorizationEndpoint[
             )
         except DoesNotExist:
             grant = None
-        if grant is not None and _scopes(request.scope) <= _scopes(grant.scope):
+        covered = grant is not None and _scopes(request.scope) <= _scopes(grant.scope)
+        if covered and not force_consent:
             return await self._generate_authorization_code(
                 client=client,
                 subject_id=subject_id,

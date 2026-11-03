@@ -36,18 +36,20 @@ class NeoZenConfig(AuthBackendBase):
     login_path: str | None = "/login"
     exclude_paths: list[str] = field(default_factory=list)
 
-    def set_session_cookie(self, response: Response, token: str) -> None:
+    def set_session_cookie(
+        self, response: Response, token: str, *, remember: bool = True
+    ) -> None:
         """Set the session cookie on a response.
 
         Args:
             response: The response to set the cookie on.
             token: The session token.
+            remember: Keep it after the browser closes.
         """
-        response.set_cookie(
-            self.cookie_name,
-            token,
-            **self._get_cookie_kwargs(),
-        )
+        kwargs = self._get_cookie_kwargs()
+        if not remember:
+            kwargs["max_age"] = None
+        response.set_cookie(self.cookie_name, token, **kwargs)
 
     def delete_session_cookie(self, response: Response) -> None:
         """Delete the session cookie from a response.

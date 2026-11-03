@@ -152,13 +152,9 @@ class _NeedsLogin:
 
 def test_litestar_awaits_an_async_subject_getter() -> None:
     """A coroutine is truthy: it must not pass for a signed-in subject."""
-    from litestar.middleware.session.server_side import (  # noqa: PLC0415
-        ServerSideSessionConfig,
-    )
-
     from neozen.ext.litestar.oauth import (  # noqa: PLC0415
         _create_authorize_handler as litestar_authorize,
-        _session_login_redirect,
+        _next_login_redirect,
     )
 
     async def nobody(request: object) -> None:
@@ -167,14 +163,11 @@ def test_litestar_awaits_an_async_subject_getter() -> None:
     handler = litestar_authorize(
         cast("Any", _NeedsLogin()),
         nobody,
-        _session_login_redirect("/login"),
+        _next_login_redirect("/login"),
         None,
         nullcontext,
     )
-    app = Litestar(
-        route_handlers=[handler],
-        middleware=[ServerSideSessionConfig().middleware],
-    )
+    app = Litestar(route_handlers=[handler])
     with LitestarClient(app) as client:
         response = client.get("/authorize", follow_redirects=False)
-    assert response.headers["location"] == "/login"
+    assert response.headers["location"] == "/login?next=%2Fauthorize"

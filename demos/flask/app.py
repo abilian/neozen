@@ -56,6 +56,7 @@ from neozen.storage.sqlalchemy.repositories import (
     WebAuthnChallengeRepository,
     WebAuthnCredentialRepository,
 )
+from neozen.web.auth.redirects import local_path
 
 # Optional imports for Stage 5 features
 try:
@@ -442,13 +443,13 @@ def login():
             if user.totp_enabled and TOTP_AVAILABLE:
                 # Store user ID in session for 2FA verification
                 session["pending_2fa_user_id"] = user.id
-                session["pending_2fa_next"] = _local_path(request.args.get("next"))
+                session["pending_2fa_next"] = local_path(request.args.get("next"))
                 return redirect(url_for("login_totp"))
 
             login_user(user, remember=True)
             flash("Login successful!", "success")
             return redirect(
-                _local_path(request.args.get("next")) or url_for("dashboard")
+                local_path(request.args.get("next")) or url_for("dashboard")
             )
 
         flash("Invalid email or password", "error")
@@ -550,13 +551,6 @@ def api_last_magic_link():
 # It hands out sign-in links: mounted only for the browser tests.
 if os.environ.get("NEOZEN_DEMO_TEST_API") == "1":
     app.add_url_rule("/api/test/last-magic-link", view_func=api_last_magic_link)
-
-
-def _local_path(url: str | None) -> str | None:
-    """``url`` if it is a path on this site, else None (no open redirect)."""
-    if not url or not url.startswith("/") or url.startswith(("//", "/\\")):
-        return None
-    return url
 
 
 @app.route("/register", methods=["GET", "POST"])

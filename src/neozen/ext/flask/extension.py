@@ -14,6 +14,7 @@ from flask import Flask, Response, flash, g, redirect, request, url_for
 
 from neozen.core.session import SessionError, SessionService
 from neozen.web.auth.backend import SubjectRolesProtocol
+from neozen.web.auth.redirects import login_url_with_next
 
 from .mixins import AnonymousUser
 
@@ -280,6 +281,9 @@ class NeoZen:
 
     def _load_subject(self) -> Subject | AnonymousUser:
         """Lazily load the subject from the session."""
+        # An earlier before_request may have answered before NeoZen's ran.
+        if "_neozen_user_loaded" not in g:
+            return AnonymousUser()
         if g._neozen_user_loaded:
             return g._neozen_user or AnonymousUser()
 
@@ -338,7 +342,14 @@ class NeoZen:
             if self.login_message:
                 flash(self.login_message, self.login_message_category)
             return typing.cast(
-                Response, redirect(url_for(self.login_view, next=request.url))
+                Response,
+                redirect(
+                    login_url_with_next(
+                        url_for(self.login_view),
+                        request.path,
+                        request.query_string.decode(),
+                    )
+                ),
             )
 
         # Default: return 401

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import typing
-from urllib.parse import urlencode
 
 from litestar.connection import ASGIConnection
 from litestar.exceptions import NotAuthorizedException, PermissionDeniedException
 from litestar.handlers import BaseRouteHandler
+
+from neozen.web.auth.redirects import login_url_with_next
 
 from .helpers import get_config, get_current_user
 
@@ -99,10 +100,8 @@ class LoginRequiredGuard:
 
                 if login_path:
                     # Include next parameter for post-login redirect
-                    next_url = str(connection.url)
-                    separator = "&" if "?" in login_path else "?"
-                    redirect_to = (
-                        f"{login_path}{separator}{urlencode({'next': next_url})}"
+                    redirect_to = login_url_with_next(
+                        login_path, connection.url.path, connection.url.query
                     )
 
             raise AuthenticationRequiredError(

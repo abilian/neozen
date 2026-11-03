@@ -5,11 +5,11 @@ from __future__ import annotations
 import typing
 from collections.abc import Awaitable, Callable
 from functools import wraps
-from urllib.parse import urlencode
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
+from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.auth.responses import forbidden_body, unauthorized_body
 
 from .helpers import get_backend, get_current_user
@@ -70,10 +70,10 @@ def login_required(
                 # Redirect if URL provided
                 if redirect_url is not None:
                     # Include 'next' parameter for post-login redirect
-                    next_url = str(request.url)
-                    separator = "&" if "?" in redirect_url else "?"
                     return RedirectResponse(
-                        f"{redirect_url}{separator}{urlencode({'next': next_url})}",
+                        login_url_with_next(
+                            redirect_url, request.url.path, request.url.query
+                        ),
                         status_code=303,
                     )
 

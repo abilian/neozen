@@ -7,11 +7,15 @@ import dataclasses
 import os
 import threading
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
-from flask import Flask, jsonify
+from flask import Flask, g, jsonify
 
 from neozen.core.authz.models import Role
+from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
+from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.session.service import SessionNotFoundError
 from neozen.ext.flask import (
     AnonymousUser,
@@ -25,6 +29,7 @@ from neozen.ext.flask import (
     roles_required,
 )
 from neozen.ext.flask.extension import run_sync
+from neozen.ext.flask.rate_limit import rate_limit
 from neozen.web.auth.responses import unauthorized_body
 
 
@@ -464,3 +469,58 @@ class TestAsyncViewsAndFreshness:
         client = app.test_client()
         client.set_cookie(neozen.cookie_name, "the-token")
         assert client.get("/sensitive").status_code == status
+
+
+class TestRateLimitDecorator:
+    def _app(self, view: Any) -> Flask:
+        limiter = RateLimiter(RateLimitConfig(max_attempts=2), InMemoryRateLimitStore())
+        app = Flask(__name__)
+        app.add_url_rule("/x", view_func=rate_limit(limiter)(view))
+        return app
+
+    def test_async_views_are_supported(self) -> None:
+        async def view() -> dict:
+            return {"ok": True}
+
+        response = self._app(view).test_client().get("/x")
+        assert response.status_code == 200
+        assert "X-RateLimit-Limit" in response.headers
+
+    def test_a_view_returning_a_dict_keeps_the_headers(self) -> None:
+        def view() -> dict:
+            return {"ok": True}
+
+        response = self._app(view).test_client().get("/x")
+        assert "X-RateLimit-Limit" in response.headers
+
+    def test_over_the_limit_is_refused(self) -> None:
+        def view() -> dict:
+            return {"ok": True}
+
+        client = self._app(view).test_client()
+        statuses = [client.get("/x").status_code for _ in range(4)]
+        assert statuses[0] == 200
+        assert statuses[-1] == 429
+
+
+def test_a_failing_subject_loader_is_not_signed_out() -> None:
+    """A database outage must not look like nobody being signed in."""
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "s"
+    extension = NeoZen(app)
+
+    def loader(_: str) -> Any:
+        msg = "database down"
+        raise RuntimeError(msg)
+
+    extension.subject_loader(loader)
+    with app.test_request_context("/"):
+        g._neozen_user_loaded = False
+        g._neozen_user = None
+        g._neozen_session = SimpleNamespace(subject_id="u1")
+        with pytest.raises(RuntimeError, match="database down"):
+            _ = current_user.id
+
+
+def test_current_user_outside_a_request_is_anonymous() -> None:
+    assert not current_user

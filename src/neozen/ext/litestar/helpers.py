@@ -97,7 +97,7 @@ async def login_user(
             None for an API client, which gets the returned token and
             sends it as ``Authorization: Bearer <token>``
         subject: The Subject to log in
-        remember: If True, use longer cookie lifetime (not yet implemented)
+        remember: Keep the cookie after the browser closes
 
     Returns:
         The session token
@@ -124,7 +124,7 @@ async def login_user(
     )
 
     if response is not None:
-        config.set_session_cookie(response, token)
+        config.set_session_cookie(response, token, remember=remember)
 
     # Update request state
     state = request.scope.get("state", {})

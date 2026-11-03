@@ -6,7 +6,7 @@ import contextlib
 import typing
 from datetime import timedelta
 
-from flask import g, request
+from flask import g, has_request_context, request
 from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
@@ -26,12 +26,10 @@ def _get_current_user() -> Subject | AnonymousUser:
     This function is called by the current_user proxy on each access.
     It lazily loads the user from the session.
     """
-    try:
-        neozen = _get_neozen()
-        return neozen._load_subject()
-    except RuntimeError:
-        # Extension not initialized or outside request context
+    if not has_request_context():
         return AnonymousUser()
+    # Anything else that goes wrong here must not look like "signed out".
+    return _get_neozen()._load_subject()
 
 
 # LocalProxy for accessing current user

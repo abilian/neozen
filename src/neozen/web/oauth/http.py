@@ -66,7 +66,16 @@ def client_credentials(
     client_id, client_secret = parse_basic_auth(authorization)
     if client_id:
         return client_id, client_secret
-    return form.get("client_id"), form.get("client_secret")
+    return _text(form.get("client_id")), _text(form.get("client_secret"))
+
+
+def _text(value: typing.Any) -> str | None:
+    """A form value, if it is one: a multipart field can be an uploaded file."""
+    return value if isinstance(value, str) else None
+
+
+def _fields(form: Mapping[str, typing.Any]) -> dict[str, str]:
+    return {name: value for name, value in form.items() if isinstance(value, str)}
 
 
 def _error_reply(e: TokenError) -> HttpReply:
@@ -84,7 +93,7 @@ async def token_reply(
     client_id, client_secret = client_credentials(authorization, form)
     try:
         response = await endpoint(
-            dict(form), client_id=client_id, client_secret=client_secret
+            _fields(form), client_id=client_id, client_secret=client_secret
         )
     except TokenError as e:
         return _error_reply(e)
@@ -100,7 +109,7 @@ async def introspection_reply(
     client_id, client_secret = client_credentials(authorization, form)
     try:
         response = await endpoint(
-            dict(form), client_id=client_id, client_secret=client_secret
+            _fields(form), client_id=client_id, client_secret=client_secret
         )
     except TokenError as e:
         return _error_reply(e)
@@ -115,7 +124,7 @@ async def revocation_reply(
     """Revocation endpoint (RFC 7009): an empty 200 unless the request fails."""
     client_id, client_secret = client_credentials(authorization, form)
     try:
-        await endpoint(dict(form), client_id=client_id, client_secret=client_secret)
+        await endpoint(_fields(form), client_id=client_id, client_secret=client_secret)
     except TokenError as e:
         return _error_reply(e)
     return HttpReply(200, None)
@@ -174,8 +183,16 @@ async def current_subject(
 
 NOT_SIGNED_IN = HttpReply(401, unauthorized_body())
 
+# The page carries a token that grants access (RFC 9700 §4.16: no clickjacking).
+CONSENT_PAGE_HEADERS = {
+    **NO_STORE_HEADERS,
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "frame-ancestors 'none'",
+}
+
 
 __all__ = [
+    "CONSENT_PAGE_HEADERS",
     "NOT_SIGNED_IN",
     "AuthorizeOutcome",
     "ConsentNeeded",

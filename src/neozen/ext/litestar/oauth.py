@@ -33,6 +33,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
+from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -41,6 +42,7 @@ from neozen.web.oauth import (
     parse_basic_auth,
 )
 from neozen.web.oauth.http import (
+    CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
     HttpReply,
@@ -140,15 +142,13 @@ def _create_revoke_handler(
 LoginRedirect = typing.Callable[[Request, dict[str, typing.Any]], Response]
 
 
-def _session_login_redirect(login_url: str) -> LoginRedirect:
-    """Default: stash the request in the session, redirect to `login_url`.
-
-    Requires session middleware (NeoZen's or Litestar's).
-    """
+def _next_login_redirect(login_url: str) -> LoginRedirect:
+    """Default: redirect to `login_url`, with a `next` back to this request."""
 
     def redirect(request: Request, params: dict[str, typing.Any]) -> Response:
-        request.session["oauth_params"] = params
-        return Redirect(path=login_url)
+        return Redirect(
+            path=login_url_with_next(login_url, request.url.path, request.url.query)
+        )
 
     return redirect
 
@@ -176,7 +176,9 @@ def _create_authorize_handler(
             return login_redirect(request, payload)
         if isinstance(outcome, ConsentNeeded):
             if consent_template_func:
-                return consent_template_func(request, outcome.data)
+                page = consent_template_func(request, outcome.data)
+                page.headers.update(CONSENT_PAGE_HEADERS)
+                return page
             return _response(consent_page_missing(outcome.data))
         if isinstance(outcome, str):
             return Redirect(path=outcome)
@@ -249,11 +251,8 @@ def create_oauth_router[
         login_url: URL to redirect unauthenticated users (used by the
             default `login_redirect`).
         login_redirect: `(request, authorization_params) -> Response`,
-            called when nobody is signed in. The default stores the
-            parameters in `request.session["oauth_params"]` and redirects
-            to `login_url`, which needs session middleware; pass your own
-            to carry the request another way (for instance in a `next`
-            query parameter).
+            called when nobody is signed in. The default redirects to
+            `login_url` with a `next` back to the authorization request.
         consent_template_func: Function to render consent page.
         id_token_generator: When set, the token endpoint returns an
             `id_token` for requests with the `openid` scope.
@@ -291,7 +290,7 @@ def create_oauth_router[
             _create_authorize_handler(
                 authorization_endpoint,
                 get_current_subject,
-                login_redirect or _session_login_redirect(login_url),
+                login_redirect or _next_login_redirect(login_url),
                 consent_template_func,
                 transaction,
             ),

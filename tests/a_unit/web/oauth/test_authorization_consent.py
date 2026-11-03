@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from pwdlib import PasswordHash
@@ -395,3 +395,109 @@ class TestAuthorizationRequestEdges:
         endpoint = _endpoint(Client("app"), codes)
         response = await self._authorize(endpoint, User(), prompt="none")
         assert response.error == "consent_required"
+
+
+def _authorize(**params: str) -> dict[str, str]:
+    return {
+        "response_type": "code",
+        "client_id": "app",
+        "redirect_uri": REGISTERED_URI,
+        "scope": "openid",
+        "state": "xyz",
+        "code_challenge": CHALLENGE,
+        **params,
+    }
+
+
+@pytest.mark.anyio
+class TestPrompt:
+    @pytest.mark.parametrize("params", [{"prompt": "login"}, {"max_age": "60"}])
+    async def test_reauthentication_is_refused_rather_than_ignored(
+        self, codes: MockStorage[AuthCode], params: dict[str, str]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        response = await endpoint.handle_authorization_request(
+            _authorize(**params), User()
+        )
+        assert response.error == "login_required"
+
+    async def test_login_still_asks_an_anonymous_visitor_to_sign_in(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        response = await endpoint.handle_authorization_request(
+            _authorize(prompt="login"), None
+        )
+        assert response.requires_login
+
+    async def test_none_cannot_be_combined(self, codes: MockStorage[AuthCode]) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        response = await endpoint.handle_authorization_request(
+            _authorize(prompt="none consent"), User()
+        )
+        assert response.error == "invalid_request"
+
+    async def test_consent_is_asked_even_with_a_grant(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        await endpoint.grant_repository.create(
+            client_id="app",
+            subject_id="alice",
+            granted_at=datetime.now(UTC),
+            scope="openid",
+        )
+
+        without = await endpoint.handle_authorization_request(_authorize(), User())
+        forced = await endpoint.handle_authorization_request(
+            _authorize(prompt="consent"), User()
+        )
+
+        assert not without.requires_consent
+        assert forced.requires_consent
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "token",
+    ["9999999999.é", "².abc", "9" * 5000 + ".abc", "garbage", "", "9999999999.abc"],
+)
+async def test_malformed_consent_tokens_are_refused(
+    codes: MockStorage[AuthCode], token: str
+) -> None:
+    response = await _endpoint(Client("app"), codes).handle_consent(
+        {**_consent(), "consent_token": token}, User()
+    )
+    assert response.code is None
+    assert response.error
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "tampered",
+    [
+        {"redirect_uri": "https://app.example.com/other"},
+        {"state": "other"},
+        {"code_challenge": "A" * 43},
+        {"nonce": "other"},
+        {"scope": "openid profile"},
+    ],
+    ids=lambda t: next(iter(t)),
+)
+async def test_every_request_parameter_is_bound_to_the_consent_token(
+    codes: MockStorage[AuthCode], tampered: dict[str, str]
+) -> None:
+    client = Client(
+        "app",
+        redirect_uris=json.dumps([REGISTERED_URI, "https://app.example.com/other"]),
+    )
+    endpoint = _endpoint(client, codes)
+    page = await endpoint.handle_authorization_request(_authorize(), User())
+    token = page.consent_data.consent_token
+
+    response = await endpoint.handle_consent(
+        {**_consent(**tampered), "consent_token": token}, User()
+    )
+
+    assert response.code is None
+    assert response.error

@@ -38,6 +38,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
+from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.oauth import (
     AuthorizationEndpoint,
     IntrospectionEndpoint,
@@ -46,6 +47,7 @@ from neozen.web.oauth import (
     parse_basic_auth,
 )
 from neozen.web.oauth.http import (
+    CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
     HttpReply,
@@ -151,11 +153,15 @@ def _create_authorize_handler(
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            request.session["oauth_params"] = payload
-            return RedirectResponse(login_url, status_code=302)
+            return RedirectResponse(
+                login_url_with_next(login_url, request.url.path, request.url.query),
+                status_code=302,
+            )
         if isinstance(outcome, ConsentNeeded):
             if consent_template_func:
-                return consent_template_func(request, outcome.data)
+                page = consent_template_func(request, outcome.data)
+                page.headers.update(CONSENT_PAGE_HEADERS)
+                return page
             return _response(consent_page_missing(outcome.data))
         if isinstance(outcome, str):
             return RedirectResponse(outcome, status_code=302)
