@@ -50,6 +50,8 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
+- `neozen serve --workers N` (or `NEOZEN_WORKERS`) starts: uvicorn refused several workers for an app object, so the command exited at once. The schema, built-in roles and first admin are set up once, before the workers start
+- `neozen client` stores OAuth clients in NeoZen's database: `create`, `list`, `show`, `rotate-secret`, `activate` and `deactivate` used to print made-up values and save nothing
 - Admin console: deactivating a subject, from its page or by a CSV import, revokes its sessions, which otherwise stayed valid until they expired. An admin's password change also revokes the sessions they hold in the applications that sign in through NeoZen
 - The token endpoint accepts a confidential client's secret as `client_secret` in the form (`client_secret_post`), which discovery advertised but the endpoint ignored
 - PKCE: a non-ASCII code verifier fails verification instead of raising an encoding error

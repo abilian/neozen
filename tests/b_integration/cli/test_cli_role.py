@@ -1,0 +1,96 @@
+"""`neozen role`."""
+
+from __future__ import annotations
+
+import pytest
+
+from neozen.cli.main import main
+
+from .conftest import run_json
+
+
+def test_init_creates_the_builtin_roles(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["role", "init"]) == 0
+    assert main(["role", "init"]) == 0  # idempotent
+
+    roles = run_json(capsys, "role", "list")["roles"]
+
+    assert "admin" in {r["name"] for r in roles}
+    assert all(r["is_system"] for r in roles)
+
+
+def test_create_assign_show_revoke(capsys: pytest.CaptureFixture[str]) -> None:
+    assert (
+        main(["role", "create", "-n", "editor", "-p", "post:read", "-p", "post:write"])
+        == 0
+    )
+    assert main(["role", "assign", "-s", "s1", "-r", "editor"]) == 0
+
+    shown = run_json(capsys, "role", "show-subject", "s1")
+    [editor] = shown["roles"]
+    assert editor["name"] == "editor"
+    assert sorted(editor["permissions"]) == ["post:read", "post:write"]
+
+    assert main(["role", "revoke", "-s", "s1", "-r", "editor"]) == 0
+    assert run_json(capsys, "role", "show-subject", "s1")["roles"] == []
+
+
+def test_a_scoped_assignment_carries_its_scope(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+    capsys.readouterr()
+
+    assert (
+        main([
+            "role",
+            "assign",
+            "-s",
+            "s1",
+            "-r",
+            "editor",
+            "--scope-type",
+            "team",
+            "--scope-id",
+            "t1",
+        ])
+        == 0
+    )
+
+    out = capsys.readouterr().out
+    assert "team" in out
+    assert "Scope ID: t1" in out
+
+
+def test_a_role_needs_a_permission(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["role", "create", "-n", "empty"]) == 1
+    assert "At least one permission" in capsys.readouterr().out
+
+
+def test_a_duplicate_role_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+
+    assert main(["role", "create", "-n", "editor", "-p", "post:read"]) == 1
+    assert len(run_json(capsys, "role", "list")["roles"]) == 1
+
+
+def test_delete(capsys: pytest.CaptureFixture[str]) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+
+    assert main(["role", "delete", "editor"]) == 0
+    assert run_json(capsys, "role", "list")["roles"] == []
+
+
+def test_the_table_shortens_long_permission_lists(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    perms = ["post:read", "post:write", "post:delete", "user:read", "user:write"]
+    assert (
+        main(["role", "create", "-n", "busy", *[a for p in perms for a in ("-p", p)]])
+        == 0
+    )
+    capsys.readouterr()
+
+    main(["role", "list"])
+
+    assert "(+2 more)" in capsys.readouterr().out
