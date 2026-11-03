@@ -9,7 +9,7 @@ from litestar.connection import ASGIConnection
 from litestar.exceptions import NotAuthorizedException, PermissionDeniedException
 from litestar.handlers import BaseRouteHandler
 
-from .helpers import get_current_user
+from .helpers import get_config, get_current_user
 
 if typing.TYPE_CHECKING:
     from .config import NeoZenConfig
@@ -197,8 +197,7 @@ class RolesRequiredGuard:
             raise AuthenticationRequiredError(detail="Authentication required")
 
         # Check roles
-        user_roles = getattr(user, "roles", [])
-        if not any(role in user_roles for role in self.roles):
+        if not await get_config(connection).has_any_role(user, self.roles):
             raise PermissionDeniedError(
                 permission=f"roles:{','.join(self.roles)}",
                 detail="Insufficient permissions",
@@ -249,14 +248,14 @@ class PermissionsRequiredGuard:
             AuthenticationRequiredError: If user is not authenticated
             PermissionDeniedError: If user lacks required permissions
         """
-        from neozen.web.auth import check_user_permissions  # noqa: PLC0415
-
         user = await get_current_user(connection)
         if user is None:
             raise AuthenticationRequiredError(detail="Authentication required")
 
         # Check permissions
-        missing = check_user_permissions(user, self.permissions)
+        missing = await get_config(connection).missing_permission(
+            user, self.permissions
+        )
         if missing:
             raise PermissionDeniedError(
                 permission=missing,

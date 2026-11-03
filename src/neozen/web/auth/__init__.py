@@ -6,7 +6,12 @@ framework-specific extensions.
 
 from __future__ import annotations
 
-from neozen.web.auth.backend import AuthBackendBase, SameSitePolicy, SubjectLoader
+from neozen.web.auth.backend import (
+    AuthBackendBase,
+    SameSitePolicy,
+    SubjectLoader,
+    SubjectRolesProtocol,
+)
 from neozen.web.auth.permissions import (
     check_user_permission,
     check_user_permissions,
@@ -18,6 +23,7 @@ __all__ = [
     "AuthBackendBase",
     "SameSitePolicy",
     "SubjectLoader",
+    "SubjectRolesProtocol",
     "check_user_permission",
     "check_user_permissions",
     "check_user_role",

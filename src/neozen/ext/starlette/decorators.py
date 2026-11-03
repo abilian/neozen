@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from neozen.web.auth.responses import forbidden_body, unauthorized_body
 
-from .helpers import get_current_user
+from .helpers import get_backend, get_current_user
 
 if typing.TYPE_CHECKING:
     pass
@@ -119,15 +119,12 @@ def roles_required(
         async def decorated_function(
             request: Request, *args: typing.Any, **kwargs: typing.Any
         ) -> Response:
-            # Get user from request state
-            user = getattr(request.state, "user", None)
+            user = await get_current_user(request)
             if user is None:
-                # User should be authenticated first
                 return JSONResponse(unauthorized_body(), status_code=401)
 
             # Check roles
-            user_roles = getattr(user, "roles", [])
-            if not any(role in user_roles for role in roles):
+            if not await get_backend(request).has_any_role(user, roles):
                 if on_forbidden is not None:
                     return await on_forbidden(request)
                 return JSONResponse(
@@ -173,20 +170,18 @@ def permissions_required(
         async def delete_user(request: Request) -> Response:
             ...
     """
-    from neozen.web.auth import check_user_permissions  # noqa: PLC0415
 
     def decorator(f: RouteHandler) -> RouteHandler:
         @wraps(f)
         async def decorated_function(
             request: Request, *args: typing.Any, **kwargs: typing.Any
         ) -> Response:
-            # Get user from request state
-            user = getattr(request.state, "user", None)
+            user = await get_current_user(request)
             if user is None:
                 return JSONResponse(unauthorized_body(), status_code=401)
 
             # Check permissions
-            missing = check_user_permissions(user, permissions)
+            missing = await get_backend(request).missing_permission(user, permissions)
             if missing:
                 if on_forbidden is not None:
                     return await on_forbidden(request)

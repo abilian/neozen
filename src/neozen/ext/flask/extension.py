@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from flask import Flask, Response, flash, g, redirect, request, url_for
 
 from neozen.core.session import SessionError, SessionService
+from neozen.web.auth.backend import SubjectRolesProtocol
 
 from .mixins import AnonymousUser
 
@@ -65,19 +66,12 @@ def run_sync[T](coro: typing.Coroutine[typing.Any, typing.Any, T]) -> T:
 
 
 if typing.TYPE_CHECKING:
-    from neozen.core.authz.models import Role
     from neozen.core.subject import Subject
 
 
 # Type for the subject loader callback
 SubjectLoader = Callable[[str], "Subject | None"]
 AsyncSubjectLoader = Callable[[str], Awaitable["Subject | None"]]
-
-
-class SubjectRolesProtocol(typing.Protocol):
-    """Where the role checks find a subject's roles: a `RoleServiceFactory`."""
-
-    async def get_roles(self, subject_id: str) -> list[Role]: ...
 
 
 @dataclass

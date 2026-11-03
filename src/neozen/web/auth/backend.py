@@ -10,15 +10,29 @@ import typing
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
+from neozen.core.authz.models import Permission
 from neozen.core.session import SessionError
+from neozen.web.auth.permissions import check_user_permissions, check_user_roles_any
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.models import Role
     from neozen.core.session import SessionService
     from neozen.core.session.models import SessionModel
     from neozen.core.subject import Subject
 
 SameSitePolicy = typing.Literal["lax", "strict", "none"]
 SubjectLoader = Callable[[str], Awaitable["Subject | None"]]
+
+
+class SubjectRolesProtocol(typing.Protocol):
+    """Where role and permission checks find a subject's roles.
+
+    `neozen.storage.sqlalchemy.RoleServiceFactory` implements it.
+    """
+
+    async def get_roles(self, subject_id: str) -> list[Role]:
+        """The roles the subject holds, with their permissions."""
+        ...
 
 
 @dataclass
@@ -38,6 +52,9 @@ class AuthBackendBase:
         cookie_samesite: SameSite cookie policy.
         cookie_path: Cookie path.
         cookie_domain: Cookie domain (None for current domain).
+        role_service: Where role and permission checks find a subject's
+            roles. Without it they read the subject's own `has_role`,
+            `has_permission`, `roles` and `permissions`.
     """
 
     session_service: SessionService[typing.Any]
@@ -51,6 +68,28 @@ class AuthBackendBase:
     cookie_samesite: SameSitePolicy = "lax"
     cookie_path: str = "/"
     cookie_domain: str | None = None
+
+    role_service: SubjectRolesProtocol | None = None
+
+    async def has_any_role(self, user: typing.Any, roles: typing.Iterable[str]) -> bool:
+        """Whether `user` holds at least one of `roles`."""
+        if self.role_service is None:
+            return check_user_roles_any(user, roles)
+        held = {role.name for role in await self.role_service.get_roles(user.id)}
+        return not held.isdisjoint(roles)
+
+    async def missing_permission(
+        self, user: typing.Any, permissions: typing.Iterable[str]
+    ) -> str | None:
+        """The first of `permissions` that `user` lacks, or None."""
+        if self.role_service is None:
+            return check_user_permissions(user, permissions)
+        held = await self.role_service.get_roles(user.id)
+        for permission in permissions:
+            required = Permission.parse(permission)
+            if not any(role.has_permission(required) for role in held):
+                return permission
+        return None
 
     async def get_session(self, token: str) -> SessionModel | None:
         """Validate a session token and return the session.
