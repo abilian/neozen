@@ -12,31 +12,19 @@ import pytest
 from neozen.cli.commands import data
 
 
-@pytest.fixture
-def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Set up an isolated SQLite database for the test."""
-    db_path = tmp_path / "test.db"
-    monkeypatch.setenv("NEOZEN_DATABASE_URL", f"sqlite+aiosqlite:///{db_path}")
-    return db_path
-
-
 def make_args(**kwargs: object) -> argparse.Namespace:
     """Build an argparse-like namespace."""
     return argparse.Namespace(**kwargs)
 
 
 class TestPopulate:
-    def test_populate_default_count(
-        self, isolated_db: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_populate_default_count(self, capsys: pytest.CaptureFixture[str]) -> None:
         result = data.populate(make_args(count=10))
         assert result == 0
         captured = capsys.readouterr()
         assert "Created 10 test users" in captured.out
 
-    def test_populate_custom_count(
-        self, isolated_db: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_populate_custom_count(self, capsys: pytest.CaptureFixture[str]) -> None:
         result = data.populate(make_args(count=5))
         assert result == 0
         captured = capsys.readouterr()
@@ -44,7 +32,7 @@ class TestPopulate:
 
 
 class TestDump:
-    def test_dump_empty_database(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_dump_empty_database(self, tmp_path: Path) -> None:
         output_file = tmp_path / "dump.json"
         result = data.dump(make_args(output=str(output_file)))
         assert result == 0
@@ -57,7 +45,7 @@ class TestDump:
         assert dump_data["roles"] == []
         assert dump_data["role_assignments"] == []
 
-    def test_dump_with_subjects(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_dump_with_subjects(self, tmp_path: Path) -> None:
         # Populate first
         data.populate(make_args(count=3))
 
@@ -70,9 +58,7 @@ class TestDump:
         assert all("email" in s for s in dump_data["subjects"])
         assert all("hashed_password" in s for s in dump_data["subjects"])
 
-    def test_dump_to_stdout(
-        self, isolated_db: Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_dump_to_stdout(self, capsys: pytest.CaptureFixture[str]) -> None:
         result = data.dump(make_args(output=None))
         assert result == 0
         captured = capsys.readouterr()
@@ -81,25 +67,23 @@ class TestDump:
 
 
 class TestRestore:
-    def test_restore_missing_file(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_restore_missing_file(self, tmp_path: Path) -> None:
         result = data.restore(make_args(input=str(tmp_path / "nope.json")))
         assert result == 1
 
-    def test_restore_invalid_json(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_restore_invalid_json(self, tmp_path: Path) -> None:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text("not json")
         result = data.restore(make_args(input=str(bad_file)))
         assert result == 1
 
-    def test_restore_unsupported_version(
-        self, isolated_db: Path, tmp_path: Path
-    ) -> None:
+    def test_restore_unsupported_version(self, tmp_path: Path) -> None:
         bad_file = tmp_path / "v999.json"
         bad_file.write_text(json.dumps({"version": 999, "subjects": []}))
         result = data.restore(make_args(input=str(bad_file)))
         assert result == 1
 
-    def test_restore_round_trip(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_restore_round_trip(self, tmp_path: Path) -> None:
         """Populate, dump, wipe DB, restore, dump again — should match."""
         # Populate and dump
         data.populate(make_args(count=5))
@@ -126,7 +110,7 @@ class TestRestore:
 
         assert restored_emails == original_emails
 
-    def test_restore_skips_existing(self, isolated_db: Path, tmp_path: Path) -> None:
+    def test_restore_skips_existing(self, tmp_path: Path) -> None:
         """Restoring the same dump twice should not create duplicates."""
         data.populate(make_args(count=3))
         dump_file = tmp_path / "dump.json"

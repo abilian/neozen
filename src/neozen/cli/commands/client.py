@@ -4,131 +4,145 @@ from __future__ import annotations
 
 import argparse
 import json
-import secrets
+from typing import Any
+
+from pwdlib import PasswordHash
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from neozen.cli.database import in_session
+from neozen.core.oauth.client_service import OAuthClientService
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient
+from neozen.storage.sqlalchemy.oauth_repositories import OAuthClientRepository
+
+
+def _service(session: AsyncSession) -> OAuthClientService[Any]:
+    return OAuthClientService(
+        OAuthClientRepository(session=session), PasswordHash.recommended()
+    )
+
+
+def _describe(client: OAuthClient) -> dict:
+    return {
+        "client_id": client.client_id,
+        "name": client.client_name,
+        "type": client.client_type,
+        "redirect_uris": json.loads(client.redirect_uris),
+        "allowed_scopes": client.allowed_scopes.split(),
+        "grant_types": client.allowed_grant_types.split(),
+        "is_active": client.is_active,
+    }
+
+
+def _print_client(client: dict) -> None:
+    print(f"  Name:           {client['name']}")
+    print(f"  Client ID:      {client['client_id']}")
+    print(f"  Type:           {client['type']}")
+    print(f"  Active:         {'Yes' if client['is_active'] else 'No'}")
+    if client["redirect_uris"]:
+        print("  Redirect URIs:")
+        for uri in client["redirect_uris"]:
+            print(f"    - {uri}")
+    print(f"  Allowed Scopes: {' '.join(client['allowed_scopes']) or '(all)'}")
+    print(f"  Grant Types:    {' '.join(client['grant_types'])}")
 
 
 def create(args: argparse.Namespace) -> int:
     """Create a new OAuth client."""
-    name = args.name
-    redirect_uris = args.redirect_uris or []
     client_type = "confidential" if args.confidential else "public"
-    scopes = getattr(args, "scopes", None) or []
-    grant_types = getattr(args, "grant_types", None) or [
-        "authorization_code",
-        "refresh_token",
-    ]
 
-    # Generate client ID
-    client_id = secrets.token_hex(32)
-
-    # Generate client secret (only for confidential clients)
-    client_secret = None
-    if client_type == "confidential":
-        client_secret = secrets.token_urlsafe(48)
-
-    print("OAuth client created successfully!")
-    print()
-    print(f"  Name:           {name}")
-    print(f"  Client ID:      {client_id}")
-    if client_secret:
-        print(f"  Client Secret:  {client_secret}")
+    async def run(session: AsyncSession) -> int:
+        client, credentials = await _service(session).create_client(
+            args.name,
+            args.redirect_uris or [],
+            client_type=client_type,
+            allowed_scopes=args.scopes,
+            allowed_grant_types=args.grant_types,
+            token_endpoint_auth_method=(
+                "client_secret_basic" if args.confidential else "none"
+            ),
+        )
+        print("OAuth client created successfully!")
         print()
-        print("  IMPORTANT: Save the client secret now - it cannot be recovered!")
-    print(f"  Type:           {client_type}")
-    if redirect_uris:
-        print("  Redirect URIs:")
-        for uri in redirect_uris:
-            print(f"    - {uri}")
-    if scopes:
-        print(f"  Allowed Scopes: {' '.join(scopes)}")
-    print(f"  Grant Types:    {' '.join(grant_types)}")
-    print()
-    print(
-        "Note: This is a demo command. In production, use the database "
-        "integration or API endpoints."
-    )
+        _print_client(_describe(client))
+        if credentials.client_secret:
+            print(f"  Client Secret:  {credentials.client_secret}")
+            print()
+            print("  IMPORTANT: Save the client secret now - it cannot be recovered!")
+        return 0
 
-    return 0
+    return in_session(run)
 
 
 def list_clients(args: argparse.Namespace) -> int:
     """List all OAuth clients."""
-    output_format = args.format
 
-    if output_format == "json":
-        print(
-            json.dumps({
-                "clients": [],
-                "message": "Demo mode - no database configured",
-            })
-        )
-    else:
+    async def run(session: AsyncSession) -> int:
+        clients = [
+            _describe(c)
+            for c in await OAuthClientRepository(session=session).get_many_by()
+        ]
+        if args.format == "json":
+            print(json.dumps({"clients": clients}, indent=2))
+            return 0
         print("OAuth Clients")
-        print("-" * 60)
-        print("(No clients found - demo mode, no database configured)")
+        print("-" * 80)
+        if not clients:
+            print("(No clients found)")
+        for c in clients:
+            active = "Yes" if c["is_active"] else "No"
+            print(f"{c['client_id']:<66} {c['type']:<13} {active:<4} {c['name']}")
         print()
-        print("Run 'neozen serve' to start the demo application,")
-        print("then use the API to register clients.")
+        print(f"Total: {len(clients)} client(s)")
+        return 0
 
-    return 0
+    return in_session(run)
 
 
 def show(args: argparse.Namespace) -> int:
     """Show details of an OAuth client."""
-    client_id = args.client_id
 
-    print(f"Looking up client: {client_id}")
-    print()
-    print("(Demo mode - no database configured)")
-    print("In production, this would show:")
-    print("  - Client name")
-    print("  - Client type (public/confidential)")
-    print("  - Redirect URIs")
-    print("  - Allowed scopes")
-    print("  - Allowed grant types")
-    print("  - Active status")
-    print("  - Created/updated timestamps")
+    async def run(session: AsyncSession) -> int:
+        _print_client(_describe(await _service(session).get_client(args.client_id)))
+        return 0
 
-    return 0
+    return in_session(run)
 
 
 def rotate_secret(args: argparse.Namespace) -> int:
-    """Rotate a client's secret."""
-    client_id = args.client_id
+    """Rotate a confidential client's secret."""
 
-    # In production, this would call the ClientService
-    new_secret = secrets.token_urlsafe(48)
+    async def run(session: AsyncSession) -> int:
+        secret = await _service(session).rotate_secret(args.client_id)
+        print(f"Rotated secret for client: {args.client_id}")
+        print()
+        print(f"  New Secret: {secret}")
+        print()
+        print("  IMPORTANT: Save the new secret now - it cannot be recovered!")
+        print("  The old secret no longer works.")
+        return 0
 
-    print(f"Rotated secret for client: {client_id}")
-    print()
-    print(f"  New Secret: {new_secret}")
-    print()
-    print("  IMPORTANT: Save the new secret now - it cannot be recovered!")
-    print()
-    print("(Demo mode - secret not persisted)")
-
-    return 0
+    return in_session(run)
 
 
 def deactivate(args: argparse.Namespace) -> int:
     """Deactivate an OAuth client."""
-    client_id = args.client_id
 
-    print(f"Deactivated client: {client_id}")
-    print()
-    print("The client can no longer authenticate or obtain tokens.")
-    print("(Demo mode - not persisted)")
+    async def run(session: AsyncSession) -> int:
+        await _service(session).deactivate_client(args.client_id)
+        print(f"Deactivated client: {args.client_id}")
+        print("The client can no longer authenticate or obtain tokens.")
+        return 0
 
-    return 0
+    return in_session(run)
 
 
 def activate(args: argparse.Namespace) -> int:
     """Activate an OAuth client."""
-    client_id = args.client_id
 
-    print(f"Activated client: {client_id}")
-    print()
-    print("The client can now authenticate and obtain tokens.")
-    print("(Demo mode - not persisted)")
+    async def run(session: AsyncSession) -> int:
+        await _service(session).activate_client(args.client_id)
+        print(f"Activated client: {args.client_id}")
+        print("The client can now authenticate and obtain tokens.")
+        return 0
 
-    return 0
+    return in_session(run)
