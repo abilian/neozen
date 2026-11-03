@@ -131,13 +131,11 @@ class AccountRecoveryConfig:
         session_lifetime: How long recovery sessions are valid.
         email_code_length: Length of email verification codes.
         recovery_key_prefix: Prefix for generated recovery keys.
-        require_verification: Whether to require email verification.
     """
 
     session_lifetime: timedelta = timedelta(hours=1)
     email_code_length: int = 6
     recovery_key_prefix: str = "nz_rk_"
-    require_verification: bool = True
 
 
 @dataclass(frozen=True)
@@ -363,7 +361,7 @@ class AccountRecoveryService:
         )
 
         # Handle method-specific logic
-        verification_required = self.config.require_verification
+        verification_required = True
         hint = None
 
         if method == RecoveryMethod.EMAIL:
@@ -491,8 +489,8 @@ class AccountRecoveryService:
         if ensure_utc(session.expires_at) <= now:
             return False
 
-        # Check if verified (if verification required)
-        if self.config.require_verification and session.verified_at is None:
+        # Without this, anyone knowing an email could set its password.
+        if session.verified_at is None:
             return False
 
         # Check if already completed

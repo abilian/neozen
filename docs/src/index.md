@@ -79,7 +79,7 @@ NeoZen depends on protocols, not base classes. Keep your own User model, and sto
 
 ### Secure by default
 
-Argon2id password hashing, timing-safe comparisons, hashed session tokens, PKCE and refresh-token rotation come without configuration. Rate limiting, account lockout and audit logging are one setting each.
+Argon2id password hashing, timing-safe comparisons, hashed session tokens, PKCE and refresh-token rotation come without configuration. Rate limiting and account lockout are small additions, and the admin console keeps an audit log of what it does.
 
 ### Modular
 

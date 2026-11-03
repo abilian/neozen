@@ -286,8 +286,15 @@ def create_admin_app(
     engine = create_engine(config.db_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
+    store = FileStore(config.session_dir) if config.session_dir else None
+
     async def on_startup() -> None:
         await prepare_schema(engine)
+        # ponytail: at startup only; on a timer if a long-lived server's
+        # expired sign-in sessions ever fill a disk.
+        if config.session_dir is not None and store is not None:
+            config.session_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            await store.delete_expired()
         async with session_factory() as session:
             await AdminService(session).ensure_builtin_roles()
             await session.commit()
@@ -305,9 +312,7 @@ def create_admin_app(
         csrf_config=csrf_config(config),
         on_startup=[on_startup],
         on_shutdown=[engine.dispose],
-        stores={"sessions": FileStore(config.session_dir)}
-        if config.session_dir
-        else {},
+        stores={"sessions": store} if store is not None else {},
         state=State({
             "config": config,
             "session_factory": session_factory,

@@ -205,11 +205,22 @@ class DiscoveryEndpoints:
     async def service_provider_config_handler(self) -> dict[str, Any]:
         return self.service_provider_config.to_dict()
 
-    async def resource_types_handler(self) -> list[dict[str, Any]]:
-        return [rt.to_dict() for rt in self.resource_types]
+    async def resource_types_handler(self) -> dict[str, Any]:
+        return _list_response([rt.to_dict() for rt in self.resource_types])
 
-    async def schemas_handler(self) -> list[dict[str, Any]]:
-        return list(self.schemas)
+    async def schemas_handler(self) -> dict[str, Any]:
+        return _list_response(list(self.schemas))
+
+
+def _list_response(resources: list[dict[str, Any]]) -> dict[str, Any]:
+    """RFC 7644 §4: discovery lists are `ListResponse`s, not bare arrays."""
+    return {
+        "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
+        "totalResults": len(resources),
+        "startIndex": 1,
+        "itemsPerPage": len(resources),
+        "Resources": resources,
+    }
 
 
 __all__ = [

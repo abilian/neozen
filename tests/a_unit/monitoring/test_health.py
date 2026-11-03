@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-
+import anyio.lowlevel
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -134,7 +133,7 @@ class TestHealthChecker:
         """Test registering a check."""
 
         async def dummy_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="dummy", healthy=True)
 
         checker.register("dummy", dummy_check)
@@ -146,7 +145,7 @@ class TestHealthChecker:
         """Test unregistering a check."""
 
         async def dummy_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="dummy", healthy=True)
 
         checker.register("dummy", dummy_check)
@@ -159,7 +158,7 @@ class TestHealthChecker:
         """Test running a single check."""
 
         async def db_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="db", healthy=True, message="Connected")
 
         checker.register("db", db_check)
@@ -180,7 +179,7 @@ class TestHealthChecker:
         """Test that exceptions in checks are handled."""
 
         async def failing_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             msg = "Connection failed"
             raise RuntimeError(msg)
 
@@ -195,11 +194,11 @@ class TestHealthChecker:
         """Test check_all when all checks pass."""
 
         async def check1() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="check1", healthy=True)
 
         async def check2() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="check2", healthy=True)
 
         checker.register("check1", check1)
@@ -215,11 +214,11 @@ class TestHealthChecker:
         """Test check_all when a check fails."""
 
         async def healthy_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="healthy", healthy=True)
 
         async def unhealthy_check() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="unhealthy", healthy=False)
 
         checker.register("healthy", healthy_check)
@@ -256,11 +255,11 @@ class TestHealthChecker:
         """Test getting list of registered checks."""
 
         async def check1() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="check1", healthy=True)
 
         async def check2() -> CheckResult:
-            await asyncio.sleep(0)
+            await anyio.lowlevel.checkpoint()
             return CheckResult(name="check2", healthy=True)
 
         checker.register("check1", check1)

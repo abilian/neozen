@@ -15,6 +15,7 @@ from neozen.admin.web import (
     redirect,
     render_template,
 )
+from neozen.storage import DoesNotExist
 
 # -----------------------------------------------------------------------------
 # Audit Logs
@@ -113,13 +114,13 @@ async def audit_log_detail(
     # Get subject info if available
     subject = None
     if entry.subject_id:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(DoesNotExist):
             subject = await service.get_subject(entry.subject_id)
 
     # Get actor info if available
     actor = None
     if entry.actor_id:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(DoesNotExist):
             actor = await service.get_subject(entry.actor_id)
 
     return render_template(

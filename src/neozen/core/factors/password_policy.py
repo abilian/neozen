@@ -161,6 +161,13 @@ class PasswordPolicyValidator[S]:
         hibp_checker: HIBPCheckerProtocol | None = None,
         id_generator: typing.Callable[[], str] = hex_id,
     ) -> None:
+        # A check that's on but can't run must not silently pass every password.
+        if policy.check_hibp and hibp_checker is None:
+            msg = "check_hibp needs an hibp_checker"
+            raise ValueError(msg)
+        if policy.password_history_count > 0 and not (history_repository and hasher):
+            msg = "password_history_count needs a history_repository and a hasher"
+            raise ValueError(msg)
         self.policy = policy
         self.hasher = hasher
         self.history_repository = history_repository
@@ -199,7 +206,7 @@ class PasswordPolicyValidator[S]:
 
     async def _check_hibp(self, password: str) -> str | None:
         """Check password against HIBP database."""
-        if not self.policy.check_hibp or not self.hibp_checker:
+        if not self.hibp_checker:
             return None
         if await self.hibp_checker.is_compromised(password):
             return "Password has been found in a data breach and cannot be used"
@@ -210,7 +217,7 @@ class PasswordPolicyValidator[S]:
         if self.policy.password_history_count <= 0:
             return None
         if not subject_id or not self.history_repository or not self.hasher:
-            return None
+            return None  # nobody to compare with yet: a new account
 
         history = await self.history_repository.get_many_by(
             subject_id=subject_id,

@@ -18,6 +18,7 @@ This is a simple recursive-descent parser. Complex attribute paths
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -73,7 +74,28 @@ def _eval_string_op(op: FilterOp, actual: Any, expected: Any) -> bool:
 
 
 def _eval_comparison_op(op: FilterOp, actual: Any, expected: Any) -> bool:
-    """Evaluate ordered comparison operators."""
+    """Evaluate ordered comparison operators.
+
+    Raises:
+        SCIMFilterError: The value can't be ordered against that attribute.
+    """
+    if actual is None:
+        return False
+    try:
+        return _ordered(op, actual, _like(actual, expected))
+    except (TypeError, ValueError) as e:
+        msg = f"Cannot compare {expected!r} with this attribute"
+        raise SCIMFilterError(msg) from e
+
+
+def _like(actual: Any, expected: Any) -> Any:
+    """`expected`, read as a datetime if that's what it is compared with."""
+    if isinstance(actual, datetime) and isinstance(expected, str):
+        return datetime.fromisoformat(expected)
+    return expected
+
+
+def _ordered(op: FilterOp, actual: Any, expected: Any) -> bool:
     if op == FilterOp.GT:
         return bool(actual > expected)
     if op == FilterOp.GE:
@@ -203,13 +225,16 @@ def _get_one(item: Any, name: str) -> Any:
             if k.lower() == lower:
                 return v
         return None
-    # Object: try snake_case attribute name (SCIM uses camelCase)
+    # Object: only its data fields, in snake_case (SCIM uses camelCase). A
+    # filter on `password` would be an oracle, one on `to_dict` a crash.
+    fields = {f.name for f in dataclasses.fields(item)} - _NEVER_FILTERABLE
     snake = _camel_to_snake(name)
-    if hasattr(item, snake):
+    if snake in fields:
         return getattr(item, snake)
-    if hasattr(item, name):
-        return getattr(item, name)
     return None
+
+
+_NEVER_FILTERABLE = {"password"}
 
 
 def _camel_to_snake(name: str) -> str:

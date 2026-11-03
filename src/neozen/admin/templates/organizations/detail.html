@@ -1,7 +1,7 @@
 {% extends "layouts/app.html" %}
 {% from "components/breadcrumb.html" import page_header %}
 {% from "components/button.html" import button %}
-{% from "components/modal.html" import confirm_modal %}
+{% from "components/modal.html" import confirm_modal with context %}
 
 {% block title %}{{ organization.name }} - NeoZen Admin{% endblock %}
 

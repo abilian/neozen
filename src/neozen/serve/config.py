@@ -14,7 +14,6 @@ a file path — for Docker / Kubernetes secret mounts.
 from __future__ import annotations
 
 import os
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +29,8 @@ DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_DB_URL = DEFAULT_DATABASE_URL
 # Not keys: the empty default, and what the deployment files used to ship.
 _PLACEHOLDER_SECRET_KEYS = {"", "change-me-in-production"}
-DEFAULT_SESSION_DIR = str(Path(tempfile.gettempdir()) / "neozen-sessions")
+# Next to the default database, not in a world-writable place.
+DEFAULT_SESSION_DIR = str(Path("data") / "sessions")
 
 
 @dataclass
@@ -50,7 +50,7 @@ class ServeConfig:
         - `bootstrap_admin_email` (default admin@localhost)
         - `cookie_secure` (default True): set the Secure flag on the admin
           session cookie. Turn it off only to serve over plain HTTP.
-        - `session_dir` (default `<tmp>/neozen-sessions`): where admin
+        - `session_dir` (default `data/sessions`): where admin
           sign-in sessions are kept, shared by the workers.
     """
 

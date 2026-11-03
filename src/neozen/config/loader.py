@@ -260,6 +260,11 @@ def _section[C: DataclassInstance](
     tables).
     """
     hints = typing.get_type_hints(cls)
+    known = {f.name for f in dataclasses.fields(cls)}
+    # A typo must not silently leave a security setting at its default.
+    if unknown := set(table) - known - set(values):
+        msg = f"Unknown setting in [{_section_name(cls)}]: {', '.join(sorted(unknown))}"
+        raise ConfigError(msg)
     for f in dataclasses.fields(cls):
         if f.name in values or f.name not in table:
             continue
@@ -269,8 +274,16 @@ def _section[C: DataclassInstance](
             value = parse_duration(value)
         elif isinstance(value, list):
             value = tuple(value)
+        # "false" is truthy: a quoted boolean would turn a setting on.
+        elif hint is bool and not isinstance(value, bool):
+            msg = f"{f.name} in [{_section_name(cls)}] must be true or false"
+            raise ConfigError(msg)
         values[f.name] = value
     return cls(**values)
+
+
+def _section_name(cls: type) -> str:
+    return cls.__name__.removesuffix("Config").lower()
 
 
 def _oauth_provider(table: dict[str, Any]) -> OAuthProviderConfig:
@@ -278,7 +291,7 @@ def _oauth_provider(table: dict[str, Any]) -> OAuthProviderConfig:
     known = {f.name for f in dataclasses.fields(OAuthProviderConfig)} - {"extra"}
     return _section(
         OAuthProviderConfig,
-        table,
+        {k: v for k, v in table.items() if k in known},
         extra={k: v for k, v in table.items() if k not in known},
     )
 

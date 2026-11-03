@@ -59,6 +59,15 @@ def _boolean(value: object) -> bool:
     raise ValueError(msg)
 
 
+def _string(data: dict[str, Any], attribute: str) -> str:
+    """A required string attribute, "" if absent (the service refuses that)."""
+    value = data.get(attribute, "")
+    if not isinstance(value, str):
+        msg = f"{attribute} must be a string"
+        raise SCIMValidationError(msg)
+    return value
+
+
 def parse_resource[R](from_dict: Callable[[dict[str, Any]], R], payload: object) -> R:
     """A resource from a request body; anything malformed is a 400.
 
@@ -274,7 +283,7 @@ class User(SCIMResource):
         return cls(
             id=data.get("id"),
             external_id=data.get("externalId"),
-            user_name=data.get("userName", ""),
+            user_name=_string(data, "userName"),
             name=Name.from_dict(data["name"]) if data.get("name") else None,
             display_name=data.get("displayName"),
             nick_name=data.get("nickName"),
@@ -329,7 +338,7 @@ class Group(SCIMResource):
         return cls(
             id=data.get("id"),
             external_id=data.get("externalId"),
-            display_name=data.get("displayName", ""),
+            display_name=_string(data, "displayName"),
             members=[GroupMember.from_dict(m) for m in data.get("members", [])],
         )
 

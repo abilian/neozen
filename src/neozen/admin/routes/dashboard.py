@@ -55,7 +55,7 @@ async def dashboard_stats(request: Request, service: AdminService) -> Response:
         "total_users": stats.total_subjects,
         "active_sessions": stats.active_sessions,
         "total_roles": stats.total_roles,
-        "total_assignments": stats.total_subjects,
+        "total_assignments": stats.role_assignments,
     }
 
     templates: Environment = request.app.state.templates

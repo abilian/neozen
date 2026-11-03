@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
+from pwdlib import PasswordHash
 
 from neozen.core.factors.password_policy import (
     DefaultHIBPChecker,
@@ -283,6 +284,9 @@ class TestPasswordHistory:
         await validator.validate("AnyPassword123")
 
 
+_hasher = PasswordHash.recommended()
+
+
 @pytest.mark.anyio
 class TestRecordPassword:
     """Tests for recording passwords in history."""
@@ -292,7 +296,9 @@ class TestRecordPassword:
         history_storage: MockStorage[MockPasswordHistory],
     ) -> None:
         policy = PasswordPolicy(password_history_count=3)
-        validator = PasswordPolicyValidator(policy, history_repository=history_storage)
+        validator = PasswordPolicyValidator(
+            policy, hasher=_hasher, history_repository=history_storage
+        )
 
         await validator.record_password("user1", "hashed_password_1")
 
@@ -305,7 +311,9 @@ class TestRecordPassword:
         history_storage: MockStorage[MockPasswordHistory],
     ) -> None:
         policy = PasswordPolicy(password_history_count=0)
-        validator = PasswordPolicyValidator(policy, history_repository=history_storage)
+        validator = PasswordPolicyValidator(
+            policy, hasher=_hasher, history_repository=history_storage
+        )
 
         await validator.record_password("user1", "hashed_password_1")
 
@@ -376,3 +384,13 @@ class TestDefaultHIBPChecker:
         checker = _hibp(lambda _: httpx.Response(200, text="garbage"))
         with pytest.raises(ValueError, match="unpack"):
             await checker.is_compromised("password")
+
+
+class TestAConfiguredCheckMustBeAbleToRun:
+    def test_hibp_needs_a_checker(self) -> None:
+        with pytest.raises(ValueError, match="hibp_checker"):
+            PasswordPolicyValidator(PasswordPolicy(check_hibp=True))
+
+    def test_history_needs_its_repository(self) -> None:
+        with pytest.raises(ValueError, match="history_repository"):
+            PasswordPolicyValidator(PasswordPolicy(password_history_count=3))

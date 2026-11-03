@@ -219,7 +219,7 @@ The migrations automatically translate async-driver URLs (`postgresql+asyncpg://
 | `NEOZEN_BIND_HOST` | `0.0.0.0` | Bind interface for the HTTP server. |
 | `NEOZEN_BIND_PORT` | `8000` | Bind port. |
 | `NEOZEN_WORKERS` | `1` | Uvicorn worker processes. They share admin sign-ins through `NEOZEN_SESSION_DIR`; running several hosts is deferred to a future enterprise-focused release. |
-| `NEOZEN_SESSION_DIR` | `<tmp>/neozen-sessions` | Where admin console sessions are kept, shared by the workers. Put it on a volume to keep sign-ins across container restarts. |
+| `NEOZEN_SESSION_DIR` | `data/sessions` | Where admin console sessions are kept, shared by the workers. Put it on a volume to keep sign-ins across container restarts. |
 | `NEOZEN_LOG_LEVEL` | `INFO` | Standard Python log levels. |
 | `NEOZEN_BOOTSTRAP_ADMIN` | `true` | If true and the database is empty, create a bootstrap admin and print the credentials once. |
 | `NEOZEN_BOOTSTRAP_ADMIN_EMAIL` | `admin@localhost` | Email for the bootstrap admin. |

@@ -123,7 +123,6 @@ dev = [
     "ruff>=0.14.11",
     "ty>=0.0.11",
     # Test dependencies
-    "trio>=0.27.0",
     "aiosqlite>=0.21.0",
     "phonenumbers>=9.0.0",
     "pwdlib[argon2,bcrypt]>=0.3.0",
@@ -152,10 +151,8 @@ dev = [
     "types-qrcode>=1.0.0",
     "pytest-archon>=0.0.7",
     "types-peewee>=4.0.0.20260223",
-    "pylint>=4.0.5",
     "zensical>=0.0.73",
     "flask-wtf>=1.2",
-    "httpx2>=2.16.0",
 ]
 playwright = [
     "pytest-playwright>=0.7.0",

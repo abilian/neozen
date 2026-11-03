@@ -101,6 +101,12 @@ async def login(request: Request, service: AdminService) -> Response:
 
     admin = await _authenticate_admin(service, email, password, config.require_role)
     await limiter.record_attempts(keys, success=admin is not None)
+    await service.record_console_login(
+        email=email,
+        admin_id=admin.id if admin else None,
+        ip_address=get_client_ip(request.scope),
+    )
+    await service.commit()
 
     if admin is None:
         flash(request, "Invalid email or password.", "error")

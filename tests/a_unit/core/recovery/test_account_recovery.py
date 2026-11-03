@@ -251,18 +251,15 @@ class TestAccountRecoveryConfig:
         assert config.session_lifetime == timedelta(hours=1)
         assert config.email_code_length == 6
         assert config.recovery_key_prefix == "nz_rk_"
-        assert config.require_verification is True
 
     def test_custom_config(self) -> None:
         """Test custom configuration."""
         config = AccountRecoveryConfig(
             session_lifetime=timedelta(minutes=30),
             email_code_length=8,
-            require_verification=False,
         )
         assert config.session_lifetime == timedelta(minutes=30)
         assert config.email_code_length == 8
-        assert config.require_verification is False
 
 
 class TestRecoveryOption:

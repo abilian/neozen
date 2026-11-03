@@ -371,16 +371,20 @@ class TestDiscoveryEndpoints:
 
     async def test_resource_types(self) -> None:
         endpoints = DiscoveryEndpoints()
-        types = await endpoints.resource_types_handler()
-        assert len(types) >= 2
+        reply = await endpoints.resource_types_handler()
+        assert "ListResponse" in reply["schemas"][0]
+        types = reply["Resources"]
+        assert reply["totalResults"] == len(types) >= 2
         type_ids = [t["id"] for t in types]
         assert "User" in type_ids
         assert "Group" in type_ids
 
     async def test_schemas(self) -> None:
         endpoints = DiscoveryEndpoints()
-        schemas = await endpoints.schemas_handler()
-        assert len(schemas) >= 2
+        reply = await endpoints.schemas_handler()
+        assert "ListResponse" in reply["schemas"][0]
+        schemas = reply["Resources"]
+        assert reply["totalResults"] == len(schemas) >= 2
         # User schema should have userName attribute
         user_schema = next(s for s in schemas if "User" in s["id"])
         attrs = [a["name"] for a in user_schema["attributes"]]

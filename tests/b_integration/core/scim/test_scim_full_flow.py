@@ -382,13 +382,13 @@ class TestDiscoveryScenario:
 
         # ResourceTypes
         types = await discovery.resource_types_handler()
-        type_ids = {t["id"] for t in types}
+        type_ids = {t["id"] for t in types["Resources"]}
         assert "User" in type_ids
         assert "Group" in type_ids
 
         # Schemas
         schemas = await discovery.schemas_handler()
-        schema_ids = {s["id"] for s in schemas}
+        schema_ids = {s["id"] for s in schemas["Resources"]}
         assert "urn:ietf:params:scim:schemas:core:2.0:User" in schema_ids
         assert "urn:ietf:params:scim:schemas:core:2.0:Group" in schema_ids
 
@@ -409,22 +409,20 @@ class TestErrorResponseFormat:
         """SCIM error responses follow RFC 7644 Section 3.12."""
         from neozen.core.scim.errors import SCIMNotFoundError
 
-        try:
+        with pytest.raises(SCIMNotFoundError) as raised:
             await users_endpoint.get("missing")
-        except SCIMNotFoundError as e:
-            body = e.to_response()
-            assert body["status"] == "404"
-            assert "Error" in body["schemas"][0]
-            json.dumps(body)  # serializable
+        body = raised.value.to_response()
+        assert body["status"] == "404"
+        assert "Error" in body["schemas"][0]
+        json.dumps(body)  # serializable
 
     async def test_uniqueness_error_format(self, users_endpoint: UsersEndpoint) -> None:
         from neozen.core.scim.errors import SCIMUniquenessError
 
         await users_endpoint.create({"userName": "alice"})
-        try:
+        with pytest.raises(SCIMUniquenessError) as raised:
             await users_endpoint.create({"userName": "alice"})
-        except SCIMUniquenessError as e:
-            body = e.to_response()
-            assert body["status"] == "409"
-            assert body["scimType"] == "uniqueness"
-            json.dumps(body)
+        body = raised.value.to_response()
+        assert body["status"] == "409"
+        assert body["scimType"] == "uniqueness"
+        json.dumps(body)

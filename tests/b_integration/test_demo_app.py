@@ -19,16 +19,13 @@ if str(project_root) not in sys.path:
 
 
 @pytest.fixture
-async def app():
-    """Create a fresh demo app for each test with cleared database."""
+async def app(tmp_path: Path):
+    """Create a fresh demo app for each test with its own database."""
     from neozen.admin.services import AdminService
 
     from .conftest import create_test_database, init_test_database
 
-    # Use a test-specific database path
-    test_db_path = Path(__file__).parent / "test_demo.db"
-    if test_db_path.exists():
-        test_db_path.unlink()
+    test_db_path = tmp_path / "test_demo.db"
 
     # Create database with NullPool to avoid thread cleanup issues
     engine, session_factory = create_test_database(str(test_db_path))
@@ -111,8 +108,6 @@ async def app():
 
     # Cleanup
     await engine.dispose()
-    if test_db_path.exists():
-        test_db_path.unlink()
 
 
 @pytest.fixture

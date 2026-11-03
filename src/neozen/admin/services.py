@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import (
@@ -130,18 +130,12 @@ def _subject_order(sort_by: str, sort_order: str) -> Any:
 
 
 def _role_has_permission(role_permissions: list[str], permission: str) -> bool:
-    """Check if a role's permissions cover a specific permission."""
-    if permission in role_permissions:
-        return True
-    # Check wildcard patterns
-    for rp in role_permissions:
-        if rp == "*:*":
-            return True
-        parts = permission.split(":")
-        rp_parts = rp.split(":")
-        if len(rp_parts) >= 2 and rp_parts[1] == "*" and parts[0] == rp_parts[0]:
-            return True
-    return False
+    """Check if a role's permissions cover a specific permission.
+
+    The same matching enforcement uses, so the access analyzer can't disagree.
+    """
+    wanted = Permission.parse(permission)
+    return any(Permission.parse(held).matches(wanted) for held in role_permissions)
 
 
 @dataclass(frozen=True)
@@ -1554,6 +1548,22 @@ class AdminService:
             actor_id=await self._if_still_there(actor_id),
             ip_address=ip_address,
             details=json.dumps(details) if details else None,
+        )
+
+    async def record_console_login(
+        self, *, email: str, admin_id: str | None, ip_address: str | None
+    ) -> None:
+        """Write an audit entry for a sign-in to the console, good or bad."""
+        await self.audit_log_repo.create(
+            id=generate_id(),
+            timestamp=datetime.now(UTC),
+            event_type="login" if admin_id else "login_failed",
+            action="admin_login",
+            outcome=AuditOutcome.SUCCESS if admin_id else AuditOutcome.FAILURE,
+            subject_id=admin_id,
+            actor_id=admin_id,
+            ip_address=ip_address,
+            details=json.dumps({"email": email}),
         )
 
     async def _if_still_there(self, subject_id: str | None) -> str | None:

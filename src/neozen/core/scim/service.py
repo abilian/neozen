@@ -90,6 +90,13 @@ class GroupAdapter(Protocol):
     async def list_all(self) -> list[Group]: ...
 
 
+def _require(value: str | None, attribute: str) -> None:
+    """A required attribute: PUT replaces the resource, so it can't be missing."""
+    if not value:
+        msg = f"{attribute} is required"
+        raise SCIMValidationError(msg)
+
+
 def _populate_meta(
     resource: User | Group,
     *,
@@ -155,6 +162,9 @@ class SCIMUserService:
             msg = "userName is required"
             raise SCIMValidationError(msg)
 
+        _require(user.user_name, "userName")
+        user.id = None  # RFC 7644 §3.3: the service provider assigns it
+
         # Check uniqueness
         existing = await self.adapter.get_by_username(user.user_name)
         if existing is not None:
@@ -179,8 +189,10 @@ class SCIMUserService:
             msg = f"User {user_id} not found"
             raise SCIMNotFoundError(msg)
 
+        _require(user.user_name, "userName")
+
         # If userName changed, check uniqueness
-        if user.user_name and user.user_name != existing.user_name:
+        if user.user_name != existing.user_name:
             other = await self.adapter.get_by_username(user.user_name)
             if other is not None and other.id != user_id:
                 msg = f"userName '{user.user_name}' already exists"
@@ -251,9 +263,8 @@ class SCIMGroupService:
         self.base_url = base_url
 
     async def create_group(self, group: Group) -> Group:
-        if not group.display_name:
-            msg = "displayName is required"
-            raise SCIMValidationError(msg)
+        _require(group.display_name, "displayName")
+        group.id = None  # RFC 7644 §3.3: the service provider assigns it
 
         existing = await self.adapter.get_by_display_name(group.display_name)
         if existing is not None:
@@ -278,7 +289,9 @@ class SCIMGroupService:
             msg = f"Group {group_id} not found"
             raise SCIMNotFoundError(msg)
 
-        if group.display_name and group.display_name != existing.display_name:
+        _require(group.display_name, "displayName")
+
+        if group.display_name != existing.display_name:
             other = await self.adapter.get_by_display_name(group.display_name)
             if other is not None and other.id != group_id:
                 msg = f"Group '{group.display_name}' already exists"
