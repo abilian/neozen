@@ -319,6 +319,7 @@ class WebAuthnFactor[S: Subject]:
                 expected_challenge=signed,
                 expected_rp_id=self.config.rp_id,
                 expected_origin=self.config.origin,
+                require_user_verification=self._requires_user_verification(),
             )
         except self._rejections() as e:
             msg = f"Registration verification failed: {e}"
@@ -345,6 +346,10 @@ class WebAuthnFactor[S: Subject]:
         )
         await self.challenge_repository.delete(challenge_record)
         return credential_record
+
+    def _requires_user_verification(self) -> bool:
+        """Enforce it on the server: the browser is only asked to."""
+        return self.config.user_verification == "required"
 
     def _rejections(self) -> tuple[type[Exception], ...]:
         """What a malformed or forged browser response raises."""
@@ -464,6 +469,13 @@ class WebAuthnFactor[S: Subject]:
         registered, ``WebAuthnAuthenticationError`` if the response doesn't
         verify.
         """
+        # Spent whatever comes next, and of two concurrent requests one gets it.
+        try:
+            await self.challenge_repository.delete(challenge_record)
+        except DoesNotExist:
+            msg = "No authentication challenge found"
+            raise WebAuthnAuthenticationError(msg) from None
+
         try:
             credential = self._webauthn_helpers.parse_authentication_credential_json(
                 response
@@ -479,6 +491,13 @@ class WebAuthnFactor[S: Subject]:
         except DoesNotExist:
             raise WebAuthnCredentialNotFoundError(credential_id_b64) from None
 
+        # A challenge issued for a subject (second factor) takes only that
+        # subject's passkey, not the attacker's own.
+        expected_subject = challenge_record.subject_id
+        if expected_subject is not None and cred_record.subject_id != expected_subject:
+            msg = "This passkey belongs to another account"
+            raise WebAuthnAuthenticationError(msg)
+
         try:
             verification = self._webauthn.verify_authentication_response(
                 credential=credential,
@@ -491,6 +510,7 @@ class WebAuthnFactor[S: Subject]:
                     cred_record.public_key
                 ),
                 credential_current_sign_count=cred_record.sign_count,
+                require_user_verification=self._requires_user_verification(),
             )
         except self._rejections() as e:
             msg = f"Authentication verification failed: {e}"
@@ -501,7 +521,6 @@ class WebAuthnFactor[S: Subject]:
             sign_count=verification.new_sign_count,
             last_used_at=datetime.now(UTC),
         )
-        await self.challenge_repository.delete(challenge_record)
         return cred_record.subject_id, updated_cred
 
     async def list_credentials(self, subject: S) -> list[typing.Any]:

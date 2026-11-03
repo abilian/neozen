@@ -21,12 +21,18 @@ def _b64(data: bytes) -> str:
 class SoftAuthenticator:
     """An ES256 key with "none" attestation, for one relying party."""
 
+    user_verified = True
+
     def __init__(self, rp_id: str, origin: str) -> None:
         self.rp_id = rp_id
         self.origin = origin
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.credential_id = secrets.token_bytes(16)
         self.sign_count = 0
+
+    @property
+    def _uv(self) -> int:
+        return 0x04 if self.user_verified else 0
 
     def _client_data(self, kind: str, challenge: str) -> bytes:
         return json.dumps({
@@ -56,7 +62,7 @@ class SoftAuthenticator:
             + self.credential_id
             + cose_key
         )
-        auth_data = self._auth_data(0x45, attested)  # UP | UV | AT
+        auth_data = self._auth_data(0x41 | self._uv, attested)  # UP | UV | AT
         attestation = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
         return {
             "id": _b64(self.credential_id),
@@ -72,7 +78,7 @@ class SoftAuthenticator:
         """The browser's answer to `navigator.credentials.get()`."""
         self.sign_count += 1
         client_data = self._client_data("webauthn.get", challenge)
-        auth_data = self._auth_data(0x05)  # UP | UV
+        auth_data = self._auth_data(0x01 | self._uv)  # UP | UV
         signature = self.key.sign(
             auth_data + hashlib.sha256(client_data).digest(), ec.ECDSA(hashes.SHA256())
         )

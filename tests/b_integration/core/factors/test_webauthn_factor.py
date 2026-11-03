@@ -7,6 +7,7 @@ storage operations and challenge management.
 
 from __future__ import annotations
 
+import dataclasses
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -552,4 +553,77 @@ class TestPasskeyRoundTrip:
         with pytest.raises(WebAuthnAuthenticationError):
             await webauthn_factor.complete_authentication(
                 impostor.sign_in(login.challenge), login.challenge
+            )
+
+    async def test_required_user_verification_is_enforced(
+        self,
+        credential_repo: WebAuthnCredentialRepository,
+        challenge_repo: WebAuthnChallengeRepository,
+        webauthn_factor: WebAuthnFactor,
+        webauthn_config: WebAuthnConfig,
+        subject: Subject,
+        authenticator: SoftAuthenticator,
+    ) -> None:
+        strict = WebAuthnFactor(
+            config=dataclasses.replace(webauthn_config, user_verification="required"),
+            credential_repository=credential_repo,
+            challenge_repository=challenge_repo,
+        )
+        options = await strict.begin_registration(subject)
+        await strict.complete_registration(
+            subject, "laptop", authenticator.register(options.challenge)
+        )
+
+        authenticator.user_verified = False  # a stolen key, no PIN
+        login = await strict.begin_authentication(subject)
+        with pytest.raises(WebAuthnAuthenticationError):
+            await strict.complete_authentication(
+                authenticator.sign_in(login.challenge), login.challenge
+            )
+
+    async def test_second_factor_takes_only_the_subjects_passkey(
+        self,
+        webauthn_factor: WebAuthnFactor,
+        webauthn_config: WebAuthnConfig,
+        subject: Subject,
+        subject_repo: SubjectRepository,
+        authenticator: SoftAuthenticator,
+    ) -> None:
+        attacker = await subject_repo.create(
+            id="attacker", email="attacker@example.com", is_active=True
+        )
+        own = SoftAuthenticator(webauthn_config.rp_id, webauthn_config.origin)
+        options = await webauthn_factor.begin_registration(attacker)
+        await webauthn_factor.complete_registration(
+            attacker, "own", own.register(options.challenge)
+        )
+
+        login = await webauthn_factor.begin_authentication(subject)
+        with pytest.raises(WebAuthnAuthenticationError):
+            await webauthn_factor.complete_authentication(
+                own.sign_in(login.challenge), login.challenge
+            )
+
+    async def test_a_failed_attempt_spends_the_challenge(
+        self,
+        webauthn_factor: WebAuthnFactor,
+        subject: Subject,
+        authenticator: SoftAuthenticator,
+        webauthn_config: WebAuthnConfig,
+    ) -> None:
+        options = await webauthn_factor.begin_registration(subject)
+        await webauthn_factor.complete_registration(
+            subject, "laptop", authenticator.register(options.challenge)
+        )
+        impostor = SoftAuthenticator(webauthn_config.rp_id, webauthn_config.origin)
+        impostor.credential_id = authenticator.credential_id
+
+        login = await webauthn_factor.begin_authentication(subject)
+        with pytest.raises(WebAuthnAuthenticationError):
+            await webauthn_factor.complete_authentication(
+                impostor.sign_in(login.challenge), login.challenge
+            )
+        with pytest.raises(WebAuthnAuthenticationError):
+            await webauthn_factor.complete_authentication(
+                authenticator.sign_in(login.challenge), login.challenge
             )
