@@ -56,9 +56,9 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
     ) -> list[Model]:
         """Get multiple models by filters; ``limit=None`` returns every match."""
         if limit is None:
-            return list(await self.list(**filters))[offset:]
+            return list(await self.get_many(**filters))[offset:]
         pagination = LimitOffset(limit=limit, offset=offset)
-        return list(await self.list(pagination, **filters))
+        return list(await self.get_many(pagination, **filters))
 
     async def count(self, **filters: typing.Any) -> int:  # type: ignore[override]  # ty: ignore[invalid-method-override]
         """Count models matching the given filters."""

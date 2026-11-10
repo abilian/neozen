@@ -25,7 +25,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "advanced-alchemy>=1.8.2",
+    "advanced-alchemy>=1.10",
     "alembic>=1.18",
     "anyio>=4.0.0",
     "dishka>=1.10.1",
