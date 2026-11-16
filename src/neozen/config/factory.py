@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from neozen.core.oidc.discovery import OIDCProviderMetadata
     from neozen.core.oidc.id_token import IDTokenGenerator
     from neozen.core.oidc.keys import KeyManager
-    from neozen.core.repository import RepositoryProtocol
+    from neozen.core.repository import ClaimingRepositoryProtocol, RepositoryProtocol
     from neozen.web.oauth.authorization_endpoint import AuthorizationEndpoint
 
 
@@ -220,7 +220,7 @@ class NeoZenFactory:
         client_repository: RepositoryProtocol[OC],
         authorization_code_repository: RepositoryProtocol[OAC],
         access_token_repository: RepositoryProtocol[OAT],
-        refresh_token_repository: RepositoryProtocol[ORT],
+        refresh_token_repository: ClaimingRepositoryProtocol[ORT],
         *,
         subject_status: SubjectStatusProtocol | None,
     ) -> OAuthTokenService[OC, OAC, OAT, ORT]:

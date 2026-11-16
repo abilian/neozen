@@ -6,7 +6,10 @@ import typing
 from datetime import UTC, datetime, timedelta
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.repository import DoesNotExist, RepositoryProtocol
+from neozen.core.repository import (
+    ClaimingRepositoryProtocol,
+    DoesNotExist,
+)
 from neozen.core.utils import ensure_utc
 
 
@@ -92,7 +95,7 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
 
     def __init__(
         self,
-        storage: RepositoryProtocol[T],
+        storage: ClaimingRepositoryProtocol[T],
         hash_key: str,
         *,
         token_prefix: str = "nz_ev_",

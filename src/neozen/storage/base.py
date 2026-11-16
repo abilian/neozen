@@ -7,6 +7,7 @@ The canonical location is neozen.core.repository.
 from __future__ import annotations
 
 from neozen.core.repository import (
+    ClaimingRepositoryProtocol,
     DoesNotExist,
     ReadableRepositoryProtocol,
     RepositoryError,
@@ -15,6 +16,7 @@ from neozen.core.repository import (
 )
 
 __all__ = [
+    "ClaimingRepositoryProtocol",
     "DoesNotExist",
     "ReadableRepositoryProtocol",
     "RepositoryError",

@@ -51,6 +51,17 @@ class RepositoryProtocol[Model](
     model_type: type[Model]
 ```
 
+### ClaimingRepositoryProtocol
+
+Repositories of single-use things (refresh tokens, email verification tokens) add `claim`, which sets a field only if it is still NULL, decided in the database, so of two concurrent requests exactly one succeeds:
+
+```python
+class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], Protocol):
+    async def claim(self, obj: Model, field: str, value: Any) -> bool: ...
+```
+
+Other repositories need not implement it.
+
 All three are `@runtime_checkable`, so you can use `isinstance()` checks at runtime.
 
 ## Why Split?

@@ -89,17 +89,6 @@ class WritableRepositoryProtocol[Model](typing.Protocol):
         """
         ...
 
-    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
-        """Set `field`, if it is still NULL in the database.
-
-        Single-use things rely on this: implementations decide it in the
-        database, so of two concurrent claims exactly one succeeds.
-
-        Returns:
-            Whether this call set it. `obj` is updated if so.
-        """
-        ...
-
     async def delete(self, obj: Model) -> None:
         """Delete an object.
 
@@ -125,7 +114,27 @@ class RepositoryProtocol[Model](
     model_type: type[Model]
 
 
+class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], typing.Protocol):
+    """A repository that can also claim a field: what single-use things need.
+
+    Only the components that consume one-time things ask for it, so other
+    repositories need not implement `claim`.
+    """
+
+    async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field`, if it is still NULL in the database.
+
+        Single-use things rely on this: implementations decide it in the
+        database, so of two concurrent claims exactly one succeeds.
+
+        Returns:
+            Whether this call set it. `obj` is updated if so.
+        """
+        ...
+
+
 __all__ = [
+    "ClaimingRepositoryProtocol",
     "DoesNotExist",
     "ReadableRepositoryProtocol",
     "RepositoryError",

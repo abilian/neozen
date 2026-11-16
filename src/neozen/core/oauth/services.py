@@ -32,7 +32,11 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.pkce import verify_pkce
-from neozen.core.repository import DoesNotExist, RepositoryProtocol
+from neozen.core.repository import (
+    ClaimingRepositoryProtocol,
+    DoesNotExist,
+    RepositoryProtocol,
+)
 from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
@@ -102,7 +106,7 @@ class OAuthTokenService[
         client_repository: RepositoryProtocol[OC],
         authorization_code_repository: RepositoryProtocol[OAC],
         access_token_repository: RepositoryProtocol[OAT],
-        refresh_token_repository: RepositoryProtocol[ORT],
+        refresh_token_repository: ClaimingRepositoryProtocol[ORT],
         token_hash_key: str,
         *,
         access_token_prefix: str = "nz_at_",
