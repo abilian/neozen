@@ -51,6 +51,8 @@ password = [
 ]
 postgres = [
     "asyncpg>=0.31.0",
+    # Migrations run on a sync engine: `postgresql+asyncpg` becomes psycopg.
+    "psycopg[binary]>=3.2",
 ]
 phone = [
     "phonenumbers>=9.0.0",
