@@ -8,7 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
 
-**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` and `AccountRecoveryService` now require `sessions=`.
+**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients`, gives the OAuth tables' times a time zone on PostgreSQL and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` and `AccountRecoveryService` now require `sessions=`.
 
 ### Added
 
@@ -54,6 +54,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
+- **The OAuth server works on PostgreSQL.** The OAuth tables stored times without a time zone, and asyncpg refused NeoZen's UTC times: creating a client, a grant or a token failed. The migration converts existing columns.
 - **OAuth routes persist their work.** `create_oauth_router`, `create_oauth_routes` and `create_oauth_blueprint` take a required `transaction`. Each request gets its own session and transaction, committed before the reply. Before, the routes shared one session and never committed, so concurrent requests failed and issued or revoked tokens were lost. `neozen.storage.sqlalchemy.request_sessions` and `request_transaction` provide this for SQLAlchemy; other backends pass `contextlib.nullcontext`.
 - **Refresh-token reuse revocation survives the refused request**, because an OAuth error now commits. Hosts calling `TokenEndpoint` directly must commit on `TokenError` too. Another client presenting a used token no longer triggers the revocation.
 - Admin console: only live, global role grants open it; an expired or team-scoped `superuser` no longer does. A session that has ended reaches the login page instead of looping between `/login` and `/`. The last active superadmin can't be deactivated, deleted or demoted, by a form or a CSV import. A plain admin can't revoke a superadmin's session, or grant a user or group a role stronger than their own.

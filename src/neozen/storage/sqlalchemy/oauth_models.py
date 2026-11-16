@@ -47,9 +47,11 @@ class OAuthClient(Base):
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     require_pkce: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
@@ -106,7 +108,7 @@ class OAuthGrant(Base):
         String(128), nullable=False, primary_key=True
     )
     granted_at: Mapped[datetime] = mapped_column(
-        DateTime(), default=lambda: datetime.now(UTC), nullable=False
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
     )
     scope: Mapped[str] = mapped_column(Text(), nullable=False)
 
@@ -121,7 +123,9 @@ class OAuthAuthorizationCode(Base):
         ForeignKey("oauth_clients.client_id"), nullable=False
     )
     subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
     response_type: Mapped[str] = mapped_column(String(128), nullable=False)
     redirect_uri: Mapped[str | None] = mapped_column(Text(), nullable=True)
     scope: Mapped[str] = mapped_column(Text(), nullable=False)
@@ -145,9 +149,15 @@ class OAuthAccessToken(Base):
     )
     subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
     scope: Mapped[str] = mapped_column(Text(), nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class OAuthRefreshToken(Base):
@@ -163,9 +173,15 @@ class OAuthRefreshToken(Base):
     )
     subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
     scope: Mapped[str] = mapped_column(Text(), nullable=False)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(), nullable=False)
-    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     access_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
