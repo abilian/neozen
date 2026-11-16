@@ -155,6 +155,10 @@ dev = [
     "types-peewee>=4.0.0.20260223",
     "zensical>=0.0.73",
     "flask-wtf>=1.2",
+    "asyncpg>=0.31.0",
+    "psycopg[binary]>=3.2",
+    "aiomysql>=0.2.0",
+    "pymysql>=1.1",
 ]
 playwright = [
     "pytest-playwright>=0.7.0",

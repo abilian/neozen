@@ -1,0 +1,56 @@
+# Run the integration tests against PostgreSQL or MariaDB, all in containers.
+# See README.md.
+
+# Shared by the tests-* services: one image, built once.
+x-tests: &tests
+  build:
+    context: ../..
+    dockerfile: tests/docker/Dockerfile
+  image: neozen-tests
+
+services:
+  # Databases keep their data in tmpfs: every `down` starts the next run from
+  # an empty database.
+  postgresql:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: neozen_test
+      POSTGRES_USER: neozen
+      POSTGRES_PASSWORD: neozen
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "neozen", "-d", "neozen_test"]
+      interval: 2s
+      retries: 30
+
+  mariadb:
+    image: mariadb:11.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: neozen_test
+      MARIADB_USER: neozen
+      MARIADB_PASSWORD: neozen
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      retries: 30
+
+  tests-postgresql:
+    <<: *tests
+    environment:
+      NEOZEN_TEST_DATABASE_URL: postgresql+asyncpg://neozen:neozen@postgresql/neozen_test
+    depends_on:
+      postgresql:
+        condition: service_healthy
+
+  tests-mariadb:
+    <<: *tests
+    environment:
+      NEOZEN_TEST_DATABASE_URL: mysql+aiomysql://neozen:neozen@mariadb/neozen_test?charset=utf8mb4
+    depends_on:
+      mariadb:
+        condition: service_healthy

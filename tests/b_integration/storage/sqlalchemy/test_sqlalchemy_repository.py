@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import String
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from neozen.core.repository import DoesNotExist
@@ -33,31 +33,10 @@ class SampleRepository(NeoZenRepository[SampleModel]):
 
 
 @pytest.fixture
-async def db_session():
-    """Create an in-memory SQLite database and session."""
-    from sqlalchemy.pool import StaticPool
-
-    # Use StaticPool for in-memory SQLite to maintain single connection
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    async_session_maker = async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-
-    async with async_session_maker() as session:
+async def db_session(session_factory):
+    """A session on an empty database."""
+    async with session_factory() as session:
         yield session
-
-    await engine.dispose()
 
 
 @pytest.fixture

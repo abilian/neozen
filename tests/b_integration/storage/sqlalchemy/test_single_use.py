@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import anyio
 import pytest
 from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 
 from neozen.core.crypto import get_token_hash
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyMagicLinkTokenRepository,
     SQLAlchemyPasswordResetTokenRepository,
@@ -26,14 +22,13 @@ KEY = "k" * 32
 
 
 @pytest.fixture
-async def factory(tmp_path: Path) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    engine: AsyncEngine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'single.db'}"
-    )
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, expire_on_commit=False)
-    await engine.dispose()
+async def factory(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> async_sessionmaker[AsyncSession]:
+    async with session_factory() as session:
+        session.add(Subject(id="s1", email="s1@example.com"))
+        await session.commit()
+    return session_factory
 
 
 @pytest.mark.anyio

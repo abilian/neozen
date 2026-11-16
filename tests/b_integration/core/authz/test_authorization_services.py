@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.authz.exceptions import (
     RoleAlreadyExists,
@@ -15,7 +15,7 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import BUILTIN_ROLES, ScopeType
 from neozen.core.authz.services import AuthorizationService, RoleService
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
     RoleRepository,
@@ -23,34 +23,14 @@ from neozen.storage.sqlalchemy.repositories import (
 
 
 @pytest.fixture
-async def async_engine():
-    """Create async SQLite engine for tests."""
-    from sqlalchemy.pool import StaticPool
-
-    # Use StaticPool for in-memory SQLite to maintain single connection
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield engine
-
-    await engine.dispose()
-
-
-@pytest.fixture
-async def session(async_engine):
-    """Create async session for tests."""
-    session_maker = async_sessionmaker(
-        async_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-    async with session_maker() as session:
+async def session(session_factory: async_sessionmaker[AsyncSession]):
+    """A session on a database holding the subjects the tests use."""
+    async with session_factory() as session:
+        session.add_all([
+            Subject(id=subject_id, email=f"{subject_id}@example.com")
+            for subject_id in ("user123", "admin")
+        ])
+        await session.commit()
         yield session
 
 

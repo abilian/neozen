@@ -6,36 +6,12 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyMagicLinkTokenRepository,
 )
-
-
-@pytest.fixture
-async def session_factory():
-    """Create an in-memory SQLite database and session factory."""
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-
-    await engine.dispose()
 
 
 @pytest.fixture

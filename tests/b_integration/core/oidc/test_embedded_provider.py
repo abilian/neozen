@@ -13,19 +13,17 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
+import httpx
 import jwt
 import pytest
 from litestar import Litestar, Request, Response
 from litestar.response import Redirect
-from litestar.testing import AsyncTestClient
 from pwdlib import PasswordHash
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import (
@@ -37,7 +35,6 @@ from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc import IDTokenGenerator, InMemoryKeyManager, SubjectClaims
 from neozen.core.subject import Subject
 from neozen.ext.litestar.oauth import create_oauth_router
-from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.oauth_models import (
     OAuthAccessToken,
     OAuthAuthorizationCode,
@@ -113,13 +110,10 @@ class Provider:
 
 
 @pytest.fixture
-async def provider(tmp_path: Path) -> AsyncIterator[Provider]:
-    engine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'oauth.db'}", poolclass=NullPool
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    async with async_sessionmaker(engine, expire_on_commit=False)() as session:
+async def provider(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[Provider]:
+    async with session_factory() as session:
         clients = OAuthClientRepository(session=session)
         client_service = OAuthClientService(
             clients,
@@ -166,7 +160,6 @@ async def provider(tmp_path: Path) -> AsyncIterator[Provider]:
             key_manager=key_manager,
             status=status,
         )
-    await engine.dispose()
 
 
 async def _client_id(provider: Provider, *, require_pkce: bool = True) -> str:
@@ -382,7 +375,11 @@ async def test_router_without_session_middleware(provider: Provider) -> None:
         "code_challenge": challenge,
         "nonce": "router-nonce",
     }
-    async with AsyncTestClient(app=Litestar(route_handlers=[router])) as client:
+    # On the test's event loop: an asyncpg connection serves only the loop
+    # that opened it, and AsyncTestClient runs the app on another.
+    app = Litestar(route_handlers=[router])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         r = await client.get("/oauth/authorize", params=params, follow_redirects=False)
         assert r.status_code == 302, r.text
         assert r.headers["location"].startswith("/auth/login?next=")

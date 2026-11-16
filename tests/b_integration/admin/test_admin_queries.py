@@ -8,8 +8,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from neozen.admin.services import AdminService, UserListFilters
 from neozen.core.authz.services import AuthorizationService
@@ -19,16 +18,8 @@ pytestmark = pytest.mark.anyio
 
 
 @pytest.fixture
-async def engine() -> AsyncGenerator[AsyncEngine, None]:
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield engine
-    await engine.dispose()
+def engine(async_engine: AsyncEngine) -> AsyncEngine:
+    return async_engine
 
 
 async def _seed(service: AdminService, n: int) -> dict[str, str]:

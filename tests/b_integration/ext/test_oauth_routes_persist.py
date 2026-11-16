@@ -6,9 +6,7 @@ is visible to the next request and to other workers.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import anyio
@@ -23,7 +21,6 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 from starlette.applications import Starlette
 from starlette.routing import Mount
@@ -44,7 +41,6 @@ from neozen.storage.sqlalchemy import (
     request_sessions,
     request_transaction,
 )
-from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.oauth_models import (
     OAuthAccessToken,
     OAuthClient,
@@ -63,12 +59,8 @@ ISSUER = "https://auth.test"
 
 
 @pytest.fixture
-async def engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'oauth.db'}")
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    yield engine
-    await engine.dispose()
+def engine(async_engine: AsyncEngine) -> AsyncEngine:
+    return async_engine
 
 
 class Claims:

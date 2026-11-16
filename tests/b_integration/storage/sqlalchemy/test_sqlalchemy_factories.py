@@ -11,8 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from neozen.core.authz.models import ScopeType
 from neozen.core.security import RateLimitConfig, RateLimiter
@@ -28,8 +27,7 @@ from neozen.storage.sqlalchemy import (
     get_subject_roles,
     role_service,
 )
-from neozen.storage.sqlalchemy.base import Base
-from neozen.storage.sqlalchemy.models import Session
+from neozen.storage.sqlalchemy.models import Session, Subject
 from neozen.storage.sqlalchemy.repositories import (
     EmailVerificationTokenRepository,
     RoleRepository,
@@ -41,28 +39,6 @@ from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitS
 
 # Seconds between the test's clock and the service's.
 SLACK = timedelta(seconds=5)
-
-
-@pytest.fixture
-async def session_factory():
-    """Create an in-memory SQLite database and session factory."""
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-
-    await engine.dispose()
 
 
 @pytest.fixture
@@ -315,6 +291,9 @@ class TestRoleServiceFactory:
         roles_created: list[str],  # noqa: ARG002
     ) -> None:
         """assign_role should record who granted the role."""
+        async with session_factory() as session:
+            session.add(Subject(id="admin_user", email="admin@test.com"))
+            await session.commit()
         service = RoleServiceFactory(session_factory)
 
         assignment = await service.assign_role(
@@ -588,22 +567,24 @@ class TestFactoriesIntegration:
 
 
 @pytest.mark.anyio
-async def test_revoke_all_sessions_with_several_on_sqlite(session_factory) -> None:
+async def test_revoke_all_sessions_with_several_on_sqlite(
+    session_factory, subject_id: str
+) -> None:
     """get_one_by would raise here: several rows match."""
     async with session_factory() as session:
         service = SessionService(
             storage=SessionRepository(session=session), hash_key="k"
         )
         for _ in range(3):
-            await service.create_session("user1")
+            await service.create_session(subject_id)
 
-        assert await service.revoke_all_sessions("user1") == 3
-        assert await service.list_sessions("user1") == []
+        assert await service.revoke_all_sessions(subject_id) == 3
+        assert await service.list_sessions(subject_id) == []
 
 
 @pytest.mark.anyio
 async def test_email_verification_with_several_tokens_on_sqlite(
-    session_factory,
+    session_factory, subject_id: str
 ) -> None:
     """A third send, then verifying, used to hit several matching rows."""
     async with session_factory() as session:
@@ -613,7 +594,7 @@ async def test_email_verification_with_several_tokens_on_sqlite(
             cooldown_seconds=0,
         )
         for _ in range(3):
-            token = await service.create_token("a@example.com", "user1")
+            token = await service.create_token("a@example.com", subject_id)
 
         await service.verify_token(token)
         await service.invalidate_tokens_for_email("a@example.com")
@@ -622,7 +603,7 @@ async def test_email_verification_with_several_tokens_on_sqlite(
             storage=service.storage, hash_key="k", cooldown_seconds=60
         )
         with pytest.raises(VerificationCooldownError):
-            await cooling.create_token("a@example.com", "user1")
+            await cooling.create_token("a@example.com", subject_id)
 
 
 @pytest.mark.anyio

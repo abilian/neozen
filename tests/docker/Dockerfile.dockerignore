@@ -1,0 +1,10 @@
+# Send only what the test image needs (the repo root holds .venv, site...).
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+!demos
+!tests
+**/__pycache__

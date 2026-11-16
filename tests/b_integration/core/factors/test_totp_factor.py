@@ -12,7 +12,7 @@ import pyotp
 import pytest
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.factors.totp import (
     InvalidBackupCodeError,
@@ -22,7 +22,6 @@ from neozen.core.factors.totp import (
     TOTPFactor,
     TOTPNotEnabledError,
 )
-from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import (
     BackupCodeRepository,
@@ -31,26 +30,6 @@ from neozen.storage.sqlalchemy.repositories import (
 
 # Skip tests if pyotp is not installed
 pytest.importorskip("pyotp")
-
-
-@pytest.fixture
-async def async_engine():
-    """Create async SQLite engine for tests."""
-    from sqlalchemy.pool import StaticPool
-
-    # Use StaticPool for in-memory SQLite to maintain single connection
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield engine
-
-    await engine.dispose()
 
 
 @pytest.fixture

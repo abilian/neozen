@@ -10,13 +10,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from pwdlib import PasswordHash
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.crypto import get_token_hash
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.pkce import compute_s256_challenge
 from neozen.core.oauth.services import OAuthTokenService
-from neozen.storage.sqlalchemy import Base
 from neozen.storage.sqlalchemy.oauth_models import (
     OAuthAuthorizationCode,
     OAuthClient,
@@ -35,20 +34,8 @@ TOKEN_HASH_KEY = "test_secret_key_for_oauth_flow"
 
 
 @pytest.fixture
-async def engine(tmp_path):
-    """Create a fresh database engine for each test."""
-    from sqlalchemy.pool import NullPool
-
-    db_path = tmp_path / "oauth_test.db"
-    db_url = f"sqlite+aiosqlite:///{db_path}"
-    engine = create_async_engine(db_url, poolclass=NullPool)
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    yield engine
-
-    await engine.dispose()
+def engine(async_engine):
+    return async_engine
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-.PHONY: all test build format check lint clean
+.PHONY: all test test-postgresql-docker test-mariadb-docker build format check lint clean
 
 all: test lint
 
@@ -18,6 +18,13 @@ format:
 
 test:
 	uv run pytest
+
+DOCKER_TESTS = docker compose -f tests/docker/compose.yaml $(DOCKER_TESTS_EXTRA)
+
+## Run the integration tests against PostgreSQL or MariaDB, all in Docker
+test-postgresql-docker test-mariadb-docker: test-%-docker:
+	$(DOCKER_TESTS) run --rm --build tests-$*; status=$$?; \
+	$(DOCKER_TESTS) down; exit $$status
 
 test-cov:
 	uv run pytest --cov=neozen --cov-report=html --cov-report=term tests
