@@ -1779,6 +1779,13 @@ async def dashboard(request: Request) -> Response:
 
 A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `login_required(redirect=False)`, for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
 
+For a sensitive action, `fresh_login_required` also wants the session to have started recently (15 minutes by default, `max_age=` to change it), and sends an older one to sign in again, then back. Your login page must then let a signed-in user sign in again rather than redirect them away:
+
+```python
+@post("/settings/delete", guards=[fresh_login_required(max_age=timedelta(minutes=20))])
+async def delete_account(request: Request) -> Redirect: ...
+```
+
 ## Admin Guard
 
 ```python
@@ -1829,7 +1836,7 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## API Clients (Bearer Tokens)
 
-An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request has both, the cookie wins.
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way. With an inactivity timeout (`SessionServiceFactory(inactivity_timeout=...)`), each request extends the session, so there is no refresh token. When a request has both, the cookie wins.
 
 Pass `None` as the response to `login_user`: it sets no cookie and returns the token.
 
@@ -3362,6 +3369,17 @@ class RepositoryProtocol[Model](
     model_type: type[Model]
 ```
 
+### ClaimingRepositoryProtocol
+
+Repositories of single-use things (refresh tokens, email verification tokens) add `claim`, which sets a field only if it is still NULL, decided in the database, so of two concurrent requests exactly one succeeds:
+
+```python
+class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], Protocol):
+    async def claim(self, obj: Model, field: str, value: Any) -> bool: ...
+```
+
+Other repositories need not implement it.
+
 All three are `@runtime_checkable`, so you can use `isinstance()` checks at runtime.
 
 ## Why Split?
@@ -3485,13 +3503,13 @@ Source: https://neozen.lab.abilian.com/reference/configuration/
 
 ## Session Configuration
 
-Passed to `SessionService` (`SessionServiceFactory` uses the defaults):
+Passed to `SessionService`. `SessionServiceFactory` takes the lifetime and timeout as `lifetime` and `inactivity_timeout` (`timedelta`). See "Expiry" in the [sessions reference](https://neozen.lab.abilian.com/reference/sessions/).
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `token_prefix` | `nz_session_` | Prefix for session tokens |
-| `session_lifetime_seconds` | `604800` (7 days) | Maximum session duration |
-| `sliding_window_seconds` | `3600` (1 hour) | Extension on activity (None to disable) |
+| `session_lifetime_seconds` | `604800` (7 days) | The longest a session lasts after sign-in |
+| `sliding_window_seconds` | None | Inactivity timeout: a session unused this long expires, each use extends it up to the lifetime. None for none |
 | `max_sessions_per_subject` | None (unlimited) | Maximum concurrent sessions |
 
 ## Password Factor
@@ -3820,8 +3838,8 @@ service = SessionService(
     storage=session_repo,
     hash_key="your-secret-key",
     token_prefix="nz_session_",
-    session_lifetime_seconds=604800,     # 7 days
-    sliding_window_seconds=3600,          # 1 hour
+    session_lifetime_seconds=604800,     # 7 days at most
+    sliding_window_seconds=None,          # no inactivity timeout
     max_sessions_per_subject=None,        # unlimited
 )
 ```
@@ -3850,9 +3868,16 @@ In production, set `max_sessions_per_subject` to 5–10: enough for a user's dev
 This convenience wrapper manages the database session lifecycle:
 
 ```python
+from datetime import timedelta
+
 from neozen.storage.sqlalchemy import SessionServiceFactory
 
-factory = SessionServiceFactory(session_factory, secret_key)
+factory = SessionServiceFactory(
+    session_factory,
+    secret_key,
+    lifetime=timedelta(days=30),           # at most 30 days after sign-in
+    inactivity_timeout=timedelta(days=1),  # ends after a day without use
+)
 
 # Create
 token = await factory.create_session("user_123", ip_address="1.2.3.4")
@@ -3887,9 +3912,18 @@ Besides expiry and sign-out, a subject's sessions end when its credentials or it
 | `last_activity_at` | datetime | Last request |
 | `revoked_at` | datetime \| None | Revocation time |
 
-## Sliding Window
+## Expiry
 
-When `sliding_window_seconds` is set, each successful `validate_session()` call extends `expires_at` by that duration (if the remaining time is less than the window).
+A session has a lifetime, the longest it lasts after sign-in (7 days by default), and optionally an inactivity timeout (none by default):
+
+- **Without a timeout**, a session expires its lifetime after sign-in, however much it is used.
+- **With one**, a session unused for the timeout expires. It starts with the timeout, and each validated request extends it to the timeout from now, never beyond the lifetime after sign-in. A 30-day lifetime with a 1-day timeout ends after a day without requests, and after 30 days whatever the use.
+
+`SessionServiceFactory` takes them as `lifetime` and `inactivity_timeout`; `SessionService` as `session_lifetime_seconds` and `sliding_window_seconds`. A request is a use only through `validate_session()` with `update_activity=True`, which the adapters' middleware does.
+
+A persistent cookie has its own lifetime, `cookie_max_age` in the adapter's configuration (7 days by default): set it to the session's lifetime, or the browser drops the cookie of a session still valid.
+
+The `[session]` section of `neozen.toml` (`lifetime`, `sliding_window`) is read by nothing yet: pass the values to the factory.
 
 ## Token Format
 

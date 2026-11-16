@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from litestar import Litestar, Request, Response, get, post
@@ -13,6 +14,7 @@ from neozen.ext.litestar import (
     AuthenticationRequiredError,
     NeoZenConfig,
     NeoZenPlugin,
+    fresh_login_required,
     get_current_user,
     is_authenticated,
     login_required,
@@ -44,6 +46,7 @@ class InMemorySession:
 
     token: str
     subject_id: str
+    created_at: datetime
 
 
 @dataclass
@@ -66,7 +69,8 @@ class InMemorySessionService:
     async def validate_session(self, token: str) -> InMemorySession | None:
         data = self.sessions.get(token)
         if data:
-            return InMemorySession(token, data["subject_id"])
+            started = data.get("created_at", datetime.now(UTC))
+            return InMemorySession(token, data["subject_id"], started)
         return None
 
     async def revoke_session_by_token(self, token: str) -> None:
@@ -140,6 +144,10 @@ def app(config):
     def can_delete(request: Request) -> Response:
         return Response(content={"status": "ok"}, media_type="application/json")
 
+    @get("/sensitive", guards=[fresh_login_required()], sync_to_thread=False)
+    def sensitive(request: Request) -> Response:
+        return Response(content={"status": "ok"}, media_type="application/json")
+
     @get("/login", sync_to_thread=False)
     def login_route(request: Request) -> Response:
         return Response(content={"page": "login"}, media_type="application/json")
@@ -164,6 +172,7 @@ def app(config):
             protected_redirect,
             admin_only,
             can_delete,
+            sensitive,
             login_route,
             api_login,
             api_logout,
@@ -287,6 +296,39 @@ class TestLoginRequired:
         assert response.status_code == 200
         data = response.json()
         assert data["user_id"] == "user_1"
+
+
+class TestFreshLoginRequired:
+    """A sensitive route wants a sign-in of the last 15 minutes."""
+
+    def _signed_in(self, client, session_service, minutes_ago: int) -> None:
+        token = secrets.token_urlsafe(32)
+        started = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+        session_service.sessions[token] = {
+            "subject_id": "user_1",
+            "created_at": started,
+        }
+        client.cookies.set("neozen_session", token)
+
+    def test_a_recent_sign_in_passes(self, client, session_service):
+        self._signed_in(client, session_service, minutes_ago=10)
+
+        assert client.get("/sensitive").status_code == 200
+
+    def test_an_old_sign_in_signs_in_again_and_comes_back(
+        self, client, session_service
+    ):
+        self._signed_in(client, session_service, minutes_ago=30)
+
+        response = client.get("/sensitive", follow_redirects=False)
+
+        assert response.status_code in (302, 303, 307)
+        assert response.headers["location"] == "/login?next=%2Fsensitive"
+
+    def test_anonymous_requests_sign_in(self, client):
+        response = client.get("/sensitive", follow_redirects=False)
+
+        assert response.status_code in (302, 303, 307)
 
 
 class TestRoleAndPermissionGuards:

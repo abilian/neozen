@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
@@ -86,21 +87,43 @@ class SessionServiceFactory:
     sessions. This factory creates services lazily with proper session scope.
     """
 
-    def __init__(self, session_factory: async_sessionmaker, secret_key: str) -> None:
+    def __init__(
+        self,
+        session_factory: async_sessionmaker,
+        secret_key: str,
+        *,
+        lifetime: timedelta = timedelta(days=7),
+        inactivity_timeout: timedelta | None = None,
+    ) -> None:
         """Initialize the factory.
 
         Args:
             session_factory: SQLAlchemy async session factory.
             secret_key: Secret key for session token hashing.
+            lifetime: The longest a session lasts after sign-in.
+            inactivity_timeout: A session unused this long expires; each
+                use extends it, up to `lifetime`. None: no timeout, the
+                session lasts its whole lifetime.
         """
         self.session_factory = session_factory
         self.secret_key = secret_key
+        self.lifetime = lifetime
+        self.inactivity_timeout = inactivity_timeout
 
     def _service(self, db_session: AsyncSession) -> SessionService[Any]:
         # SessionService isn't generic over its storage yet (planned for 0.10).
         repo = SessionRepository(session=db_session)
         # pyrefly: ignore [bad-specialization]
-        return SessionService(storage=repo, hash_key=self.secret_key)
+        return SessionService(
+            storage=repo,
+            hash_key=self.secret_key,
+            session_lifetime_seconds=int(self.lifetime.total_seconds()),
+            sliding_window_seconds=(
+                None
+                if self.inactivity_timeout is None
+                else int(self.inactivity_timeout.total_seconds())
+            ),
+        )
 
     async def create_session(
         self,

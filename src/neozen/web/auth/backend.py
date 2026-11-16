@@ -9,9 +9,11 @@ import contextlib
 import typing
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from neozen.core.authz.models import Permission
-from neozen.core.session import SessionError
+from neozen.core.session import SessionError, SessionModel
+from neozen.core.utils import ensure_utc
 from neozen.web.auth.permissions import check_user_permissions, check_user_roles_any
 
 if typing.TYPE_CHECKING:
@@ -164,4 +166,25 @@ class AuthBackendBase:
         }
 
 
-__all__ = ["AuthBackendBase", "SameSitePolicy", "SubjectLoader"]
+# How recent a sign-in the fresh-login checks accept by default.
+FRESH_LOGIN_MAX_AGE = timedelta(minutes=15)
+
+
+def signed_in_within(session: SessionModel | None, max_age: timedelta) -> bool:
+    """Whether the request's session started less than `max_age` ago.
+
+    A session is created at sign-in, so its `created_at` is when the subject
+    last gave their credentials; no session, no recent sign-in.
+    """
+    if session is None:
+        return False
+    return datetime.now(UTC) - ensure_utc(session.created_at) <= max_age
+
+
+__all__ = [
+    "FRESH_LOGIN_MAX_AGE",
+    "AuthBackendBase",
+    "SameSitePolicy",
+    "SubjectLoader",
+    "signed_in_within",
+]

@@ -75,6 +75,13 @@ async def dashboard(request: Request) -> Response:
 
 A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `login_required(redirect=False)`, for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
 
+For a sensitive action, `fresh_login_required` also wants the session to have started recently (15 minutes by default, `max_age=` to change it), and sends an older one to sign in again, then back. Your login page must then let a signed-in user sign in again rather than redirect them away:
+
+```python
+@post("/settings/delete", guards=[fresh_login_required(max_age=timedelta(minutes=20))])
+async def delete_account(request: Request) -> Redirect: ...
+```
+
 ## Admin Guard
 
 ```python
@@ -125,7 +132,7 @@ A password reset through `PasswordResetService`, or an account recovery through 
 
 ## API Clients (Bearer Tokens)
 
-An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way, and sessions slide, so there is no refresh token. When a request has both, the cookie wins.
+An API client signs in once, gets a session token and sends it on each request as `Authorization: Bearer <token>`. It is the same session a browser holds in its cookie: guards, `get_current_user` and expiry work the same way. With an inactivity timeout (`SessionServiceFactory(inactivity_timeout=...)`), each request extends the session, so there is no refresh token. When a request has both, the cookie wins.
 
 Pass `None` as the response to `login_user`: it sets no cookie and returns the token.
 

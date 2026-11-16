@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import typing
+from datetime import timedelta
 
 from litestar.connection import ASGIConnection
 from litestar.exceptions import NotAuthorizedException, PermissionDeniedException
 from litestar.handlers import BaseRouteHandler
 
+from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
 from neozen.web.auth.redirects import login_url_with_next
 
 from .helpers import get_config, get_current_user
@@ -87,27 +89,72 @@ class LoginRequiredGuard:
         Raises:
             AuthenticationRequiredError: If user is not authenticated
         """
-        state = connection.scope.get("state", {})
-
         # The subject too, not just the session: it may have been deactivated.
         if await get_current_user(connection) is None:
-            redirect_to = None
+            raise self._refusal(connection)
 
-            if self.redirect:
-                # Get login path from config
-                config: NeoZenConfig | None = state.get("neozen_config")
-                login_path = config.login_path if config else "/login"
-
-                if login_path:
-                    # Include next parameter for post-login redirect
-                    redirect_to = login_url_with_next(
-                        login_path, connection.url.path, connection.url.query
-                    )
-
-            raise AuthenticationRequiredError(
-                detail="Authentication required",
-                redirect_to=redirect_to,
+    def _refusal(
+        self,
+        connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+    ) -> AuthenticationRequiredError:
+        """The error sending this request to sign in, then back here."""
+        redirect_to = None
+        if self.redirect:
+            config: NeoZenConfig | None = connection.scope.get("state", {}).get(
+                "neozen_config"
             )
+            login_path = config.login_path if config else "/login"
+            if login_path:
+                redirect_to = login_url_with_next(
+                    login_path, connection.url.path, connection.url.query
+                )
+        return AuthenticationRequiredError(
+            detail="Authentication required",
+            redirect_to=redirect_to,
+        )
+
+
+class FreshLoginRequiredGuard(LoginRequiredGuard):
+    """Guard that requires a recent sign-in, for sensitive operations.
+
+    Like `LoginRequiredGuard`, but the session must have started less than
+    ``max_age`` ago; an older one is sent to sign in again, and back. The
+    login page must then let a signed-in user sign in again.
+
+    Example:
+        @post("/settings/delete", guards=[fresh_login_required()])
+        async def delete_project(...) -> Redirect: ...
+    """
+
+    __slots__ = ("max_age",)
+
+    def __init__(
+        self, *, max_age: timedelta = FRESH_LOGIN_MAX_AGE, redirect: bool = True
+    ) -> None:
+        super().__init__(redirect=redirect)
+        self.max_age = max_age
+
+    async def __call__(
+        self,
+        connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+        _: BaseRouteHandler,
+    ) -> None:
+        """Refuse an anonymous request, or one signed in too long ago.
+
+        Raises:
+            AuthenticationRequiredError: Not signed in, or not recently.
+        """
+        await super().__call__(connection, _)
+        session = connection.scope.get("state", {}).get("neozen_session")
+        if not signed_in_within(session, self.max_age):
+            raise self._refusal(connection)
+
+
+def fresh_login_required(
+    *, max_age: timedelta = FRESH_LOGIN_MAX_AGE, redirect: bool = True
+) -> FreshLoginRequiredGuard:
+    """Create a guard requiring a sign-in less than `max_age` old."""
+    return FreshLoginRequiredGuard(max_age=max_age, redirect=redirect)
 
 
 def login_required(
@@ -302,10 +349,12 @@ def permissions_required(*permissions: str) -> PermissionsRequiredGuard:
 
 __all__ = [
     "AuthenticationRequiredError",
+    "FreshLoginRequiredGuard",
     "LoginRequiredGuard",
     "PermissionDeniedError",
     "PermissionsRequiredGuard",
     "RolesRequiredGuard",
+    "fresh_login_required",
     "login_required",
     "permissions_required",
     "roles_required",

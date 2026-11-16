@@ -43,10 +43,12 @@ from __future__ import annotations
 from .config import NeoZenConfig, SameSitePolicy, SubjectLoader
 from .guards import (
     AuthenticationRequiredError,
+    FreshLoginRequiredGuard,
     LoginRequiredGuard,
     PermissionDeniedError,
     PermissionsRequiredGuard,
     RolesRequiredGuard,
+    fresh_login_required,
     login_required,
     permissions_required,
     roles_required,
@@ -81,10 +83,12 @@ __all__ = [
     "NeoZenMiddleware",
     # Guards
     "AuthenticationRequiredError",
+    "FreshLoginRequiredGuard",
     "LoginRequiredGuard",
     "PermissionDeniedError",
     "PermissionsRequiredGuard",
     "RolesRequiredGuard",
+    "fresh_login_required",
     "login_required",
     "permissions_required",
     "roles_required",

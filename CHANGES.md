@@ -31,6 +31,8 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Migrations for a host application: `upgrade_schema(url)` in `neozen.storage.sqlalchemy.schema` and `neozen db upgrade` run NeoZen's migrations from the installed package, and `exclude_neozen_tables` is an Alembic `include_name` hook that keeps NeoZen's tables out of the host's autogenerate
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
 - Litestar guide: API clients, `__Host-` session cookies, running behind a reverse proxy, and login throttling and account lockout
+- `SessionServiceFactory(lifetime=..., inactivity_timeout=...)`: the longest a session lasts after sign-in, and how long it may go unused. The factory used to fix them at 7 days and 1 hour
+- `fresh_login_required` in the Litestar adapter, as in Flask's: a guard wanting a sign-in less than `max_age` old (15 minutes by default) for sensitive actions, sending an older session to sign in again
 
 ### Changed
 
@@ -43,6 +45,8 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Flask adapter: `run_sync` runs every coroutine on one event loop per process, in a background thread, instead of one loop per thread. An async engine with a connection pool now works from several threads (a threaded server, a job queue's workers), where connections used from the wrong loop failed on PostgreSQL, and `run_sync` works inside a running loop. A coroutine no longer sees Flask's request context: an async subject loader that reads `flask.g` or uses Flask-SQLAlchemy's session must become a plain function
 - Flask OAuth and OIDC endpoints are `def` views calling `run_sync`: as `async def` views, Flask ran each on a new event loop, which broke a pooled engine on PostgreSQL. Same URLs and responses
 - Password, TOTP backup code and OAuth client secret hashing run in a worker thread, off the event loop, so a sign-in no longer blocks every other request of a Litestar or Starlette server, nor every thread sharing the Flask adapter's loop
+- Session expiry: with `sliding_window_seconds` (an inactivity timeout) set, a new session first expires after the timeout, and each use extends it up to the lifetime. It used to start with the whole lifetime, so the window did nothing. Its default is now `None`, which keeps the behavior of an unconfigured session: it lasts its lifetime, 7 days
+- The `postgres` extra installs psycopg: migrations run on a sync engine, and with only asyncpg, `neozen db upgrade` and `upgrade_schema` failed on PostgreSQL
 
 ### Removed
 

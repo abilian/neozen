@@ -108,11 +108,42 @@ class TestValidate:
         )
         token = await service.create_session("s1")
         session = await _session(storage, token)
-        before = session.expires_at
+        session.expires_at = later = datetime.now(UTC) + timedelta(seconds=7000)
 
         await service.validate_session(token)
 
-        assert session.expires_at == before
+        assert session.expires_at == later
+
+    async def test_without_a_window_a_session_lasts_its_lifetime(
+        self, storage: MockStorage[Session]
+    ) -> None:
+        service = _service(storage, session_lifetime_seconds=7200)
+        token = await service.create_session("s1")
+        session = await _session(storage, token)
+        expires_at = session.expires_at
+
+        await service.validate_session(token)
+
+        assert session.expires_at == expires_at
+        assert expires_at - session.created_at == timedelta(seconds=7200)
+
+    async def test_an_unused_session_expires_after_the_window(
+        self, storage: MockStorage[Session]
+    ) -> None:
+        day = 86400
+        service = _service(
+            storage, session_lifetime_seconds=30 * day, sliding_window_seconds=day
+        )
+        token = await service.create_session("s1")
+        session = await _session(storage, token)
+
+        # A day without requests ends it...
+        assert session.expires_at - session.created_at == timedelta(days=1)
+        # ...a request extends it a day, but never past 30 days after sign-in.
+        session.created_at -= timedelta(days=29, hours=12)
+        session.expires_at = datetime.now(UTC) + timedelta(hours=1)
+        await service.validate_session(token)
+        assert session.expires_at == session.created_at + timedelta(days=30)
 
     async def test_validating_without_activity_changes_nothing(
         self, storage: MockStorage[Session]

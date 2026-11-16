@@ -11,8 +11,8 @@ service = SessionService(
     storage=session_repo,
     hash_key="your-secret-key",
     token_prefix="nz_session_",
-    session_lifetime_seconds=604800,     # 7 days
-    sliding_window_seconds=3600,          # 1 hour
+    session_lifetime_seconds=604800,     # 7 days at most
+    sliding_window_seconds=None,          # no inactivity timeout
     max_sessions_per_subject=None,        # unlimited
 )
 ```
@@ -41,9 +41,16 @@ In production, set `max_sessions_per_subject` to 5–10: enough for a user's dev
 This convenience wrapper manages the database session lifecycle:
 
 ```python
+from datetime import timedelta
+
 from neozen.storage.sqlalchemy import SessionServiceFactory
 
-factory = SessionServiceFactory(session_factory, secret_key)
+factory = SessionServiceFactory(
+    session_factory,
+    secret_key,
+    lifetime=timedelta(days=30),           # at most 30 days after sign-in
+    inactivity_timeout=timedelta(days=1),  # ends after a day without use
+)
 
 # Create
 token = await factory.create_session("user_123", ip_address="1.2.3.4")
@@ -78,9 +85,18 @@ Besides expiry and sign-out, a subject's sessions end when its credentials or it
 | `last_activity_at` | datetime | Last request |
 | `revoked_at` | datetime \| None | Revocation time |
 
-## Sliding Window
+## Expiry
 
-When `sliding_window_seconds` is set, each successful `validate_session()` call extends `expires_at` by that duration (if the remaining time is less than the window).
+A session has a lifetime, the longest it lasts after sign-in (7 days by default), and optionally an inactivity timeout (none by default):
+
+- **Without a timeout**, a session expires its lifetime after sign-in, however much it is used.
+- **With one**, a session unused for the timeout expires. It starts with the timeout, and each validated request extends it to the timeout from now, never beyond the lifetime after sign-in. A 30-day lifetime with a 1-day timeout ends after a day without requests, and after 30 days whatever the use.
+
+`SessionServiceFactory` takes them as `lifetime` and `inactivity_timeout`; `SessionService` as `session_lifetime_seconds` and `sliding_window_seconds`. A request is a use only through `validate_session()` with `update_activity=True`, which the adapters' middleware does.
+
+A persistent cookie has its own lifetime, `cookie_max_age` in the adapter's configuration (7 days by default): set it to the session's lifetime, or the browser drops the cookie of a session still valid.
+
+The `[session]` section of `neozen.toml` (`lifetime`, `sliding_window`) is read by nothing yet: pass the values to the factory.
 
 ## Token Format
 

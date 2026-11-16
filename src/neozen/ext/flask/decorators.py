@@ -7,12 +7,11 @@ from __future__ import annotations
 
 import inspect
 import typing
-from datetime import UTC, datetime, timedelta
 from functools import wraps
 
 from flask import abort, g, jsonify
 
-from neozen.core.utils import ensure_utc
+from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
 from neozen.web.auth.permissions import check_user_permissions
 from neozen.web.auth.responses import unauthorized_body
 
@@ -21,13 +20,11 @@ from .helpers import current_user, has_permission, has_role
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import timedelta
 
     from flask.typing import ResponseReturnValue
 
     type Refusal = Callable[[], ResponseReturnValue | None]
-
-# How recent a sign-in `fresh_login_required` accepts by default.
-FRESH_LOGIN_MAX_AGE = timedelta(minutes=15)
 
 
 def _guard[V: Callable[..., typing.Any]](view: V, refusal: Refusal) -> V:
@@ -114,12 +111,7 @@ def fresh_login_required[V: Callable[..., typing.Any]](
     """
 
     def refusal() -> ResponseReturnValue | None:
-        session = g.get("_neozen_session")
-        fresh = (
-            _signed_in()
-            and session is not None
-            and datetime.now(UTC) - ensure_utc(session.created_at) <= max_age
-        )
+        fresh = _signed_in() and signed_in_within(g.get("_neozen_session"), max_age)
         return None if fresh else _turn_away(redirect=redirect)
 
     def decorator(view: V) -> V:

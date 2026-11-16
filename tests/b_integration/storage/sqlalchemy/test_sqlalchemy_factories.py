@@ -29,6 +29,7 @@ from neozen.storage.sqlalchemy import (
     role_service,
 )
 from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.models import Session
 from neozen.storage.sqlalchemy.repositories import (
     EmailVerificationTokenRepository,
     RoleRepository,
@@ -37,6 +38,9 @@ from neozen.storage.sqlalchemy.repositories import (
 )
 from neozen.storage.sqlalchemy.security_models import LoginAttempt
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
+
+# Seconds between the test's clock and the service's.
+SLACK = timedelta(seconds=5)
 
 
 @pytest.fixture
@@ -220,6 +224,43 @@ class TestSessionServiceFactory:
         assert session1 is not None
         assert session2 is not None
         assert token1 != token2
+
+    async def test_lifetime_and_inactivity_timeout_reach_the_sessions(
+        self,
+        session_factory: async_sessionmaker,
+        subject_id: str,
+    ) -> None:
+        """A 30-day session with a 1-day timeout first expires after a day."""
+        service = SessionServiceFactory(
+            session_factory,
+            secret_key="test-secret",
+            lifetime=timedelta(days=30),
+            inactivity_timeout=timedelta(days=1),
+        )
+        token = await service.create_session(subject_id)
+        first = await service.validate_session(token, update_activity=False)
+        assert first is not None
+        assert abs(first.expires_at - first.created_at - timedelta(days=1)) < SLACK
+
+        # Signed in 29.5 days ago, last used 23 hours ago.
+        now = datetime.now(UTC)
+        async with session_factory() as db:
+            await db.execute(
+                update(Session)
+                .where(Session.subject_id == subject_id)
+                .values(
+                    created_at=now - timedelta(days=29, hours=12),
+                    expires_at=now + timedelta(hours=1),
+                )
+            )
+            await db.commit()
+
+        session = await service.validate_session(token)
+
+        # Extended by a day, but no further than 30 days after sign-in.
+        assert session is not None
+        lifetime = session.expires_at - session.created_at
+        assert abs(lifetime - timedelta(days=30)) < SLACK
 
 
 # =============================================================================

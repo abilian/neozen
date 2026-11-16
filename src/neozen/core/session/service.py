@@ -50,7 +50,13 @@ class SessionService[S: SessionModel]:
     - Validating session tokens
     - Revoking sessions (single or all for a subject)
     - Listing active sessions
-    - Sliding window expiration
+    - Expiry: a fixed lifetime, or an inactivity window inside it
+
+    Expiry. Without a sliding window, a session lasts
+    ``session_lifetime_seconds`` from sign-in, whatever its use. With one,
+    it expires after ``sliding_window_seconds`` without use: it starts with
+    that much, and each validation extends it to that much from now, never
+    beyond ``session_lifetime_seconds`` after sign-in, the absolute maximum.
 
     Session tokens use the same secure generation as other NeoZen tokens:
     - CRC32 checksum for quick validation
@@ -86,7 +92,7 @@ class SessionService[S: SessionModel]:
         *,
         token_prefix: str = "nz_session_",
         session_lifetime_seconds: int = 86400 * 7,  # 7 days
-        sliding_window_seconds: int | None = 3600,  # 1 hour
+        sliding_window_seconds: int | None = None,
         max_sessions_per_subject: int | None = None,
     ) -> None:
         """Initialize the session service.
@@ -95,9 +101,11 @@ class SessionService[S: SessionModel]:
             storage: Storage backend for sessions.
             hash_key: Secret key for HMAC hashing.
             token_prefix: Prefix for session tokens (default: "nz_session_").
-            session_lifetime_seconds: Session lifetime in seconds (default: 7 days).
-            sliding_window_seconds: How much to extend expiration on activity.
-                Set to None to disable sliding window.
+            session_lifetime_seconds: The longest a session lasts after
+                sign-in, in seconds (default: 7 days).
+            sliding_window_seconds: The inactivity timeout, in seconds: a
+                session unused this long expires. None (the default) for
+                none: the session lasts its whole lifetime.
             max_sessions_per_subject: Maximum active sessions per subject.
                 Creating one more revokes the oldest.
                 Set to None for unlimited.
@@ -129,7 +137,12 @@ class SessionService[S: SessionModel]:
 
         """
         now = datetime.now(UTC)
-        expires_at = now + timedelta(seconds=self.session_lifetime_seconds)
+        expires_at = now + timedelta(
+            seconds=min(
+                self.session_lifetime_seconds,
+                self.sliding_window_seconds or self.session_lifetime_seconds,
+            )
+        )
 
         if self.max_sessions_per_subject is not None:
             # Make room for the new session by ending the oldest ones.
