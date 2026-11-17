@@ -1499,7 +1499,12 @@ class AdminService:
         """
         today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         start = today - timedelta(days=days - 1)
-        day = func.date(AuditLog.timestamp)
+        # The UTC day: PostgreSQL's date() would take the server's time zone.
+        day = func.date(
+            func.timezone("UTC", AuditLog.timestamp)
+            if self.session.get_bind().dialect.name == "postgresql"
+            else AuditLog.timestamp
+        )
         succeeded = (AuditLog.action == "login") & (AuditLog.outcome == "success")
         stmt = (
             select(day, succeeded, func.count())
