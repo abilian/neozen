@@ -32,6 +32,9 @@ from neozen.storage.sqlalchemy.models import (
     WebAuthnCredential,
 )
 
+if typing.TYPE_CHECKING:
+    from sqlalchemy.engine import CursorResult
+
 
 class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
     """Base repository for NeoZen with our expected interface.
@@ -83,18 +86,19 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
 
     async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
         """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
-        mapper = class_mapper(self.model_type)
         column = getattr(self.model_type, field)
         statement = (
             sqlalchemy
             .update(self.model_type)
             .where(*self._primary_key_is(obj), column.is_(None))
             .values({field: value})
-            .returning(*mapper.primary_key)
             .execution_options(synchronize_session=False)
         )
-        result = await self.session.execute(statement)
-        if result.first() is None:
+        # The row count, not RETURNING: MariaDB has no UPDATE ... RETURNING.
+        result = typing.cast(
+            "CursorResult[typing.Any]", await self.session.execute(statement)
+        )
+        if result.rowcount != 1:
             return False
         set_committed_value(obj, field, value)
         return True

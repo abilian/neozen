@@ -24,6 +24,9 @@ from neozen.storage.sqlalchemy.security_models import (
     RateLimitLock,
 )
 
+if typing.TYPE_CHECKING:
+    from sqlalchemy.engine import CursorResult
+
 
 class LoginAttemptRepository(NeoZenRepository[LoginAttempt]):
     """Repository for login attempts."""
@@ -371,9 +374,12 @@ class SQLAlchemyPasswordResetTokenRepository:
                     PasswordResetToken.used_at.is_(None),
                 )
                 .values(used_at=used_at)
-                .returning(PasswordResetToken.id)
             )
-            claimed = (await session.execute(stmt)).first() is not None
+            # The row count: MariaDB has no UPDATE ... RETURNING.
+            result = typing.cast(
+                "CursorResult[typing.Any]", await session.execute(stmt)
+            )
+            claimed = result.rowcount == 1
             await session.commit()
             return claimed
 
@@ -452,9 +458,12 @@ class SQLAlchemyMagicLinkTokenRepository:
                 update(MagicLinkToken)
                 .where(MagicLinkToken.id == token_id, MagicLinkToken.used_at.is_(None))
                 .values(used_at=used_at)
-                .returning(MagicLinkToken.id)
             )
-            claimed = (await session.execute(stmt)).first() is not None
+            # The row count: MariaDB has no UPDATE ... RETURNING.
+            result = typing.cast(
+                "CursorResult[typing.Any]", await session.execute(stmt)
+            )
+            claimed = result.rowcount == 1
             await session.commit()
             return claimed
 
