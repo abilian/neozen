@@ -48,13 +48,15 @@ Configuration:
 
 from __future__ import annotations
 
+from neozen.core.sync import run_sync
+
 from .decorators import (
     fresh_login_required,
     login_required,
     permissions_required,
     roles_required,
 )
-from .extension import NeoZen, NeoZenState, SubjectRolesProtocol, run_sync
+from .extension import NeoZen, NeoZenState, SubjectRolesProtocol
 from .helpers import (
     confirm_login,
     current_user,

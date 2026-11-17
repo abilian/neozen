@@ -1,4 +1,4 @@
-"""The Flask adapter's `run_sync`, from several threads at once.
+"""`run_sync`, from several threads at once.
 
 An async engine's pooled connections belong to the event loop that
 opened them. `run_sync` runs every coroutine on one loop, so threads can
@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
-from neozen.ext.flask import run_sync
+from neozen.core.sync import run_sync
 from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.models import Subject

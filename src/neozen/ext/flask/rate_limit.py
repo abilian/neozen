@@ -14,9 +14,8 @@ from flask import Response, g, jsonify, make_response, request
 from flask.typing import ResponseReturnValue
 
 from neozen.core.security import RateLimiter, RateLimitResult
+from neozen.core.sync import run_sync
 from neozen.web.rate_limit import rate_limit_headers, too_many_requests
-
-from .extension import run_sync
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable

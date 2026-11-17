@@ -11,8 +11,9 @@ from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
 from neozen.core.session import SessionError
+from neozen.core.sync import run_sync
 
-from .extension import _get_neozen, run_sync
+from .extension import _get_neozen
 from .mixins import AnonymousUser
 
 if typing.TYPE_CHECKING:

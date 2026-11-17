@@ -121,6 +121,8 @@ Because every coroutine runs on that one loop, an async engine with a connection
 - **Forking servers.** Each process gets a loop, started on its first `run_sync` call, so gunicorn's `--preload` is fine. As with any SQLAlchemy engine, don't use one in the master before forking; if you do, call `engine.dispose(close=False)` in gunicorn's `post_fork` hook.
 - **Shutdown.** The loop's thread is a daemon and stops with the process. For a clean close of the pool, call `run_sync(engine.dispose())` at exit.
 
+The adapter exports `run_sync` from `neozen.core.sync`, which imports nothing of Flask: synchronous code that doesn't run under Flask, such as a sync handler of another framework, imports it from there.
+
 ## CSRF Protection
 
 NeoZen's session cookie is `SameSite=Lax`, which stops most cross-site form posts but not all of them (older browsers, `SameSite=None` deployments). The extension doesn't own your login, logout or settings forms, so protect them with your framework's CSRF support. For Flask, that's [Flask-WTF](https://flask-wtf.readthedocs.io/en/stable/csrf/):

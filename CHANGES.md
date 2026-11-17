@@ -27,7 +27,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
 - `FlaskSecurityHasher` in `neozen.core.crypto`: verifies password hashes taken over from Flask-Security-Too (argon2 or bcrypt, behind the `$fsx$` marker), and a successful sign-in rewrites them as Argon2id. See "Flask-Security hashes" in the Bring Your Own Model guide
 - Flask role checks through NeoZen: with `NeoZen(app, role_service=RoleServiceFactory(...))`, `roles_required` and `permissions_required` check the signed-in subject's roles in NeoZen, loaded once per request, and `has_role` and `has_permission` answer the same in application code. `RoleServiceFactory.get_roles` returns a subject's roles with their permissions
-- `neozen.ext.flask.run_sync`, exported for the host's own views, commands and jobs, and a Flask guide section on threads and the event loop
+- `run_sync` in `neozen.core.sync`, which imports nothing of Flask, for a host's synchronous code (a sync handler of any framework, a command, a job); `neozen.ext.flask` exports it too, for the host's own views. A Flask guide section on threads and the event loop
 - Migrations for a host application: `upgrade_schema(url)` in `neozen.storage.sqlalchemy.schema` and `neozen db upgrade` run NeoZen's migrations from the installed package, and `exclude_neozen_tables` is an Alembic `include_name` hook that keeps NeoZen's tables out of the host's autogenerate
 - Bring Your Own Model guide: keeping your own user table next to NeoZen's `subjects`
 - Litestar guide: API clients, `__Host-` session cookies, running behind a reverse proxy, and login throttling and account lockout

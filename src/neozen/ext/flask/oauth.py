@@ -45,6 +45,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
+from neozen.core.sync import run_sync
 from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.oauth import (
     AuthorizationEndpoint,
@@ -68,8 +69,6 @@ from neozen.web.oauth.http import (
     token_reply,
 )
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
-
-from .extension import run_sync
 
 # Flask route return type - includes all valid Flask return types
 ResponseValue = (
