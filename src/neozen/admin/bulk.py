@@ -5,6 +5,10 @@ Supports CSV-based bulk subject operations:
 - Import: parse a CSV, validate each row, optionally dry-run, then create
 - Detailed result reporting (per-row status, errors, summary counts)
 
+`import_subjects` takes the rows themselves, for an application moving
+its users to NeoZen: password hashes kept as they are, roles assigned,
+and the application's own key mapped to each subject's id.
+
 The operations are framework-agnostic — they work on file-like objects
 and dict iterables, so they can be wired into any web framework's
 upload/download flow.
@@ -17,6 +21,7 @@ import csv
 import io
 import re
 import typing
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -25,6 +30,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from neozen.admin.services import AdminService, LastSuperadminError
 from neozen.storage.base import DoesNotExist
+from neozen.storage.sqlalchemy.models import Subject
 
 # =============================================================================
 # Result types
@@ -49,6 +55,7 @@ class BulkRowResult:
     email: str | None = None
     subject_id: str | None = None
     error: str | None = None
+    key: str | None = None  # the application's own key for the row
 
 
 @dataclass
@@ -79,6 +86,21 @@ class BulkImportResult:
     def has_failures(self) -> bool:
         return self.failed > 0
 
+    @property
+    def subject_ids(self) -> dict[str, str]:
+        """The application's key to the subject's id, for rows with both.
+
+        Existing subjects are in it too, so a second run gives the whole
+        mapping. A dry run has no id for the subjects it would create.
+        """
+        return {
+            row.key: row.subject_id
+            for row in self.rows
+            if row.key is not None
+            and row.subject_id is not None
+            and row.status != BulkRowStatus.FAILED
+        }
+
     def to_dict(self) -> dict[str, object]:
         return {
             "total_rows": self.total_rows,
@@ -95,6 +117,7 @@ class BulkImportResult:
                     "email": r.email,
                     "subject_id": r.subject_id,
                     "error": r.error,
+                    "key": r.key,
                 }
                 for r in self.rows
             ],
@@ -108,8 +131,18 @@ class BulkImportResult:
 
 # Required columns for import
 REQUIRED_COLUMNS = ("email",)
-# Optional columns recognized on import (others are ignored)
-OPTIONAL_COLUMNS = ("username", "is_active", "is_verified")
+# Optional columns recognized on import (others are ignored). A password
+# hash is kept as it is, for a new subject only: the configured hasher must
+# recognize it at sign-in. Roles must exist; separate them with commas or
+# spaces.
+OPTIONAL_COLUMNS = (
+    "username",
+    "is_active",
+    "is_verified",
+    "hashed_password",
+    "roles",
+    "key",
+)
 # Columns produced by export
 EXPORT_COLUMNS = (
     "id",
@@ -140,12 +173,12 @@ def _parse_bool(value: str | bool | None, *, default: bool) -> bool:  # noqa: FB
     raise ValueError(msg)
 
 
-def validate_row(row: dict[str, str]) -> tuple[str, dict[str, typing.Any]]:
+def validate_row(row: Mapping[str, typing.Any]) -> tuple[str, dict[str, typing.Any]]:
     """Validate a CSV row and return (email, normalized fields).
 
     Raises ValueError with a descriptive message on validation failure.
     """
-    email = (row.get("email") or "").strip().lower()
+    email = str(row.get("email") or "").strip().lower()
     if not email:
         msg = "email is required"
         raise ValueError(msg)
@@ -153,7 +186,7 @@ def validate_row(row: dict[str, str]) -> tuple[str, dict[str, typing.Any]]:
         msg = f"invalid email: {email!r}"
         raise ValueError(msg)
 
-    username_raw = (row.get("username") or "").strip()
+    username_raw = str(row.get("username") or "").strip()
     username: str | None = username_raw or None
     if username and not _USERNAME_RE.match(username):
         msg = f"invalid username: {username!r}"
@@ -167,6 +200,13 @@ def validate_row(row: dict[str, str]) -> tuple[str, dict[str, typing.Any]]:
         fields["is_active"] = _parse_bool(row["is_active"], default=True)
     if row.get("is_verified") not in {None, ""}:
         fields["is_verified"] = _parse_bool(row["is_verified"], default=False)
+    if hashed_password := str(row.get("hashed_password") or "").strip():
+        fields["hashed_password"] = hashed_password
+    roles = row.get("roles") or ()
+    if isinstance(roles, str):
+        roles = re.split(r"[,\s]+", roles.strip())
+    if roles := [role for role in roles if role]:
+        fields["roles"] = roles
     return email, fields
 
 
@@ -261,44 +301,56 @@ async def import_subjects_from_csv(
             result.add(row_result)
             return result
 
-    # Process rows
-    for row_index, raw_row in enumerate(reader, start=1):
-        row = {(k or "").strip().lower(): v for k, v in raw_row.items()}
-        await _process_row(
-            service, row, row_index, result, update_existing=update_existing
-        )
-
-    return result
+    rows = ({(k or "").strip().lower(): v for k, v in row.items()} for row in reader)
+    return await import_subjects(
+        service, rows, dry_run=dry_run, update_existing=update_existing
+    )
 
 
-async def _process_row(
+async def import_subjects(
     service: AdminService,
-    row: dict[str, str],
-    row_index: int,
-    result: BulkImportResult,
+    rows: Iterable[Mapping[str, typing.Any]],
     *,
-    update_existing: bool,
-) -> None:
-    """Validate and apply a single import row, recording its outcome."""
-    result.add(
-        await _row_outcome(
+    dry_run: bool = False,
+    update_existing: bool = False,
+) -> BulkImportResult:
+    """Import subjects from rows with the columns of the CSV import.
+
+    For an application moving its users to NeoZen: each row has an
+    ``email`` and optionally ``username``, ``is_active``, ``is_verified``,
+    ``hashed_password``, ``roles`` (names, or a string of them) and
+    ``key``, the application's own id for the user. A subject that
+    exists, matched by email, is skipped (or updated, with
+    ``update_existing``), so the import can run again. A row repeating
+    an earlier row's email or key fails. `BulkImportResult.subject_ids`
+    maps the keys to the subjects' ids. Nothing is committed: the caller
+    commits the session.
+    """
+    result = BulkImportResult(dry_run=dry_run)
+    first_rows: dict[tuple[str, str], int] = {}
+    for row_index, row in enumerate(rows, start=1):
+        outcome = await _row_outcome(
             service,
             row,
             row_index,
+            first_rows,
             update_existing=update_existing,
-            dry_run=result.dry_run,
+            dry_run=dry_run,
         )
-    )
+        result.add(outcome)
+    return result
 
 
 async def _row_outcome(
     service: AdminService,
-    row: dict[str, str],
+    row: Mapping[str, typing.Any],
     row_index: int,
+    first_rows: dict[tuple[str, str], int],
     *,
     update_existing: bool,
     dry_run: bool,
 ) -> BulkRowResult:
+    key = str(row["key"]) if row.get("key") not in {None, ""} else None
     try:
         email, fields = validate_row(row)
     except ValueError as e:
@@ -307,6 +359,7 @@ async def _row_outcome(
             status=BulkRowStatus.FAILED,
             email=row.get("email"),
             error=str(e),
+            key=key,
         )
 
     def outcome(
@@ -318,7 +371,12 @@ async def _row_outcome(
             email=email,
             subject_id=subject_id,
             error=error,
+            key=key,
         )
+
+    roles = fields.pop("roles", [])
+    if error := await _conflict(service, email, key, roles, row_index, first_rows):
+        return outcome(BulkRowStatus.FAILED, error=error)
 
     existing = None
     with contextlib.suppress(DoesNotExist):
@@ -333,14 +391,48 @@ async def _row_outcome(
     try:
         # A savepoint per row: a failed one leaves the session usable.
         async with service.session.begin_nested():
-            if existing is not None:
-                subject = await service.update_subject(existing.id, **fields)
-            else:
-                subject = await service.create_subject(**fields)
+            subject_id = await _write(service, existing, fields, roles)
     except (RepositoryError, SQLAlchemyError, LastSuperadminError) as e:
         verb = "update" if existing else "create"
         return outcome(BulkRowStatus.FAILED, error=f"{verb} failed: {e}")
-    return outcome(status, subject.id)
+    return outcome(status, subject_id)
+
+
+async def _conflict(
+    service: AdminService,
+    email: str,
+    key: str | None,
+    roles: list[str],
+    row_index: int,
+    first_rows: dict[tuple[str, str], int],
+) -> str | None:
+    """Why the row can't be imported, beyond its own fields, if it can't."""
+    for column, value in (("email", email), ("key", key)):
+        if value is None:
+            continue
+        if (first := first_rows.setdefault((column, value), row_index)) != row_index:
+            return f"same {column} as row {first}"
+    for role in roles:
+        if not await service.role_repo.exists(name=role):
+            return f"unknown role: {role!r}"
+    return None
+
+
+async def _write(
+    service: AdminService,
+    existing: Subject | None,
+    fields: dict[str, typing.Any],
+    roles: list[str],
+) -> str:
+    # An existing subject keeps its password.
+    hashed_password = fields.pop("hashed_password", None)
+    if existing is not None:
+        subject = await service.update_subject(existing.id, **fields)
+    else:
+        subject = await service.create_subject(**fields, password=hashed_password)
+    for role in roles:
+        await service.assign_role_to_subject(subject.id, role)
+    return subject.id
 
 
 __all__ = [
@@ -351,6 +443,7 @@ __all__ = [
     "BulkRowResult",
     "BulkRowStatus",
     "export_subjects_to_csv",
+    "import_subjects",
     "import_subjects_from_csv",
     "validate_row",
 ]

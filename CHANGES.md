@@ -33,6 +33,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Litestar guide: API clients, `__Host-` session cookies, running behind a reverse proxy, and login throttling and account lockout
 - `SessionServiceFactory(lifetime=..., inactivity_timeout=...)`: the longest a session lasts after sign-in, and how long it may go unused. The factory used to fix them at 7 days and 1 hour
 - `fresh_login_required` in the Litestar adapter, as in Flask's: a guard wanting a sign-in less than `max_age` old (15 minutes by default) for sensitive actions, sending an older session to sign in again
+- `neozen.admin.bulk.import_subjects(service, rows)`, for moving an application's users to NeoZen: the CSV import's columns, plus `hashed_password` (kept as it is, for new subjects), `roles` (existing role names) and `key` (the application's id for the user). A row repeating an earlier email or key fails, existing subjects are skipped, and `BulkImportResult.subject_ids` maps the keys to subject ids, so it can run again. The admin console's CSV import takes the same columns
 
 ### Changed
 

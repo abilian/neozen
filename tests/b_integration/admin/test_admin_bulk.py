@@ -17,6 +17,7 @@ from neozen.admin.bulk import (
     REQUIRED_COLUMNS,
     BulkRowStatus,
     export_subjects_to_csv,
+    import_subjects,
     import_subjects_from_csv,
     validate_row,
 )
@@ -25,26 +26,12 @@ from neozen.storage.sqlalchemy.base import Base
 
 
 @pytest.fixture
-async def session() -> AsyncGenerator[AsyncSession, None]:
-    """Create a fresh in-memory SQLite database with all tables."""
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        echo=False,
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-    session_factory = async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
+async def session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession, None]:
+    """A session on an empty database with all tables."""
     async with session_factory() as s:
         yield s
-
-    await engine.dispose()
 
 
 @pytest.fixture
@@ -425,6 +412,97 @@ class TestRoundTrip:
             assert emails == [f"user{i}@example.com" for i in range(5)]
 
         await engine2.dispose()
+
+
+# =============================================================================
+# Moving an application's users
+# =============================================================================
+
+FS_HASH = "$fsx$$2b$12$" + "a" * 53  # a wrapped Flask-Security hash
+
+
+@pytest.mark.anyio
+class TestImportFromAnApplication:
+    async def test_keeps_hashes_assigns_roles_and_maps_keys(
+        self, admin_service: AdminService
+    ) -> None:
+        await admin_service.create_role("editor", [])
+        rows = [
+            {"key": 17, "email": "Ann@Example.com", "hashed_password": FS_HASH},
+            {"key": 18, "email": "bob@example.com", "roles": ["editor"]},
+        ]
+
+        result = await import_subjects(admin_service, rows)
+
+        assert (result.created, result.failed) == (2, 0)
+        ann = await admin_service.subject_repo.get_one_by(email="ann@example.com")
+        assert ann.hashed_password == FS_HASH
+        assert result.subject_ids["17"] == ann.id
+        bob = result.subject_ids["18"]
+        roles = await admin_service.role_service.get_subject_roles(bob)
+        assert [role.name for role in roles] == ["editor"]
+
+    async def test_a_second_run_creates_nothing_and_maps_everyone(
+        self, admin_service: AdminService
+    ) -> None:
+        rows = [{"key": "a", "email": "ann@example.com"}]
+        first = await import_subjects(admin_service, rows)
+
+        again = await import_subjects(admin_service, rows)
+
+        assert (again.created, again.skipped) == (0, 1)
+        assert again.subject_ids == first.subject_ids
+        assert len(await admin_service.list_subjects()) == 1
+
+    async def test_a_dry_run_reports_what_would_fail(
+        self, admin_service: AdminService
+    ) -> None:
+        rows = [
+            {"key": "1", "email": "ann@example.com"},
+            {"key": "2", "email": "ANN@example.com"},
+            {"key": "1", "email": "bob@example.com"},
+            {"key": "3", "email": "carl@example.com", "roles": "editor"},
+            {"key": "4", "email": "not-an-email"},
+        ]
+
+        result = await import_subjects(admin_service, rows, dry_run=True)
+
+        assert [row.error for row in result.rows] == [
+            None,
+            "same email as row 1",
+            "same key as row 1",
+            "unknown role: 'editor'",
+            "invalid email: 'not-an-email'",
+        ]
+        assert await admin_service.list_subjects() == []
+
+    async def test_an_update_keeps_the_password(
+        self, admin_service: AdminService
+    ) -> None:
+        await admin_service.create_subject("ann@example.com", password="kept")
+        rows = [{"email": "ann@example.com", "hashed_password": FS_HASH}]
+
+        await import_subjects(admin_service, rows, update_existing=True)
+
+        ann = await admin_service.subject_repo.get_one_by(email="ann@example.com")
+        assert ann.hashed_password == "kept"
+
+    async def test_the_csv_takes_the_same_columns(
+        self, admin_service: AdminService
+    ) -> None:
+        await admin_service.create_role("editor", [])
+        await admin_service.create_role("viewer", [])
+        csv_text = (
+            "key,email,hashed_password,roles\n"
+            f"7,ann@example.com,{FS_HASH},editor viewer\n"
+        )
+
+        result = await import_subjects_from_csv(admin_service, csv_text)
+
+        roles = await admin_service.role_service.get_subject_roles(
+            result.subject_ids["7"]
+        )
+        assert sorted(role.name for role in roles) == ["editor", "viewer"]
 
 
 # =============================================================================
