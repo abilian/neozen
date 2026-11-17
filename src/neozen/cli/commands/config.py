@@ -138,6 +138,11 @@ url = "sqlite+aiosqlite:///data/neozen.db"
 # NeoZen Configuration
 # Environment variables: ${VAR}, ${VAR:default}, ${VAR_FILE:file}
 # Durations: "7d", "24h", "30m", "60s"
+#
+# neozen serve reads database, security.secret_key and session.cookie_secure.
+# NeoZenFactory, for an app that builds its services with it, also reads
+# password, totp, webauthn and oauth.providers. Sections marked "Not read yet"
+# are validated but have no effect.
 
 # =============================================================================
 # Database Configuration
@@ -154,6 +159,9 @@ echo = false
 # =============================================================================
 
 [session]
+# Only cookie_secure is read (by neozen serve). For the lifetime and the
+# inactivity timeout, pass lifetime= and inactivity_timeout= to
+# SessionServiceFactory: the other keys here are not read yet.
 lifetime = "7d"
 sliding_window = "1h"
 cookie_name = "neozen_session"
@@ -203,6 +211,7 @@ user_verification = "preferred"
 # =============================================================================
 
 [oauth]
+# state_lifetime and default_scopes are not read yet; the providers below are.
 state_lifetime = "10m"
 default_scopes = ["openid", "email", "profile"]
 
@@ -231,6 +240,7 @@ secret_key = "${NEOZEN_SECRET_KEY:}"
 # =============================================================================
 
 [email]
+# Not read yet.
 provider = "console"
 from_address = "noreply@example.com"
 from_name = "NeoZen"
@@ -245,6 +255,7 @@ use_tls = true
 # =============================================================================
 
 [authorization]
+# Not read yet.
 builtin_roles = ["admin", "user"]
 first_user_roles = ["admin", "user"]
 
@@ -253,6 +264,8 @@ first_user_roles = ["admin", "user"]
 # =============================================================================
 
 [admin]
+# Not read yet: neozen serve doesn't apply these (path_prefix is only
+# validated), and require_role has no effect.
 enabled = true
 path_prefix = "/admin"
 require_role = "admin"
@@ -262,6 +275,7 @@ require_role = "admin"
 # =============================================================================
 
 [logging]
+# Not read yet.
 level = "INFO"
 audit_enabled = false
 """

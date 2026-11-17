@@ -1,10 +1,10 @@
 # NeoZen
 
-> NeoZen (AuthN + AuthZ) is an open-source authentication and authorization toolkit for Python. Embed it in a Flask, Litestar or Starlette app, or run it as a self-hosted identity provider (OpenID Connect, SCIM 2.0, admin console) in front of several apps.
+> NeoZen (AuthN + AuthZ) is an open-source authentication and authorization toolkit for Python. Embed it in a Flask, Litestar or Starlette app, or run it as a self-hosted service with an admin console (its OpenID Connect and SCIM endpoints come in 0.11).
 
 Things to know before writing code against NeoZen:
 
-- Status: 0.9.x. The API can still change before 1.0. Python 3.12.4 or later.
+- Status: 0.9.x. The API can still change before 1.0. Python 3.12.4 or later. Some features are experimental or sketched (events and hooks are unused, the audit log records only admin console actions): see the Status page.
 - Install with `uv add neozen`. Extras add optional features: `postgres`, `password` (bcrypt migration), `totp`, `webauthn`, `phone`, `oauth-client` (social login), `oidc`, `ldap`, `flask`, `starlette`, `all`. SQLAlchemy, Litestar and Argon2 password hashing are in the core.
 - Framework adapters live in `neozen.ext.flask`, `neozen.ext.litestar` and `neozen.ext.starlette`. Business logic lives in `neozen.core`, framework-neutral HTTP handling in `neozen.web`, storage in `neozen.storage` (SQLAlchemy 2.0 async is the main backend).
 - Sessions are server-side database rows with sliding expiry, sent as an `HttpOnly` cookie or, for API clients on Litestar, as `Authorization: Bearer <session token>`.
@@ -44,6 +44,7 @@ Things to know before writing code against NeoZen:
 ## Optional
 
 - [Features](https://neozen.lab.abilian.com/features/): what NeoZen does, feature by feature
+- [Status](https://neozen.lab.abilian.com/status/): which features are stable, experimental or a sketch, and what each lacks
 - [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): user and group provisioning from Okta, Azure AD and other identity providers
 - [LDAP Backend](https://neozen.lab.abilian.com/guides/ldap/): LDAP or Active Directory as a subject store with bind authentication
 - [Architecture](https://neozen.lab.abilian.com/developers/overview/): how the core, web, adapter and storage layers fit together

@@ -20,7 +20,7 @@ The extras pull in:
 - **`password`**: Argon2id password hashing via `pwdlib`
 - **`demo`**: Litestar + Jinja2 + uvicorn for the example below
 
-You can swap `[sqlalchemy]` for `[peewee]`, `[tortoise]`, or `[databases]` if you prefer a different ORM. NeoZen's storage protocols are backend-agnostic.
+The `[peewee]`, `[tortoise]` and `[databases]` extras provide the generic repository only: sessions, OAuth, roles, groups and the admin console need SQLAlchemy.
 
 ## 2. Write the app
 

@@ -1,6 +1,6 @@
 # OpenID Connect Provider
 
-NeoZen includes a full OpenID Connect 1.0 Provider built on top of the OAuth 2.1 server. It provides discovery, JWKS, ID token signing, UserInfo, consent management, RP-initiated logout, and dynamic client registration.
+NeoZen includes an OpenID Connect 1.0 Provider built on top of the OAuth 2.1 server. It provides discovery, JWKS, ID token signing, UserInfo, consent management, RP-initiated logout, and dynamic client registration.
 
 ## Installation
 
@@ -56,6 +56,9 @@ Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litesta
 
 ## Endpoints
 
+!!! note "Not mounted for you"
+    The adapters' OIDC routers mount discovery and JWKS only: mount `UserInfoEndpoint` (and the end-session and registration endpoints) in your app, at the paths discovery advertises. Discovery also lists the `auth_time` claim, which ID tokens don't carry yet, and the `offline_access` scope, which nothing handles. `neozen serve` mounts none of these endpoints yet (planned for 0.11).
+
 | Endpoint | Path | Returns |
 |----------|------|---------|
 | Discovery | `/.well-known/openid-configuration` | Provider metadata |
@@ -66,7 +69,7 @@ Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litesta
 
 ## Silent Authentication
 
-With `prompt=none`, the authorization endpoint never shows a page: it sends the client `login_required` when the user isn't signed in, and `consent_required` when the grant doesn't cover the request (OIDC Core §3.1.2.1). `prompt=login` and `max_age` are not supported yet: they need the time the user signed in.
+With `prompt=none`, the authorization endpoint never shows a page: it sends the client `login_required` when the user isn't signed in, and `consent_required` when the grant doesn't cover the request (OIDC Core §3.1.2.1). `prompt=login` and `max_age` are refused, not honored: a signed-in user gets `login_required` too, as if not signed in.
 
 ## Consent Form
 

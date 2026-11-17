@@ -32,7 +32,8 @@ uv add "neozen[ldap]"          # LDAP storage
 uv add "neozen[flask]"
 uv add "neozen[starlette]"
 
-# Other storage backends
+# Other storage backends: the generic repository only (sessions, OAuth,
+# roles, groups and the admin console need SQLAlchemy)
 uv add "neozen[peewee]"
 uv add "neozen[tortoise]"
 uv add "neozen[databases]"     # raw SQL via `databases`

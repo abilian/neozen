@@ -55,6 +55,9 @@ NeoZen provides three system roles:
 
 Roles can be assigned globally or scoped to a team/resource:
 
+!!! note "Roles assigned to groups"
+    The admin console can assign a role to a group, and its permission views count it, but `has_permission` and the guards ignore it: only roles assigned to the subject itself are checked.
+
 ```python
 from neozen.core.authz.models import RoleAssignment, ScopeType
 

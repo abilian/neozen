@@ -4,6 +4,9 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 
 [scim]: https://datatracker.ietf.org/doc/html/rfc7644
 
+!!! note "Experimental"
+    NeoZen provides framework-neutral handlers: no adapter mounts them, and neither does `neozen serve` (planned for 0.11). Route them in your app, as below.
+
 ## Quick Start
 
 ```python

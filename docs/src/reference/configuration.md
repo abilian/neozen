@@ -1,5 +1,7 @@
 # Configuration Reference
 
+`neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure` from `neozen.toml`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
+
 ## Session Configuration
 
 Passed to `SessionService`. `SessionServiceFactory` takes the lifetime and timeout as `lifetime` and `inactivity_timeout` (`timedelta`). See "Expiry" in the [sessions reference](sessions.md).

@@ -1,0 +1,48 @@
+# Status
+
+What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature's API can change before 1.0.
+
+- **Stable**: works as documented, and is tested.
+- **Experimental**: works, with the gaps listed. Expect changes.
+- **Sketch**: code exists, but nothing uses it yet. Don't build on it.
+
+## Stable
+
+| Feature | Notes |
+|---------|-------|
+| Passwords, magic links, TOTP, email OTP, WebAuthn / passkeys | |
+| Social login (Google, GitHub) | |
+| Identifiers (email, username, phone) | |
+| Sessions | Lifetime and inactivity timeout are passed to `SessionServiceFactory`, not read from `neozen.toml` |
+| Roles, permissions and policies, assigned to subjects | Roles assigned to groups: see Experimental |
+| Groups and invitations | |
+| OAuth 2.1 server | |
+| Flask, Litestar and Starlette adapters | |
+| SQLAlchemy storage and migrations | |
+| Rate limiting | |
+| Admin console: subjects, roles, groups, sessions, CSV import and export | The security policies and settings pages: see Sketch |
+| `neozen serve`: the admin console and health checks | The protocol endpoints: see Sketch |
+| i18n (English, French) | |
+
+## Experimental
+
+| Feature | What is missing |
+|---------|-----------------|
+| OpenID Connect provider | `prompt=login` and `max_age` are refused (`login_required`) for a signed-in subject, not honored. ID tokens carry no `auth_time`, though discovery lists it. Discovery lists the `offline_access` scope, which nothing handles, and a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself) |
+| SCIM 2.0 | Framework-neutral handlers only: no adapter routes, not mounted by `neozen serve` |
+| LDAP | Read-only: no writes, no connection pooling, no group lookups |
+| Account lockout | `LockoutManager` works, but the factors don't call it: the application's login handler does ([how](guides/litestar.md#login-throttling-and-lockout)) |
+| Audit log | Only the admin console records entries (its own actions and sign-ins). Sign-ins through the factors and adapters, token grants and the core services record nothing |
+| Roles assigned to groups | The admin console assigns them and counts them in its permission views; `has_permission` and the guards ignore them |
+| Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
+| `neozen.toml` | `neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
+| PostgreSQL | The integration tests that use the database fixtures can run on PostgreSQL (`NEOZEN_TEST_DATABASE_URL`, or `make test-postgresql-docker`). The other tests, and CI, use SQLite |
+| MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
+
+## Sketch
+
+| Feature | What is missing |
+|---------|-----------------|
+| Events (`neozen.core.events`) and hooks (`neozen.core.hooks`) | Nothing emits an event or runs a hook |
+| Admin console security policies and settings pages | Static pages: nothing they show is saved or applied. The security dashboard's sign-in counts read `login` entries, which nothing in NeoZen writes |
+| OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |

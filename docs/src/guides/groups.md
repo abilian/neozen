@@ -5,6 +5,8 @@ NeoZen provides a group management system distinct from RBAC roles:
 - **Roles** grant permissions
 - **Groups** organize subjects (departments, teams, projects)
 
+A role the admin console assigns to a group is not checked by `has_permission` or the guards yet: assign roles to subjects.
+
 ## Groups
 
 ```python

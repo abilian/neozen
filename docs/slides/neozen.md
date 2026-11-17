@@ -107,8 +107,8 @@ style: |
 <div class="card"><h3>Sessions</h3><p>Hashed tokens with a sliding expiry, revoked one at a time or all at once.</p></div>
 <div class="card"><h3>Permissions</h3><p>Roles, permissions and policies. Groups, and invitations by email.</p></div>
 <div class="card"><h3>Single sign-on</h3><p>An OAuth 2.1 server and an OpenID Connect provider for your other apps.</p></div>
-<div class="card"><h3>Provisioning</h3><p>SCIM 2.0 for users and groups. LDAP and Active Directory as a user store.</p></div>
-<div class="card"><h3>Administration</h3><p>A web console for users, roles, sessions and the audit log. CSV import and export.</p></div>
+<div class="card"><h3>Provisioning</h3><p>SCIM 2.0 for users and groups (experimental). LDAP and Active Directory as a read-only user store.</p></div>
+<div class="card"><h3>Administration</h3><p>A web console for users, roles and sessions, with an audit log of its actions. CSV import and export.</p></div>
 </div>
 
 ---
@@ -119,7 +119,7 @@ style: |
 
 <div class="grid three">
 <div class="card"><h3>Your framework</h3><p>Adapters for Flask, Litestar and Starlette. The core has no web framework in it, so anything else can call it.</p></div>
-<div class="card"><h3>Your database</h3><p>SQLAlchemy, Peewee, Tortoise ORM or plain SQL, behind one repository protocol.</p></div>
+<div class="card"><h3>Your database</h3><p>SQLAlchemy for all of it. Peewee, Tortoise ORM or plain SQL for the generic repository.</p></div>
 <div class="card"><h3>Your User model</h3><p>NeoZen depends on protocols, not base classes: keep the model you have.</p></div>
 </div>
 
@@ -135,7 +135,7 @@ style: |
 <div>
 <ul class="ticks">
 <li>An admin console, ready on first boot</li>
-<li>OpenID Connect and SCIM for your other apps</li>
+<li>OpenID Connect and SCIM for your other apps: in 0.11</li>
 <li>PostgreSQL, its schema created on first start</li>
 <li>Health and readiness checks for your monitoring</li>
 <li>Docker Compose, or a Helm chart for Kubernetes</li>
@@ -164,7 +164,7 @@ style: |
 
 <div class="grid two">
 <div class="card"><h3>Out of the box</h3><p>Argon2id password hashing. Timing-safe comparisons. Session tokens stored hashed, and rotated at sign-in. PKCE, and refresh tokens that detect replay.</p></div>
-<div class="card"><h3>One setting each</h3><p>Rate limiting on sign-in and registration. Account lockout after failed attempts. An audit log of security events.</p></div>
+<div class="card"><h3>One setting each</h3><p>Rate limiting on sign-in and registration. Account lockout after failed attempts. An audit log of the admin console's actions.</p></div>
 </div>
 
 <p style="margin-top: 34px; font-size: 22px; color: var(--muted);">Tested by more than 1,600 tests, type-checked by mypy, ty and pyrefly.</p>

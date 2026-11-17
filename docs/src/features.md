@@ -1,5 +1,7 @@
 # Features
 
+What each feature lacks, if anything, is on the [Status](status.md) page.
+
 ## Authentication
 
 - **Passwords**: Argon2id hashing, a configurable password policy, and an optional check against Have I Been Pwned
@@ -12,38 +14,38 @@
 
 ## Sessions
 
-- Token-based sessions, stored hashed, with a sliding expiry window ([reference](reference/sessions.md))
+- Token-based sessions, stored hashed, with a lifetime and an optional inactivity timeout ([reference](reference/sessions.md))
 - Revocation of one session or of all of a user's sessions
 
 ## Authorization
 
-- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](guides/authorization.md))
+- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](guides/authorization.md)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
 - **Groups and invitations**: group membership, and invitations sent by email ([guide](guides/groups.md))
 
 ## Identity Provider
 
 - **OAuth 2.1 server**: authorization code with PKCE, refresh token and client credentials grants; revocation and introspection; opaque or JWT access tokens
-- **OpenID Connect 1.0 provider**: ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration ([guide](guides/oidc.md))
-- **SCIM 2.0 server**: User and Group resources, with filters and discovery ([guide](guides/scim.md))
-- **LDAP backend**: a read-mostly LDAP or Active Directory subject store, with bind authentication ([guide](guides/ldap.md))
+- **OpenID Connect 1.0 provider** (experimental): ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration; `prompt=login` and `max_age` are refused, not honored ([guide](guides/oidc.md))
+- **SCIM 2.0 server** (experimental): User and Group resources, with filters and discovery, as handlers your app mounts ([guide](guides/scim.md))
+- **LDAP backend** (experimental): a read-only LDAP or Active Directory subject store, with bind authentication; no pooling or group lookups ([guide](guides/ldap.md))
 
 ## Administration
 
-- **Admin console**: a Litestar app to manage subjects, roles, groups, sessions and the audit log, with bulk import and export
-- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md))
+- **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its security policies and settings pages are not functional yet
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md)). The OpenID Connect, OAuth and SCIM endpoints are not mounted in it yet (planned for 0.11)
 
 ## Security
 
 - Timing-safe comparisons for secrets and tokens
-- Rate limiting and account lockout ([configuration](reference/configuration.md))
-- Audit logging
+- Rate limiting, and account lockout your login handler calls ([configuration](reference/configuration.md))
+- An audit log of admin console actions; sign-ins and token grants are not recorded yet
 - CSRF protection in the admin console and the OIDC consent form
 - Refresh-token rotation, with replay detection
 
 ## Integration
 
 - **Frameworks**: adapters for [Flask](guides/flask.md), [Litestar](guides/litestar.md) and Starlette
-- **Storage**: SQLAlchemy, Peewee, Tortoise ORM or plain SQL, behind one repository protocol ([architecture](developers/storage.md))
+- **Storage**: SQLAlchemy for everything; Peewee, Tortoise ORM and plain SQL for the generic repository only, not for sessions, OAuth, roles or the admin console ([architecture](developers/storage.md))
 - **Your own model**: factory functions and protocols instead of base classes ([guide](guides/bring-your-own-model.md))
 - **i18n**: catalog-based translations, with English and French built in

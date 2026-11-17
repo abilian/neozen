@@ -23,8 +23,8 @@ src/neozen/
 │   ├── oauth_client/       # Social login (Google, GitHub)
 │   ├── email/              # Email sender protocol + implementations
 │   ├── security/           # Rate limiting, account lockout
-│   ├── audit/              # Audit logging
-│   ├── events/             # Event bus
+│   ├── audit/              # Audit types (only the admin console records)
+│   ├── events/             # Event bus (sketch: nothing emits events)
 │   ├── recovery/           # Password reset
 │   ├── verification/       # Email verification
 │   └── crypto.py           # Token generation, HMAC hashing

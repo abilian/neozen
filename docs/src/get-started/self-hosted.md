@@ -8,7 +8,7 @@ If instead you want to embed NeoZen as a library inside your own Python app, see
 
 !!! note "What ships in 0.9"
 
-    The 0.9 reference deployment exposes the **admin console** plus `/healthz` and `/readyz` health endpoints. The OIDC provider and SCIM endpoints already exist in the codebase but mounting them into the unified `neozen serve` Litestar app is scheduled for a later 0.x point release. The library half (embed via `pip install`) has full OIDC and SCIM support today.
+    The 0.9 reference deployment exposes the **admin console** plus `/healthz` and `/readyz` health endpoints. The OIDC provider and SCIM endpoints already exist in the codebase but mounting them into the unified `neozen serve` Litestar app is planned for 0.11. In the library half (embed via `pip install`), OIDC and SCIM are experimental: see [Status](../status.md).
 
 ---
 
@@ -80,8 +80,9 @@ You should land on the dashboard. From here you can:
 - Create users
 - Bulk-import users from CSV
 - Manage roles and permissions
-- View audit logs (with live updates)
-- Configure security policies
+- View the audit log of console actions (with live updates)
+
+The security policies and settings pages are static: nothing they show is saved or applied yet.
 
 The bootstrap admin has the `superuser` role, which makes it a **superadmin**. A subject with the `admin` role is a plain **admin**: it manages users, sessions and groups, but only a superadmin can define roles and permissions, grant or remove `superuser`, act on a superadmin's account, or import a CSV that updates existing users. Every change made in the console is recorded in the audit log, with the admin who made it.
 
@@ -237,5 +238,5 @@ neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-boo
 
 - [Configuration reference](../reference/configuration.md): full config schema (TOML + env vars)
 - [Authorization (RBAC)](../guides/authorization.md): roles and permissions
-- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream IdP (currently library-only; mounting under `neozen serve` is a later 0.x follow-up)
+- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream IdP (currently library-only; mounting under `neozen serve` is planned for 0.11)
 - [LDAP backend](../guides/ldap.md): authenticate against a corporate LDAP/Active Directory directory

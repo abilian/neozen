@@ -1,6 +1,6 @@
 # Storage Abstraction
 
-NeoZen uses protocol-based storage so any database backend can be used. The primary implementation is SQLAlchemy 2.0 with async support.
+NeoZen uses protocol-based storage. The implementation is SQLAlchemy 2.0 with async support. Peewee, Tortoise ORM and plain SQL (`databases`) implement the generic repository only: sessions, OAuth, roles, groups and the admin console need SQLAlchemy.
 
 ## Repository Protocols
 

@@ -5,15 +5,15 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://git.sr.ht/~sfermigier/neozen/tree/main/item/LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 
-NeoZen (**N**eoZe**N** = Auth**N** + Auth**Z**) is a framework-agnostic authentication and authorization toolkit for Python. It is also, secondarily, a lightweight self-hostable identity provider you can stand up in front of one or more apps.
+NeoZen (**N**eoZe**N** = Auth**N** + Auth**Z**) is a framework-agnostic authentication and authorization toolkit for Python. It can also run, secondarily, as a self-hosted service with an admin console; that service gets the identity provider endpoints (OpenID Connect, SCIM) in 0.11.
 
-> **Status**: 0.9 is the first public release. Docs, tests, packaging and the reference deployment are in good shape, but 0.9 is not yet semver-stable: the API may evolve before 1.0.
+> **Status**: 0.9 is the first public release. Docs, tests, packaging and the reference deployment are in good shape, but 0.9 is not yet semver-stable: the API may evolve before 1.0. Some features are experimental or sketched: see [Status](https://neozen.lab.abilian.com/status/).
 
 ## Two ways to use NeoZen
 
 ### As a library
 
-`pip install neozen` and embed it in your own Litestar, Starlette, Flask, or other Python web app. Bring your own User model. Pick the factors and storage backend you need.
+`pip install neozen` and embed it in your own Litestar, Starlette, Flask, or other Python web app. Bring your own User model. Pick the factors you need.
 
 ```bash
 pip install "neozen[sqlalchemy,password]"
@@ -23,7 +23,7 @@ See the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quicks
 
 ### As a self-hosted service
 
-`docker compose up -d` to run NeoZen as its own IAM service with an admin console. Other apps talk to it over standard protocols.
+`docker compose up -d` to run NeoZen as its own IAM service with an admin console. `neozen serve` doesn't mount the OpenID Connect, OAuth and SCIM endpoints yet (planned for 0.11): until then, other apps can't sign in through it.
 
 ```bash
 cd deploy/docker
@@ -38,12 +38,14 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **Authentication**: passwords (Argon2id), magic links, TOTP, email OTP, WebAuthn/passkeys, social login (Google, GitHub)
 - **Authorization**: role-based access control (RBAC), permissions, policy-based authorization
 - **OAuth 2.1 server**: authorization code with PKCE, refresh, client credentials
-- **OpenID Connect 1.0 Provider**: discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration
-- **SCIM 2.0 server**: User and Group resources with filter parser
-- **LDAP backend**: read-mostly LDAP/Active Directory with bind-based password authentication
-- **Sessions, groups, invitations, rate limiting, account lockout, audit logging, i18n**
+- **OpenID Connect 1.0 Provider** (experimental): discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration; `prompt=login` and `max_age` are refused, not honored
+- **SCIM 2.0 server** (experimental): User and Group resources with filter parser, as framework-neutral handlers your app mounts
+- **LDAP backend** (experimental): read-only LDAP/Active Directory with bind-based password authentication; no writes, pooling or group lookups
+- **Sessions, groups, invitations, rate limiting, i18n**
+- **Account lockout**: a `LockoutManager` your login handler calls; the factors don't call it
 - **Framework adapters** for Flask, Litestar, Starlette
-- **Admin console** (Litestar) with user management, bulk import/export, live audit log, security dashboard
+- **Storage**: SQLAlchemy; Peewee, Tortoise ORM and plain SQL for the generic repository only
+- **Admin console** (Litestar) with user management, bulk import/export, and a live audit log of the console's own actions
 - **Reference deployment**: Dockerfile, docker-compose, starter Helm chart, `neozen serve` production-mode CLI
 
 ## Design principles
@@ -51,7 +53,7 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **Framework-agnostic**: works with Flask, Litestar, Starlette, or any WSGI/ASGI app
 - **Protocol-based**: depend on interfaces, not implementations
 - **Bring Your Own Model**: factory functions and split protocols let you plug your own User model without inheriting from NeoZen base classes
-- **Secure by default**: Argon2id hashing, timing-safe comparison, rate limiting, account lockout, audit logging
+- **Secure by default**: Argon2id hashing, timing-safe comparison, hashed session tokens, PKCE, refresh-token rotation
 - **Modular**: use only the components you need
 - **Type-checked** across mypy, ty, and pyrefly
 
@@ -63,6 +65,7 @@ Full docs at <https://neozen.lab.abilian.com/> (or build locally with `make -C d
 - [Self-Hosted Quickstart (10 min)](https://neozen.lab.abilian.com/get-started/self-hosted/)
 - [Cheat Sheet](https://neozen.lab.abilian.com/guides/cheat-sheet/)
 - [Bring Your Own Model](https://neozen.lab.abilian.com/guides/bring-your-own-model/)
+- [Status](https://neozen.lab.abilian.com/status/): what is stable, experimental or a sketch
 
 ## Development
 

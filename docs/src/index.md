@@ -6,10 +6,10 @@ icon: lucide/shield-check
 
 <p class="neozen-tagline">NeoZen gives any Python web app sign-in, sessions, roles and an identity provider.</p>
 
-**NeoZen** (Auth**N** + Auth**Z**) is an open-source authentication and authorization toolkit for Python. Embed it in your Flask, Litestar or Starlette app, or run it as a self-hosted identity provider in front of several apps.
+**NeoZen** (Auth**N** + Auth**Z**) is an open-source authentication and authorization toolkit for Python. Embed it in your Flask, Litestar or Starlette app, or run it as a self-hosted service with an admin console.
 
 !!! warning "Development Status"
-    NeoZen is preparing its first public release, 0.9. Its APIs can still change before 1.0.
+    NeoZen is preparing its first public release, 0.9. Its APIs can still change before 1.0. Some features are experimental or only sketched: see [Status](status.md).
 
 ## In six slides
 
@@ -41,7 +41,7 @@ icon: lucide/shield-check
 
 === "As a library"
 
-    `uv add neozen`, then embed it in your own Litestar, Starlette or Flask app. Bring your own User model, and pick the factors and the storage backend you need.
+    `uv add neozen`, then embed it in your own Litestar, Starlette or Flask app. Bring your own User model, and pick the factors you need.
 
     ```python
     from neozen.core.factors.password import create_password_factor
@@ -58,7 +58,7 @@ icon: lucide/shield-check
 
 === "As a self-hosted service"
 
-    `docker compose up -d` runs NeoZen as its own identity service, with an admin console, an OpenID Connect provider and SCIM endpoints. Your other apps talk to it over standard protocols.
+    `docker compose up -d` runs NeoZen as its own identity service, with an admin console. The OpenID Connect and SCIM endpoints are not mounted in `neozen serve` yet (planned for 0.11), so for now other apps can't sign in through it.
 
     ```bash
     cd deploy/docker
@@ -75,7 +75,7 @@ The core has no web framework in it. Thin adapters connect it to Flask, Litestar
 
 ### Your model, your database
 
-NeoZen depends on protocols, not base classes. Keep your own User model, and store it with SQLAlchemy, Peewee, Tortoise or plain SQL.
+NeoZen depends on protocols, not base classes. Keep your own User model; NeoZen stores its own data (sessions, roles, tokens) with SQLAlchemy.
 
 ### Secure by default
 
