@@ -27,6 +27,13 @@ from neozen.storage.sqlalchemy.security_models import (
 if typing.TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
 
+    from neozen.core import factors, verification
+    from neozen.core.recovery import password_reset
+    from neozen.storage.sqlalchemy.models import EmailVerificationToken
+    from neozen.storage.sqlalchemy.repositories import (
+        EmailVerificationTokenRepository,
+    )
+
 
 class LoginAttemptRepository(NeoZenRepository[LoginAttempt]):
     """Repository for login attempts."""
@@ -499,6 +506,28 @@ class SQLAlchemyMagicLinkTokenRepository:
             result = await session.execute(stmt)
             await session.commit()
             return result.rowcount or 0  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute]
+
+
+if typing.TYPE_CHECKING:
+
+    def _stores_satisfy_the_core(
+        session_factory: typing.Callable[[], AsyncSession], session: AsyncSession
+    ) -> None:
+        """The SQL stores, as the core services take them: never called.
+
+        Applications wire the core services to these stores, which NeoZen's
+        own code doesn't; the type checkers check the wiring here.
+        """
+        reset: password_reset.PasswordResetTokenRepository = (
+            SQLAlchemyPasswordResetTokenRepository(session_factory)
+        )
+        magic_link: factors.MagicLinkTokenRepository = (
+            SQLAlchemyMagicLinkTokenRepository(session_factory)
+        )
+        verification.EmailVerificationService[EmailVerificationToken](
+            EmailVerificationTokenRepository(session=session), "key"
+        )
+        del reset, magic_link
 
 
 __all__ = [

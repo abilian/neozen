@@ -14,7 +14,6 @@ from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.email.base import EmailMessage, EmailSenderProtocol
-from neozen.core.models import NeoZenModel
 from neozen.core.utils import ensure_utc
 
 
@@ -37,8 +36,11 @@ class MagicLinkConfig:
     link_base_url: str = ""
 
 
-class MagicLinkToken(NeoZenModel):
+class MagicLinkToken(Protocol):
     """Model for magic link tokens.
+
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
 
     Attributes:
         id: Unique identifier.
@@ -51,14 +53,29 @@ class MagicLinkToken(NeoZenModel):
         ip_address: IP address of the requester.
     """
 
-    id: str
-    subject_id: str
-    token_hash: str
-    email: str
-    created_at: datetime
-    expires_at: datetime
-    used_at: datetime | None
-    ip_address: str | None
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def email(self) -> str: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def used_at(self) -> datetime | None: ...
+
+    @property
+    def ip_address(self) -> str | None: ...
 
 
 class MagicLinkTokenRepository(Protocol):

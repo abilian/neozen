@@ -10,7 +10,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.models import NeoZenModel
 from neozen.core.utils import ensure_utc
 
 
@@ -48,8 +47,11 @@ class PasswordResetResult:
     error_code: str | None = None
 
 
-class PasswordResetToken(NeoZenModel):
+class PasswordResetToken(Protocol):
     """Base model for password reset tokens.
+
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
 
     Attributes:
         id: Unique identifier.
@@ -61,13 +63,26 @@ class PasswordResetToken(NeoZenModel):
         ip_address: IP address of the requester.
     """
 
-    id: str
-    subject_id: str
-    token_hash: str
-    created_at: datetime
-    expires_at: datetime
-    used_at: datetime | None
-    ip_address: str | None
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def used_at(self) -> datetime | None: ...
+
+    @property
+    def ip_address(self) -> str | None: ...
 
 
 class PasswordResetTokenRepository(Protocol):

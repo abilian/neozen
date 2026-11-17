@@ -56,6 +56,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
+- The SQL stores for password reset, magic link and email verification tokens now type-check as what `PasswordResetService`, `MagicLinkFactor` and `EmailVerificationService` take: the core token models are read-only protocols, which SQLAlchemy's `Mapped` columns match. Applications wiring them no longer need a cast.
 - **The OAuth server works on PostgreSQL.** The OAuth tables stored times without a time zone, and asyncpg refused NeoZen's UTC times: creating a client, a grant or a token failed. The migration converts existing columns.
 - Magic links, password reset tokens, backup codes and refresh-token rotation no longer use `UPDATE ... RETURNING`, which MariaDB and MySQL lack. MariaDB isn't a supported database yet: its `DATETIME` keeps whole seconds.
 - Admin console: the login chart counts days in UTC, not in the PostgreSQL server's time zone.

@@ -14,14 +14,29 @@ from neozen.core.utils import ensure_utc
 
 
 class EmailVerificationTokenModel(typing.Protocol):
-    """Protocol for email verification token storage model."""
+    """Protocol for email verification token storage model.
 
-    token_hash: str
-    email: str
-    subject_id: str
-    expires_at: datetime
-    used_at: datetime | None
-    created_at: datetime
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
+    """
+
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def email(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def used_at(self) -> datetime | None: ...
+
+    @property
+    def created_at(self) -> datetime: ...
 
 
 class EmailVerificationError(Exception):
