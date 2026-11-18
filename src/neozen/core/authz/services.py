@@ -332,7 +332,9 @@ class RoleService:
 
         Args:
             subject_id: The subject ID
-            scope_type: Filter by scope type (optional)
+            scope_type: Filter by scope type (optional). Alone, it lists the
+                roles of that type in every scope: a listing, which checks
+                nothing; `has_permission` needs the scope id.
             scope_id: Filter by scope ID (optional)
             include_expired: Include expired assignments
 
