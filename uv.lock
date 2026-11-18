@@ -1491,7 +1491,7 @@ wheels = [
 
 [[package]]
 name = "neozen"
-version = "0.10.0a1"
+version = "0.10.0rc1"
 source = { editable = "." }
 default-groups = ["dev", "playwright"]
 dependencies = [
