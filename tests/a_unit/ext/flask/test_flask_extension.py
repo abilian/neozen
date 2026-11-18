@@ -24,6 +24,7 @@ from neozen.ext.flask import (
     has_role,
     login_required,
     login_user,
+    logout_other_sessions,
     logout_user,
     permissions_required,
     roles_required,
@@ -601,3 +602,11 @@ def test_sign_in_and_out_signals_run_in_the_request() -> None:
         assert client.get("/logout").text == "cleared"
 
     assert seen == [("in", "123"), ("out", "123")]
+
+
+def test_logout_other_sessions_needs_a_signed_in_user() -> None:
+    """It used to fail with an AttributeError."""
+    app = _app()
+    NeoZen(app, session_service=_Sessions())
+    with app.test_request_context(), pytest.raises(RuntimeError, match="signed-in"):
+        logout_other_sessions()

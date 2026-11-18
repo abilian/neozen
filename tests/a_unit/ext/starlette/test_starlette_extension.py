@@ -17,7 +17,6 @@ from neozen.ext.starlette import (
     NeoZenBackend,
     NeoZenMiddleware,
     get_current_user,
-    is_authenticated,
     login_required,
 )
 
@@ -98,7 +97,7 @@ def app(backend):
     async def index(request: Request) -> Response:
         user = await get_current_user(request)
         return JSONResponse({
-            "authenticated": is_authenticated(request),
+            "authenticated": user is not None,
             "user_id": user.id if user else None,
         })
 
@@ -241,12 +240,12 @@ class TestLoginRequired:
 class TestHelpers:
     """Tests for helper functions."""
 
-    def test_is_authenticated_false(self, client):
+    def test_anonymous_has_no_user(self, client):
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is False
 
-    def test_is_authenticated_true(self, client, session_service, users_db):
+    def test_a_session_gives_the_user(self, client, session_service, users_db):
         user = users_db["user_1"]
         # Create session directly
         token = secrets.token_urlsafe(32)

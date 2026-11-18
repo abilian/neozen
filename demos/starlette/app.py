@@ -33,7 +33,6 @@ from neozen.ext.starlette import (
     NeoZenBackend,
     NeoZenMiddleware,
     get_current_user,
-    is_authenticated,
     login_required,
     login_user,
     logout_user,
@@ -251,7 +250,7 @@ async def index(request: Request) -> Response:
 
 async def login_page(request: Request) -> Response:
     """Login page (GET)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return RedirectResponse(url="/dashboard", status_code=303)
     return render_template("login.html", request, {"current_user": None})
 
@@ -263,7 +262,7 @@ async def login_submit(request: Request) -> Response:
     TOTP code at /totp/verify. The pending subject id is stashed in
     the session under PENDING_TOTP_SUBJECT_KEY between the two steps.
     """
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return RedirectResponse(url="/dashboard", status_code=303)
 
     form = await request.form()
@@ -290,14 +289,14 @@ async def login_submit(request: Request) -> Response:
 
 async def register_page(request: Request) -> Response:
     """Registration page (GET)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return RedirectResponse(url="/dashboard", status_code=303)
     return render_template("register.html", request, {"current_user": None})
 
 
 async def register_submit(request: Request) -> Response:
     """Registration form submission (POST)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return RedirectResponse(url="/dashboard", status_code=303)
 
     form = await request.form()

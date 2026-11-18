@@ -54,9 +54,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `LockoutManager.record_failed_attempt` is `count_attempt` then `lock_if_reached`, both public: an attempt can be counted before its outcome is known, and lock only once it failed
 - `MagicLinkFactor` and `EmailOTPFactor.begin_authentication` give one answer whether the email went, the subject is unknown or it asked too often: the `rate_limited` key is gone (the refusal is logged)
 - Flask's `login_user` no longer takes `duration` or `fresh`, which it ignored: a shorter session asked for was silently a full one
+- Removed Starlette's and Litestar's `is_authenticated(request)`: it looked at the session only, so it said yes for a subject since deactivated, where `login_required` says no. Use `await get_current_user(request) is not None`
 
 ### Fixed
 
+- `logout_other_sessions()` with nobody signed in failed with an `AttributeError`; it now says it needs a signed-in user
 - Flask's `confirm_login` did nothing, so after the user gave their password again, `fresh_login_required` still sent them to sign in. It now replaces the session with a fresh one
 - Magic links, email OTP and account recovery answered an unknown account differently from a real one (no `expires_at`, a `rate_limited` key only real accounts could get, `*****@***` for a masked address, no hint), so their answers told which accounts exist
 - The attempt that reached the TOTP limit locked the account and sent the "account locked" email before its code was checked, so a right code on the last attempt signed in and still sent it. The lock now waits for a wrong code

@@ -1799,9 +1799,12 @@ from litestar import Litestar, Request, get
 from litestar.middleware.session.server_side import ServerSideSessionConfig
 from litestar.stores.memory import MemoryStore
 from neozen.ext.litestar import (
-    NeoZenConfig, NeoZenPlugin,
-    get_current_user, is_authenticated,
-    login_required, login_user, logout_user,
+    NeoZenConfig,
+    NeoZenPlugin,
+    get_current_user,
+    login_required,
+    login_user,
+    logout_user,
 )
 from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_loader
 
@@ -1831,6 +1834,7 @@ The session cookie is `neozen_session` by default, `Secure`, `HttpOnly`, `SameSi
 ```python
 from litestar import post
 from litestar.response import Redirect
+
 
 @post("/login")
 async def login_submit(request: Request) -> Response:
@@ -1879,6 +1883,7 @@ from litestar.connection import ASGIConnection
 from litestar.handlers import BaseRouteHandler
 from litestar.exceptions import NotAuthorizedException
 
+
 def admin_required():
     async def guard(connection: ASGIConnection, _: BaseRouteHandler) -> None:
         user = await get_current_user(connection)
@@ -1887,11 +1892,12 @@ def admin_required():
         roles = await get_subject_roles(session_factory, user.id)
         if "admin" not in roles:
             raise NotAuthorizedException("Admin access required")
+
     return guard
 
+
 @get("/admin", guards=[login_required(), admin_required()])
-async def admin_dashboard(request: Request) -> Response:
-    ...
+async def admin_dashboard(request: Request) -> Response: ...
 ```
 
 ## Logout
@@ -1910,6 +1916,7 @@ After the signed-in user sets a new password, end their other sessions, so a sto
 
 ```python
 from neozen.ext.litestar import logout_other_sessions
+
 
 @post("/account/password", guards=[login_required()])
 async def change_password(request: Request, data: PasswordForm) -> Redirect:
@@ -1934,6 +1941,7 @@ async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
         raise NotAuthorizedException("Invalid email or password")
     return {"token": await login_user(request, None, subject)}
 
+
 @post("/api/logout", guards=[login_required(redirect=False)])
 async def api_logout(request: Request) -> Response:
     response = Response(content=None, status_code=204)
@@ -1952,7 +1960,10 @@ Two defenses can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLi
 
 ```python
 from neozen.core.security import (
-    LockoutConfig, LockoutManager, RateLimitConfig, RateLimiter,
+    LockoutConfig,
+    LockoutManager,
+    RateLimitConfig,
+    RateLimiter,
 )
 from neozen.ext.litestar import rate_limit_guard, report_login
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
@@ -1960,7 +1971,10 @@ from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitS
 store = SQLAlchemyRateLimitStore(session_factory)
 per_address = RateLimiter(RateLimitConfig(max_attempts=20, by_subject=False), store)
 # Ten consecutive failures lock the account for 30 minutes.
-lockout = LockoutManager(LockoutConfig(max_failed_attempts=10, progressive=False), store)
+lockout = LockoutManager(
+    LockoutConfig(max_failed_attempts=10, progressive=False), store
+)
+
 
 @post("/api/login", guards=[rate_limit_guard(per_address, action="login")])
 async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:

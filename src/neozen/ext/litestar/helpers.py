@@ -182,31 +182,18 @@ async def logout_other_sessions(
     Returns:
         The number of sessions revoked
     """
-    session = request.scope["state"]["neozen_session"]
+    session = request.scope.get("state", {}).get("neozen_session")
+    if session is None:
+        msg = "logout_other_sessions needs a signed-in user."
+        raise RuntimeError(msg)
     return await get_config(request).session_service.revoke_all_sessions(
         session.subject_id, except_token_hash=session.token_hash
     )
 
 
-def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bool:
-    """Check if the request has an authenticated session.
-
-    This is a quick check that doesn't load the user.
-
-    Args:
-        request: The Litestar request
-
-    Returns:
-        True if there's a valid session, False otherwise
-    """
-    state = request.scope.get("state", {})
-    return state.get("neozen_session") is not None
-
-
 __all__ = [
     "get_config",
     "get_current_user",
-    "is_authenticated",
     "login_user",
     "logout_user",
 ]

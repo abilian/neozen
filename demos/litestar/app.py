@@ -45,7 +45,6 @@ from neozen.ext.litestar import (
     NeoZenConfig,
     NeoZenPlugin,
     get_current_user,
-    is_authenticated,
     login_required,
     login_user,
     logout_user,
@@ -410,10 +409,10 @@ async def index(request: Request) -> Response:
     )
 
 
-@get("/login", sync_to_thread=False)
-def login_page(request: Request) -> Response:
+@get("/login")
+async def login_page(request: Request) -> Response:
     """Login page (GET)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
     return render_template(request, "login.html", {"current_user": None})
 
@@ -426,7 +425,7 @@ async def login_submit(request: Request) -> Response:
     here, then TOTP code at /totp/verify. We stash the subject id in
     the session under PENDING_TOTP_SUBJECT_KEY between the two steps.
     """
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
 
     form = await request.form()
@@ -454,10 +453,10 @@ async def login_submit(request: Request) -> Response:
     return response
 
 
-@get("/magic-login", sync_to_thread=False)
-def magic_login_page(request: Request) -> Response:
+@get("/magic-login")
+async def magic_login_page(request: Request) -> Response:
     """Magic link request page."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
     return render_template(request, "magic_login.html", {"current_user": None})
 
@@ -465,7 +464,7 @@ def magic_login_page(request: Request) -> Response:
 @post("/magic-login")
 async def magic_login_submit(request: Request) -> Response:
     """Handle magic link request."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
 
     form = await request.form()
@@ -554,10 +553,10 @@ def api_last_magic_link(request: Request) -> Response:
 # =============================================================================
 
 
-@get("/email-otp", sync_to_thread=False)
-def email_otp_request_page(request: Request) -> Response:
+@get("/email-otp")
+async def email_otp_request_page(request: Request) -> Response:
     """Email OTP login: request a code."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
     return render_template(request, "email_otp_request.html", {"current_user": None})
 
@@ -570,7 +569,7 @@ async def email_otp_request_submit(request: Request) -> Response:
     regardless of whether the email exists. The factor itself also
     silently no-ops on missing emails.
     """
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
 
     form = await request.form()
@@ -599,10 +598,10 @@ async def email_otp_request_submit(request: Request) -> Response:
     return Redirect(path="/email-otp/verify")
 
 
-@get("/email-otp/verify", sync_to_thread=False)
-def email_otp_verify_page(request: Request) -> Response:
+@get("/email-otp/verify")
+async def email_otp_verify_page(request: Request) -> Response:
     """Show the code-entry form."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
     pending_email = request.session.get(PENDING_EMAIL_OTP_KEY)
     if not pending_email:
@@ -618,7 +617,7 @@ def email_otp_verify_page(request: Request) -> Response:
 @post("/email-otp/verify")
 async def email_otp_verify_submit(request: Request) -> Response:
     """Verify the OTP code and complete the login."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
 
     pending_email = request.session.get(PENDING_EMAIL_OTP_KEY)
@@ -800,10 +799,10 @@ async def totp_disable(request: Request) -> Response:
     return Redirect(path="/dashboard")
 
 
-@get("/register", sync_to_thread=False)
-def register_page(request: Request) -> Response:
+@get("/register")
+async def register_page(request: Request) -> Response:
     """Registration page (GET)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
     return render_template(request, "register.html", {"current_user": None})
 
@@ -811,7 +810,7 @@ def register_page(request: Request) -> Response:
 @post("/register")
 async def register_submit(request: Request) -> Response:
     """Registration form submission (POST)."""
-    if is_authenticated(request):
+    if await get_current_user(request) is not None:
         return Redirect(path="/dashboard")
 
     form = await request.form()

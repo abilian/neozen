@@ -52,7 +52,6 @@ from .decorators import (
 from .helpers import (
     get_backend,
     get_current_user,
-    is_authenticated,
     login_user,
     logout_other_sessions,
     logout_user,
@@ -79,7 +78,6 @@ __all__ = [
     # Helpers
     "get_backend",
     "get_current_user",
-    "is_authenticated",
     "login_user",
     "logout_other_sessions",
     "logout_user",

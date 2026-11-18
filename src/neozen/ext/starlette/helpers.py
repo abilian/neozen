@@ -167,30 +167,18 @@ async def logout_other_sessions(request: Request) -> int:
     Returns:
         The number of sessions revoked
     """
-    session = request.state.neozen_session
+    session = getattr(request.state, "neozen_session", None)
+    if session is None:
+        msg = "logout_other_sessions needs a signed-in user."
+        raise RuntimeError(msg)
     return await get_backend(request).session_service.revoke_all_sessions(
         session.subject_id, except_token_hash=session.token_hash
     )
 
 
-def is_authenticated(request: Request) -> bool:
-    """Check if the request has an authenticated session.
-
-    This is a quick check that doesn't load the user.
-
-    Args:
-        request: The Starlette request
-
-    Returns:
-        True if there's a valid session, False otherwise
-    """
-    return getattr(request.state, "neozen_session", None) is not None
-
-
 __all__ = [
     "get_backend",
     "get_current_user",
-    "is_authenticated",
     "login_user",
     "logout_user",
 ]

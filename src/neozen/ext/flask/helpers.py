@@ -161,7 +161,10 @@ def logout_other_sessions() -> int:
     Returns:
         The number of sessions revoked
     """
-    session = g._neozen_session
+    session = g.get("_neozen_session")
+    if session is None:
+        msg = "logout_other_sessions needs a signed-in user."
+        raise RuntimeError(msg)
     sessions = _get_neozen()._get_state().session_service
     assert sessions is not None  # the current session came from it
     return run_sync(
