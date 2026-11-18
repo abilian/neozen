@@ -34,9 +34,9 @@ from neozen.core.factors.password_policy import (
     PasswordPolicyValidator,
     PasswordPolicyViolation,
 )
-from neozen.core.security import RateLimiter
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage import DoesNotExist
+from neozen.web.rate_limit import SignInAttempt
 
 # -----------------------------------------------------------------------------
 # Authentication
@@ -104,18 +104,18 @@ async def login(request: Request, service: AdminService) -> Response:
     email = form_data.get("email", "").strip()
     password = form_data.get("password", "")
     config: AdminConfig = request.app.state.config
-    limiter: RateLimiter = request.app.state.login_limiter
-    keys = limiter.make_keys(
-        ip_address=get_client_ip(request.scope),
-        subject_id=email.lower(),
+    attempt = SignInAttempt.start(
+        request.app.state.login_limiter,
+        get_client_ip(request.scope),
+        email.lower(),
         action="admin_login",
     )
-    if not (await limiter.check_all(keys)).allowed:
+    if not (await attempt.check()).allowed:
         flash(request, "Too many failed sign-ins. Try again later.", "error")
         return redirect("/login")
 
     admin = await _authenticate_admin(service, email, password, config.require_role)
-    await limiter.record_attempts(keys, success=admin is not None)
+    await attempt.record(success=admin is not None)
     await service.record_console_login(
         email=email,
         admin_id=admin.id if admin else None,

@@ -51,14 +51,17 @@ class SignInAttempt:
     """One sign-in through the limiter: check it, then record how it went.
 
     Counted per client IP and per account tried, separately
-    (`RateLimiter.make_keys`). Only the handler knows the outcome: a wrong
-    password is often a 200 re-rendering the form. An attempt it doesn't
-    report as a success counts as a failure; a success clears the
-    account's count.
+    (`RateLimiter.make_keys`). The account's count is taken by `check`,
+    before the password is checked, so concurrent guesses at one account
+    can't all pass on the same count; a success clears it. Only the
+    handler knows the outcome (a wrong password is often a 200
+    re-rendering the form): an attempt it doesn't report as a success
+    counts against the address, a success doesn't.
     """
 
     limiter: RateLimiter
-    keys: list[str]
+    address_keys: list[str]
+    account_keys: list[str]
 
     @classmethod
     def start(
@@ -69,15 +72,29 @@ class SignInAttempt:
         action: str = "login",
     ) -> SignInAttempt:
         """The attempt from `ip_address` on the account `subject_id`."""
-        return cls(limiter, limiter.make_keys(ip_address, subject_id, action))
+        return cls(
+            limiter,
+            limiter.make_keys(ip_address, None, action),
+            limiter.make_keys(None, subject_id, action),
+        )
 
     async def check(self) -> RateLimitResult:
-        """Whether the attempt may go ahead."""
-        return await self.limiter.check_all(self.keys)
+        """Whether the attempt may go ahead; it counts against the account."""
+        result = await self.limiter.check_all(self.address_keys)
+        for key in self.account_keys:
+            if not result.allowed:
+                break
+            result = await self.limiter.check(key, increment=True)
+        return result
 
     async def record(self, *, success: bool) -> None:
         """Count the outcome the handler reported."""
-        await self.limiter.record_attempts(self.keys, success=success)
+        if success:
+            for key in self.account_keys:
+                await self.limiter.record_attempt(key, success=True)
+        else:
+            for key in self.address_keys:
+                await self.limiter.record_attempt(key, success=False)
 
 
 __all__ = [
