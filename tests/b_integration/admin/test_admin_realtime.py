@@ -18,9 +18,9 @@ from .conftest import SECRET_KEY, superadmin_client
 
 
 @pytest.fixture
-def admin_client() -> TestClient:
+def admin_client(db_url: str) -> TestClient:
     config = AdminConfig(
-        db_url="sqlite+aiosqlite:///:memory:",
+        db_url=db_url,
         secret_key=SECRET_KEY,
     )
     return superadmin_client(create_admin_app(config))

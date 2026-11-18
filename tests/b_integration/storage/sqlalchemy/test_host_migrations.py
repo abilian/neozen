@@ -52,11 +52,11 @@ USERS = Table(
 
 
 @pytest.fixture
-def db(sync_url: str, monkeypatch: pytest.MonkeyPatch) -> str:
+def db(sync_db_url: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """An empty database, with no NEOZEN_DATABASE_URL: the caller's is used."""
     monkeypatch.delenv("NEOZEN_DATABASE_URL", raising=False)
     monkeypatch.delenv("NEOZEN_DATABASE_URL_FILE", raising=False)
-    return sync_url
+    return sync_db_url
 
 
 def _engine(url: str) -> Engine:
@@ -88,8 +88,8 @@ def _neozen_revision(url: str) -> str | None:
         return current_revision(conn)
 
 
-def test_upgrade_schema_takes_an_async_url(db: str, async_url: str) -> None:
-    upgrade_schema(async_url)
+def test_upgrade_schema_takes_an_async_url(db: str, db_url: str) -> None:
+    upgrade_schema(db_url)
 
     assert _neozen_revision(db) == SCHEMA_REVISION
     assert "subjects" in inspect_db(_engine(db)).get_table_names()
@@ -172,14 +172,14 @@ def test_upgrade_adopts_a_0_9_stamp(db: str) -> None:
     assert email == "alice@example.com"
 
 
-def test_prepare_schema_reads_a_0_9_stamp(db: str, async_url: str) -> None:
+def test_prepare_schema_reads_a_0_9_stamp(db: str, db_url: str) -> None:
     """A 0.9 database behind this NeoZen is refused, not taken for a new one."""
     _neozen_0_9_database(db)
 
     with pytest.raises(RuntimeError, match="'0_9_oauth_schema'"):
         anyio.run(
             prepare_schema,
-            neozen_engine(async_url, poolclass=NullPool),
+            neozen_engine(db_url, poolclass=NullPool),
         )
 
     if _engine(db).dialect.name == "mysql":
@@ -237,9 +237,7 @@ def test_upgrade_folds_case_as_lookups_do(db: str) -> None:
     assert email == "élise@example.com"
 
 
-def test_prepare_schema_lowercases_an_unstamped_database(
-    db: str, async_url: str
-) -> None:
+def test_prepare_schema_lowercases_an_unstamped_database(db: str, db_url: str) -> None:
     """Tables made by `create_all` before NeoZen stamped its revision."""
     _neozen_0_9_tables(db)
     with _engine(db).begin() as conn:
@@ -249,7 +247,7 @@ def test_prepare_schema_lowercases_an_unstamped_database(
             "('s1', 'Eve@X.org', TRUE, FALSE, FALSE, '2026-01-01', '2026-01-01')"
         )
 
-    anyio.run(prepare_schema, neozen_engine(async_url, poolclass=NullPool))
+    anyio.run(prepare_schema, neozen_engine(db_url, poolclass=NullPool))
 
     with _engine(db).connect() as conn:
         email = conn.exec_driver_sql("SELECT email FROM subjects").scalar()
@@ -258,12 +256,12 @@ def test_prepare_schema_lowercases_an_unstamped_database(
 
 
 def test_prepare_schema_adds_what_an_unstamped_database_lacks(
-    db: str, async_url: str
+    db: str, db_url: str
 ) -> None:
     """`create_all` adds tables, not columns: the migrations add those."""
     _neozen_0_9_tables(db)
 
-    anyio.run(prepare_schema, neozen_engine(async_url, poolclass=NullPool))
+    anyio.run(prepare_schema, neozen_engine(db_url, poolclass=NullPool))
 
     assert _neozen_revision(db) == SCHEMA_REVISION
     for table, columns in _COLUMNS_SINCE_0_9.items():

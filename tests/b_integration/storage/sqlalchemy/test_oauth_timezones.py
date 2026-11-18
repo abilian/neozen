@@ -37,12 +37,12 @@ def _time_zones(engine: Engine) -> set[bool]:
 
 
 def test_upgrade_gives_old_oauth_times_a_time_zone(
-    async_url: str, sync_url: str
+    db_url: str, sync_db_url: str
 ) -> None:
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
-    config.attributes["url"] = async_url
-    engine = create_engine(sync_url, poolclass=NullPool)
+    config.attributes["url"] = db_url
+    engine = create_engine(sync_db_url, poolclass=NullPool)
     on_postgresql = engine.dialect.name == "postgresql"
     clients = Base.metadata.tables["oauth_clients"]
     command.upgrade(config, "head")

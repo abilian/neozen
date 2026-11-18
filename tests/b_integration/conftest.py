@@ -5,12 +5,13 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import anyio
 import pytest
+from sqlalchemy import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
 from sqlalchemy.pool import NullPool
 
@@ -18,21 +19,25 @@ from neozen.storage.sqlalchemy.base import Base, create_engine
 from tests.database import empty_database_url
 
 
-def create_test_database(db_path: str) -> tuple[AsyncEngine, async_sessionmaker]:
-    """Create async SQLAlchemy engine and session factory for tests.
-
-    Uses NullPool to avoid thread cleanup issues with aiosqlite.
-    """
-    db_url = f"sqlite+aiosqlite:///{db_path}"
-    engine = create_async_engine(db_url, echo=False, poolclass=NullPool)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    return engine, session_factory
+@pytest.fixture
+def db_url(tmp_path: Path) -> str:
+    """`database_url`, for a synchronous test (a `TestClient`, the CLI)."""
+    return anyio.run(empty_database_url, tmp_path)
 
 
-async def init_test_database(engine: AsyncEngine) -> None:
-    """Initialize database tables."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+_SYNC_DRIVERS = {
+    "sqlite+aiosqlite": "sqlite",
+    "postgresql+asyncpg": "postgresql+psycopg",
+    "mysql+aiomysql": "mysql+pymysql",
+}
+
+
+@pytest.fixture
+def sync_db_url(db_url: str) -> str:
+    """The same database, for a sync engine (Alembic, inspection)."""
+    url = make_url(db_url)
+    url = url.set(drivername=_SYNC_DRIVERS[url.drivername])
+    return url.render_as_string(hide_password=False)
 
 
 @pytest.fixture

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
 
 import anyio
 import pytest
@@ -17,7 +16,7 @@ from flask import Flask
 from litestar import Litestar, Request, get, post
 from litestar.testing import AsyncTestClient
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -34,7 +33,7 @@ from neozen.ext import (
     starlette as nz_starlette,
 )
 from neozen.storage.sqlalchemy import SessionServiceFactory
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.base import Base, create_engine
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
 
@@ -42,15 +41,13 @@ SUBJECT_ID = "subject-1"
 
 
 @pytest.fixture
-def db(tmp_path: Path) -> Iterator[async_sessionmaker[AsyncSession]]:
+def db(db_url: str) -> Iterator[async_sessionmaker[AsyncSession]]:
     """A synchronous fixture, so the Flask test can run outside an event loop.
 
     `NullPool` keeps no connection between calls, so each test's own event
     loop (or Flask's) opens its own.
     """
-    engine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'neozen.db'}", poolclass=NullPool
-    )
+    engine = create_engine(db_url, poolclass=NullPool)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     async def create() -> None:

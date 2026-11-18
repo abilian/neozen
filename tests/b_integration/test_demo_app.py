@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 # Add project root to path for demos package
 project_root = Path(__file__).parent.parent.parent
@@ -19,19 +20,11 @@ if str(project_root) not in sys.path:
 
 
 @pytest.fixture
-async def app(tmp_path: Path):
+async def app(
+    async_engine: AsyncEngine, session_factory: async_sessionmaker[AsyncSession]
+):
     """Create a fresh demo app for each test with its own database."""
     from neozen.admin.services import AdminService
-
-    from .conftest import create_test_database, init_test_database
-
-    test_db_path = tmp_path / "test_demo.db"
-
-    # Create database with NullPool to avoid thread cleanup issues
-    engine, session_factory = create_test_database(str(test_db_path))
-
-    # Initialize database
-    await init_test_database(engine)
 
     # Ensure built-in roles exist
     async with session_factory() as db_session:
@@ -50,7 +43,7 @@ async def app(tmp_path: Path):
     orig_backend = starlette_app.backend
 
     # Patch module globals
-    starlette_app.engine = engine
+    starlette_app.engine = async_engine
     starlette_app.session_factory = session_factory
 
     from demos.shared.auth import (
@@ -105,9 +98,6 @@ async def app(tmp_path: Path):
     starlette_app.session_service = orig_session_service
     starlette_app.role_service = orig_role_service
     starlette_app.backend = orig_backend
-
-    # Cleanup
-    await engine.dispose()
 
 
 @pytest.fixture

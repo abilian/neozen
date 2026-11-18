@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from litestar import Litestar
 from pwdlib.hashers.argon2 import Argon2Hasher
@@ -16,12 +14,8 @@ from neozen.admin.services import AdminService
 from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
 
-def _app(tmp_path: Path) -> Litestar:
-    return create_admin_app(
-        AdminConfig(
-            db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key=SECRET_KEY
-        )
-    )
+def _app(db_url: str) -> Litestar:
+    return create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
 
 
 async def _roles(app: Litestar, subject_id: str) -> set[str]:
@@ -46,8 +40,8 @@ async def _role_permissions(app: Litestar, name: str) -> list[str]:
         return role.get_permissions_list()
 
 
-def test_admin_cannot_grant_superuser(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_admin_cannot_grant_superuser(db_url: str) -> None:
+    app = _app(db_url)
     admin = admin_client(app)
     with admin as client, client.portal() as portal:
         client.post(
@@ -57,8 +51,8 @@ def test_admin_cannot_grant_superuser(tmp_path: Path) -> None:
     assert SUPERUSER_ROLE not in roles
 
 
-def test_superadmin_can_grant_superuser(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_superadmin_can_grant_superuser(db_url: str) -> None:
+    app = _app(db_url)
     with superadmin_client(app) as client, client.portal() as portal:
         other = portal.call(_create, app, "other@example.com")
         client.post(f"/users/{other}/roles/add", data={"role_name": SUPERUSER_ROLE})
@@ -67,8 +61,8 @@ def test_superadmin_can_grant_superuser(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("action", ["delete", "deactivate", "revoke-sessions"])
-def test_admin_cannot_act_on_a_superadmin(tmp_path: Path, action: str) -> None:
-    app = _app(tmp_path)
+def test_admin_cannot_act_on_a_superadmin(action: str, db_url: str) -> None:
+    app = _app(db_url)
 
     async def is_active(subject_id: str) -> bool | None:
         async with app.state.session_factory() as session:
@@ -84,8 +78,8 @@ def test_admin_cannot_act_on_a_superadmin(tmp_path: Path, action: str) -> None:
         assert portal.call(is_active, boss) is True
 
 
-def test_admin_cannot_edit_role_permissions(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_admin_cannot_edit_role_permissions(db_url: str) -> None:
+    app = _app(db_url)
     with admin_client(app) as client, client.portal() as portal:
         response = client.post(
             "/permissions/toggle", data={"role": "user", "permission": "*"}
@@ -103,15 +97,15 @@ def test_admin_cannot_edit_role_permissions(tmp_path: Path) -> None:
     ],
 )
 def test_admin_cannot_define_roles(
-    tmp_path: Path, path: str, data: dict[str, str]
+    path: str, data: dict[str, str], db_url: str
 ) -> None:
-    with admin_client(_app(tmp_path)) as client:
+    with admin_client(_app(db_url)) as client:
         assert client.post(path, data=data, follow_redirects=False).status_code == 403
 
 
-def test_admin_cannot_update_users_by_import(tmp_path: Path) -> None:
+def test_admin_cannot_update_users_by_import(db_url: str) -> None:
     csv = b"email,is_active\nboss@example.com,false\n"
-    with admin_client(_app(tmp_path)) as client:
+    with admin_client(_app(db_url)) as client:
         response = client.post(
             "/users/import",
             files={"csv_file": ("u.csv", csv, "text/csv")},
@@ -141,8 +135,8 @@ async def _grants(app: Litestar, email: str) -> dict[str, str | None]:
 
 
 @pytest.mark.parametrize("action", ["dry_run", "apply"])
-def test_admin_cannot_import_a_superadmin(tmp_path: Path, action: str) -> None:
-    app = _app(tmp_path)
+def test_admin_cannot_import_a_superadmin(action: str, db_url: str) -> None:
+    app = _app(db_url)
     with admin_client(app) as client, client.portal() as portal:
         response = client.post(
             "/users/import",
@@ -154,8 +148,8 @@ def test_admin_cannot_import_a_superadmin(tmp_path: Path, action: str) -> None:
     assert grants == {}
 
 
-def test_superadmin_can_import_a_superadmin(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_superadmin_can_import_a_superadmin(db_url: str) -> None:
+    app = _app(db_url)
     holder = superadmin_client(app)
     with holder as client, client.portal() as portal:
         client.post(
@@ -167,8 +161,8 @@ def test_superadmin_can_import_a_superadmin(tmp_path: Path) -> None:
     assert grants == {SUPERUSER_ROLE: holder.subject_id}
 
 
-def test_superadmin_keeps_full_access(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_superadmin_keeps_full_access(db_url: str) -> None:
+    app = _app(db_url)
     with superadmin_client(app) as client:
         response = client.post(
             "/permissions/toggle", data={"role": "user", "permission": "doc:read"}
@@ -176,8 +170,8 @@ def test_superadmin_keeps_full_access(tmp_path: Path) -> None:
     assert response.status_code == 200
 
 
-def test_admin_still_manages_ordinary_users(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_admin_still_manages_ordinary_users(db_url: str) -> None:
+    app = _app(db_url)
     with admin_client(app) as client, client.portal() as portal:
         user = portal.call(_create, app, "u@example.com")
         response = client.post(f"/users/{user}/deactivate", follow_redirects=False)

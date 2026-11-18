@@ -17,24 +17,20 @@ from neozen.core.audit.types import AuditActions
 from .conftest import BASE_URL, SECRET_KEY, superadmin_client
 
 
-def _app(tmp_path: Path):
-    return create_admin_app(
-        AdminConfig(
-            db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key=SECRET_KEY
-        )
-    )
+def _app(db_url: str):
+    return create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
 
 
-def test_every_response_forbids_framing(tmp_path: Path) -> None:
-    with TestClient(app=_app(tmp_path), base_url=BASE_URL) as client:
+def test_every_response_forbids_framing(db_url: str) -> None:
+    with TestClient(app=_app(db_url), base_url=BASE_URL) as client:
         response = client.get("/login")
     for name, value in SECURITY_HEADERS.items():
         assert response.headers[name] == value
 
 
-def test_the_sign_in_page_gets_its_assets_from_the_console(tmp_path: Path) -> None:
+def test_the_sign_in_page_gets_its_assets_from_the_console(db_url: str) -> None:
     """Bundled and served by the console: a compromised CDN can't run there."""
-    with TestClient(app=_app(tmp_path), base_url=BASE_URL) as client:
+    with TestClient(app=_app(db_url), base_url=BASE_URL) as client:
         page = client.get("/login").text
         assets = re.findall(r'(?:href|src)="(/static/[^"?]+)', page)
 
@@ -57,8 +53,8 @@ def test_templates_have_no_inline_script_or_remote_asset(template: Path) -> None
     assert not re.search(r'(?:href|src)="(?:https?:)?//', source)
 
 
-def test_logout_needs_a_post(tmp_path: Path) -> None:
-    with superadmin_client(_app(tmp_path)) as client:
+def test_logout_needs_a_post(db_url: str) -> None:
+    with superadmin_client(_app(db_url)) as client:
         assert client.get("/logout", follow_redirects=False).status_code == 405
         response = client.post("/logout", follow_redirects=False)
         assert response.headers["location"] == "/login"
@@ -68,19 +64,19 @@ def test_logout_needs_a_post(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "query", ["page=abc", "page=0", "per_page=0", "per_page=100000"]
 )
-def test_bad_pagination_is_a_client_error(tmp_path: Path, query: str) -> None:
-    with superadmin_client(_app(tmp_path)) as client:
+def test_bad_pagination_is_a_client_error(query: str, db_url: str) -> None:
+    with superadmin_client(_app(db_url)) as client:
         response = client.get(f"/users?{query}")
     assert response.status_code == 400
 
 
-def test_audit_page_must_be_a_number(tmp_path: Path) -> None:
-    with superadmin_client(_app(tmp_path)) as client:
+def test_audit_page_must_be_a_number(db_url: str) -> None:
+    with superadmin_client(_app(db_url)) as client:
         assert client.get("/audit?page=x").status_code == 400
 
 
-def test_impersonation_is_audited(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_impersonation_is_audited(db_url: str) -> None:
+    app = _app(db_url)
     admin = superadmin_client(app)
 
     async def create_target() -> str:
@@ -106,8 +102,8 @@ def test_impersonation_is_audited(tmp_path: Path) -> None:
     ]
 
 
-def test_detail_pages_render_and_writes_commit(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_detail_pages_render_and_writes_commit(db_url: str) -> None:
+    app = _app(db_url)
 
     async def seed() -> dict[str, str]:
         async with app.state.session_factory() as session:
@@ -138,16 +134,16 @@ def test_detail_pages_render_and_writes_commit(tmp_path: Path) -> None:
         assert not portal.call(user_exists, ids["user"])
 
 
-def test_expired_session_sends_htmx_polls_to_login(tmp_path: Path) -> None:
-    with TestClient(app=_app(tmp_path), base_url=BASE_URL) as client:
+def test_expired_session_sends_htmx_polls_to_login(db_url: str) -> None:
+    with TestClient(app=_app(db_url), base_url=BASE_URL) as client:
         response = client.get(
             "/dashboard/stats", headers={"HX-Request": "true"}, follow_redirects=False
         )
     assert response.headers["HX-Redirect"] == "/login"
 
 
-def test_admin_actions_and_exports_are_audited(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_admin_actions_and_exports_are_audited(db_url: str) -> None:
+    app = _app(db_url)
 
     async def create_user() -> str:
         async with app.state.session_factory() as session:
@@ -173,8 +169,8 @@ def test_admin_actions_and_exports_are_audited(tmp_path: Path) -> None:
     assert "'=cmd@x.org" in export.text
 
 
-def test_deletions_are_audited_even_of_oneself(tmp_path: Path) -> None:
-    app = _app(tmp_path)
+def test_deletions_are_audited_even_of_oneself(db_url: str) -> None:
+    app = _app(db_url)
 
     async def create_users() -> str:
         async with app.state.session_factory() as session:
@@ -206,9 +202,9 @@ def test_deletions_are_audited_even_of_oneself(tmp_path: Path) -> None:
     assert logged == {(None, None, user), (None, None, admin.subject_id)}
 
 
-def test_roles_pages_show_whole_permissions(tmp_path: Path) -> None:
+def test_roles_pages_show_whole_permissions(db_url: str) -> None:
     """They used to show the stored string one character at a time."""
-    with superadmin_client(_app(tmp_path)) as client:
+    with superadmin_client(_app(db_url)) as client:
         listing = client.get("/roles").text
         detail = client.get("/roles/admin").text
 

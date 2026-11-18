@@ -13,7 +13,6 @@ verify here is the wiring: form submission → bulk module → response.
 from __future__ import annotations
 
 import io
-from pathlib import Path
 
 import pytest
 from litestar.testing import TestClient
@@ -25,11 +24,11 @@ from .conftest import SECRET_KEY, superadmin_client
 
 
 @pytest.fixture
-def admin_client(tmp_path: Path) -> TestClient:
-    # A file: the tests restart the app, which disposes the engine, and an
-    # in-memory database would go with it.
+def admin_client(db_url: str) -> TestClient:
+    # Not in memory: the tests restart the app, which disposes the engine,
+    # and an in-memory database would go with it.
     config = AdminConfig(
-        db_url=f"sqlite+aiosqlite:///{tmp_path / 'admin.db'}",
+        db_url=db_url,
         secret_key=SECRET_KEY,
     )
     return superadmin_client(create_admin_app(config))

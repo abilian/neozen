@@ -8,6 +8,7 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
+import anyio
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,7 @@ from neozen.storage.sqlalchemy.models import (
     WebAuthnCredential,
 )
 from neozen.storage.sqlalchemy.oauth_models import OAuthClient
+from tests.database import empty_database_url
 
 
 def make_args(**kwargs: object) -> argparse.Namespace:
@@ -52,8 +54,11 @@ def _dump(tmp_path: Path, name: str) -> dict:
     return json.loads(path.read_text())
 
 
-def _use_database(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
-    monkeypatch.setenv("NEOZEN_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
+def _use_an_empty_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Another SQLite file, or the test server emptied."""
+    (tmp_path / "fresh").mkdir()
+    url = anyio.run(empty_database_url, tmp_path / "fresh")
+    monkeypatch.setenv("NEOZEN_DATABASE_URL", url)
 
 
 async def _seed(session: AsyncSession) -> None:
@@ -114,7 +119,7 @@ def test_a_restore_brings_back_every_table(
     in_session(_seed)
     original = _dump(tmp_path, "dump.json")
 
-    _use_database(monkeypatch, tmp_path / "fresh.db")
+    _use_an_empty_database(monkeypatch, tmp_path)
     assert main(["data", "restore", "--input", str(tmp_path / "dump.json")]) == 0
     restored = _dump(tmp_path, "again.json")
 

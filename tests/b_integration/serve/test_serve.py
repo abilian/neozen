@@ -12,17 +12,13 @@ Litestar app directly via TestClient.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import pytest
 from litestar.testing import TestClient
 from sqlalchemy.ext.asyncio import (
-    AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import StaticPool
 
 from neozen.config import ConfigError
 from neozen.serve import (
@@ -33,7 +29,6 @@ from neozen.serve import (
     generate_bootstrap_password,
 )
 from neozen.serve.bootstrap import format_bootstrap_notice
-from neozen.storage.sqlalchemy.base import Base
 from tests.b_integration.admin.conftest import SECRET_KEY, superadmin_client
 
 # =============================================================================
@@ -174,19 +169,6 @@ class TestGenerateBootstrapPassword:
         assert len(passwords) == 20  # collision odds are negligible
 
 
-@pytest.fixture
-async def session_factory() -> AsyncGenerator[async_sessionmaker, None]:
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    await engine.dispose()
-
-
 @pytest.mark.anyio
 class TestBootstrapAdminIfNeeded:
     async def test_creates_when_no_subjects_exist(
@@ -243,9 +225,9 @@ class TestFormatBootstrapNotice:
 
 
 @pytest.fixture
-def serve_client() -> TestClient:
+def serve_client(db_url: str) -> TestClient:
     config = ServeConfig(
-        db_url="sqlite+aiosqlite:///:memory:",
+        db_url=db_url,
         secret_key=SECRET_KEY,
         bootstrap_admin=False,  # don't pollute test stdout
     )
@@ -306,13 +288,12 @@ class TestServeAppMountsAdmin:
 
 class TestServeAppBootstrapIntegration:
     def test_first_request_after_bootstrap_finds_admin(
-        self,
-        capsys: pytest.CaptureFixture,
+        self, capsys: pytest.CaptureFixture, db_url: str
     ) -> None:
         """Booting with bootstrap_admin=True creates an admin and prints
         the credentials to stdout exactly once."""
         config = ServeConfig(
-            db_url="sqlite+aiosqlite:///:memory:",
+            db_url=db_url,
             secret_key=SECRET_KEY,
             bootstrap_admin=True,
             bootstrap_admin_email="bootstrap@example.com",

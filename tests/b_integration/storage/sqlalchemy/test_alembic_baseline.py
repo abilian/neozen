@@ -58,11 +58,11 @@ ALEMBIC_INI = REPO_ROOT / "alembic.ini"
 
 @pytest.fixture
 def alembic_db_url(
-    async_url: str, sync_url: str, monkeypatch: pytest.MonkeyPatch
+    db_url: str, sync_db_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> str:
     """Point alembic at an empty database: SQLite, or the test server."""
-    monkeypatch.setenv("NEOZEN_DATABASE_URL", async_url)
-    return sync_url
+    monkeypatch.setenv("NEOZEN_DATABASE_URL", db_url)
+    return sync_db_url
 
 
 def _engine(url: str) -> Engine:
@@ -221,21 +221,21 @@ class TestPrepareSchema:
         )
 
     def test_new_database_is_stamped_and_stays_upgradable(
-        self, alembic_db_url: str, alembic_cfg: Config, async_url: str
+        self, alembic_db_url: str, alembic_cfg: Config, db_url: str
     ) -> None:
-        anyio.run(prepare_schema, _async_engine(async_url))
+        anyio.run(prepare_schema, _async_engine(db_url))
 
         command.upgrade(alembic_cfg, "head")  # a no-op, not a clash
 
         assert _revision(alembic_db_url) == SCHEMA_REVISION
 
     def test_database_at_an_older_revision_is_refused(
-        self, alembic_db_url: str, alembic_cfg: Config, async_url: str
+        self, alembic_db_url: str, alembic_cfg: Config, db_url: str
     ) -> None:
         command.upgrade(alembic_cfg, "1_0_baseline")
 
         with pytest.raises(SchemaOutOfDateError, match="neozen db upgrade"):
-            anyio.run(prepare_schema, _async_engine(async_url))
+            anyio.run(prepare_schema, _async_engine(db_url))
 
 
 def _async_engine(url: str) -> AsyncEngine:

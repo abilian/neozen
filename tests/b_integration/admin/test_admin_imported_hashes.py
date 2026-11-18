@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import anyio
 import pytest
 from litestar.testing import TestClient
@@ -17,9 +15,8 @@ from neozen.admin.services import AdminService
 from .conftest import BASE_URL, SECRET_KEY, send_csrf_token
 
 
-def _signs_in(tmp_path: Path, hashed_password: str, password: str) -> bool:
+def _signs_in(db_url: str, hashed_password: str, password: str) -> bool:
     """Whether an admin whose stored hash is `hashed_password` gets in."""
-    db_url = f"sqlite+aiosqlite:///{tmp_path / 'admin.db'}"
 
     async def create_admin() -> None:
         engine = create_async_engine(db_url)
@@ -45,8 +42,8 @@ def _signs_in(tmp_path: Path, hashed_password: str, password: str) -> bool:
         return client.get("/users", follow_redirects=False).status_code == 200
 
 
-def test_an_imported_bcrypt_admin_signs_in(tmp_path: Path) -> None:
-    assert _signs_in(tmp_path, BcryptHasher().hash("secret"), "secret")
+def test_an_imported_bcrypt_admin_signs_in(db_url: str) -> None:
+    assert _signs_in(db_url, BcryptHasher().hash("secret"), "secret")
 
 
 @pytest.mark.parametrize(
@@ -56,7 +53,5 @@ def test_an_imported_bcrypt_admin_signs_in(tmp_path: Path) -> None:
         "$fsx$$2b$12$" + "a" * 53,  # Flask-Security: needs the app's salt
     ],
 )
-def test_a_hash_no_hasher_reads_is_a_wrong_password(
-    tmp_path: Path, hashed: str
-) -> None:
-    assert not _signs_in(tmp_path, hashed, "secret")
+def test_a_hash_no_hasher_reads_is_a_wrong_password(hashed: str, db_url: str) -> None:
+    assert not _signs_in(db_url, hashed, "secret")

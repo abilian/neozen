@@ -25,10 +25,10 @@ from litestar.exceptions import (
 from litestar.params import FromPath
 from litestar.testing import AsyncTestClient
 from pwdlib import PasswordHash
-from sqlalchemy import ForeignKey, String, event, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import ForeignKey, String, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool
 
 import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.core.authz.models import ScopeType
@@ -45,7 +45,7 @@ from neozen.ext.litestar import (
     logout_user,
 )
 from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.base import Base, create_engine
 from neozen.storage.sqlalchemy.models import Session, Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
 from neozen.storage.sqlalchemy.security_models import RateLimitLock
@@ -80,16 +80,9 @@ class Provider:
 
 
 @pytest.fixture
-async def provider() -> AsyncIterator[Provider]:
-    engine = create_async_engine(
-        "sqlite+aiosqlite:///:memory:",
-        poolclass=StaticPool,
-        connect_args={"check_same_thread": False},
-    )
-
-    @event.listens_for(engine.sync_engine, "connect")
-    def _foreign_keys(dbapi_connection: object, _: object) -> None:
-        dbapi_connection.execute("PRAGMA foreign_keys=ON")  # type: ignore[attr-defined]
+async def provider(database_url: str) -> AsyncIterator[Provider]:
+    # NeoZen's engine: it turns SQLite's foreign keys on.
+    engine = create_engine(database_url, poolclass=NullPool)
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

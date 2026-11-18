@@ -11,11 +11,11 @@ from neozen.cli.main import main
 
 
 @pytest.fixture(autouse=True)  # ruff: ignore[pytest-fixture-autouse]  # ken: a CLI test that forgot it would write to the developer's database
-def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    db = tmp_path / "neozen.db"
+def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_url: str) -> str:
+    """The test's database (SQLite, or the test server), for every command."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("NEOZEN_DATABASE_URL", f"sqlite+aiosqlite:///{db}")
-    return db
+    monkeypatch.setenv("NEOZEN_DATABASE_URL", db_url)
+    return db_url
 
 
 def run_json(capsys: pytest.CaptureFixture[str], *args: str) -> dict:

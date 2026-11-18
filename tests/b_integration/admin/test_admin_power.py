@@ -22,10 +22,8 @@ from .conftest import SECRET_KEY, admin_client, superadmin_client
 
 
 @pytest.fixture
-def app() -> Litestar:
-    return create_admin_app(
-        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
-    )
+def app(db_url: str) -> Litestar:
+    return create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
 
 
 class TestWhoGetsIn:
