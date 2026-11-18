@@ -29,7 +29,7 @@ Example usage:
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -78,7 +78,7 @@ def request_transaction(
     """
 
     @asynccontextmanager
-    async def transaction() -> AsyncIterator[None]:
+    async def transaction() -> AsyncGenerator[None]:
         try:
             yield
             await sessions.commit()

@@ -336,7 +336,7 @@ class SCIMGroupService:
 
 def _matches_filter(expr: FilterExpression, item: Any) -> bool:
     """Helper that handles all FilterExpression subtypes."""
-    return bool(expr.matches(item))
+    return expr.matches(item)
 
 
 __all__ = [

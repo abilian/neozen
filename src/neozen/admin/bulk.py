@@ -166,7 +166,7 @@ def _parse_bool(value: str | bool) -> bool:  # noqa: FBT001
     """Parse a CSV cell as a boolean."""
     if isinstance(value, bool):
         return value
-    lowered = str(value).strip().lower()
+    lowered = value.strip().lower()
     if lowered in {"true", "yes", "y", "1", "t"}:
         return True
     if lowered in {"false", "no", "n", "0", "f"}:

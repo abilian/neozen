@@ -83,7 +83,7 @@ def parse_basic_auth(header: str | None) -> tuple[str | None, str | None]:
         client_id, client_secret = decoded.split(":", 1)
         # RFC 6749 §2.3.1: both are form-encoded before Base64.
         return unquote_plus(client_id), unquote_plus(client_secret)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:  # binascii.Error and UnicodeDecodeError are ValueErrors
         return None, None
 
 

@@ -481,7 +481,7 @@ class AuthorizationEndpoint[
             "consent",
             str(subject_id),
             request.client_id,
-            str(request.redirect_uri or ""),
+            request.redirect_uri or "",
             request.scope,
             request.state,
             request.code_challenge,

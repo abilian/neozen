@@ -179,7 +179,6 @@ class AccountRecoveryService:
     - EMAIL: Send verification code to registered email
     - BACKUP_CODES: Use TOTP backup codes
     - RECOVERY_KEY: Use pre-generated recovery key
-    - ADMIN_RESET: Admin-initiated password reset
 
     Example:
         service = AccountRecoveryService(
@@ -481,7 +480,6 @@ class AccountRecoveryService:
                 if key is None or key.subject_id != session.subject_id:
                     return False
                 return await self.recovery_key_repository.mark_used(key.id, now)
-        return False
 
     async def complete_recovery(
         self,

@@ -34,6 +34,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `RolePolicy` holds a subject's roles only during the check that sets them
 - The admin console's security policies page shows the breach check, the password history and what sign-in attempts are counted per, from the configuration
 - Removed `neozen.cli.database.DEFAULT_DB_PATH` and `neozen.serve.config.DEFAULT_DB_URL`: use `neozen.config.runtime.DEFAULT_DATABASE_URL`
+- Removed `RecoveryMethod.ADMIN_RESET`: account recovery never handled it, so a session started with it could never be verified
 
 ### Fixed
 

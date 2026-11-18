@@ -12,7 +12,6 @@ class RecoveryMethod(Enum):
     EMAIL = "email"
     BACKUP_CODES = "backup_codes"
     RECOVERY_KEY = "recovery_key"
-    ADMIN_RESET = "admin_reset"
 
 
 @dataclass(frozen=True)

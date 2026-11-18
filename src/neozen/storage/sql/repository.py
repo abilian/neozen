@@ -98,6 +98,7 @@ class SQLRepository[Model: DataclassInstance]:
         where_clause, params = self._build_where_clause(filters)
         query = f"SELECT * FROM {self.table_name}{where_clause}"  # noqa: S608  # ken: names checked by _columns
 
+        # int() although typed int: these go into the SQL text, not parameters.
         # SQLite requires LIMIT before OFFSET, so if we have offset but no limit,
         # use a very large limit
         if limit is not None:
