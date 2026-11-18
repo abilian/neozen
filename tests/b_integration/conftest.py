@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import logging
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import anyio
@@ -17,6 +18,19 @@ from sqlalchemy.pool import NullPool
 
 from neozen.storage.sqlalchemy.base import Base, create_engine
 from tests.database import empty_database_url
+
+
+@pytest.fixture(autouse=True)  # ruff: ignore[pytest-fixture-autouse]  # ken: every Litestar app started in a test does it
+def _root_logging_restored() -> Iterator[None]:
+    """Put back the root logger's handlers once the test is over.
+
+    A Litestar app adds one at startup, writing to the `sys.stderr` of the
+    moment: a test's captured output, closed after it, so later log records
+    fail ("--- Logging error ---") into another test's stderr.
+    """
+    handlers = list(logging.root.handlers)
+    yield
+    logging.root.handlers[:] = handlers
 
 
 @pytest.fixture
