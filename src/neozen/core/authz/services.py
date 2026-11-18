@@ -54,6 +54,13 @@ class RoleAssignmentModelProtocol(typing.Protocol):
     expires_at: datetime | None
 
 
+def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> None:
+    """A team or resource scope without its id would mean every team's."""
+    if scope_type not in {None, ScopeType.GLOBAL} and scope_id is None:
+        msg = f"A {scope_type} scope needs a scope_id"
+        raise ValueError(msg)
+
+
 class RoleService:
     """Service for managing roles.
 
@@ -233,11 +240,14 @@ class RoleService:
     ) -> RoleAssignmentModelProtocol:
         """Assign a role to a subject.
 
+        A subject holds a role once per scope: assigning it again renews
+        the assignment with the new grant's terms.
+
         Args:
             subject_id: The subject receiving the role
             role_name: The role to assign
             scope_type: How the role is scoped
-            scope_id: ID of the team or resource (if scoped)
+            scope_id: ID of the team or resource, required if scoped
             granted_by: Who granted the role
             expires_at: When the assignment expires
 
@@ -246,20 +256,25 @@ class RoleService:
 
         Raises:
             RoleNotFound: If the role does not exist
+            ValueError: A team or resource scope without its scope_id
         """
         role = await self.get_role(role_name)
-
-        assignment = await self.role_assignment_repository.create(
+        held = await self._assignments(subject_id, role.id, scope_type, scope_id)
+        grant = {
+            "granted_by": granted_by,
+            "granted_at": datetime.now(UTC),
+            "expires_at": expires_at,
+        }
+        if held:  # one assignment per role and scope: a new grant renews it
+            return await self.role_assignment_repository.update_obj(held[0], **grant)
+        return await self.role_assignment_repository.create(
             id=self._id_generator(),
             subject_id=subject_id,
             role_id=role.id,
             scope_type=scope_type,
             scope_id=scope_id,
-            granted_by=granted_by,
-            granted_at=datetime.now(UTC),
-            expires_at=expires_at,
+            **grant,
         )
-        return assignment
 
     async def revoke_role(
         self,
@@ -275,28 +290,35 @@ class RoleService:
             subject_id: The subject losing the role
             role_name: The role to revoke
             scope_type: The scope of the assignment
-            scope_id: The scope ID (if applicable)
+            scope_id: The scope ID, required if scoped
 
         Raises:
             RoleNotFound: If the role does not exist
             RoleAssignmentNotFound: If the assignment does not exist
+            ValueError: A team or resource scope without its scope_id
         """
         role = await self.get_role(role_name)
+        held = await self._assignments(subject_id, role.id, scope_type, scope_id)
+        if not held:
+            raise RoleAssignmentNotFound(subject_id, role_name)
+        for assignment in held:  # an older NeoZen could store copies
+            await self.role_assignment_repository.delete(assignment)
 
-        filters: dict[str, typing.Any] = {
-            "subject_id": subject_id,
-            "role_id": role.id,
-            "scope_type": scope_type,
-        }
-        if scope_id is not None:
-            filters["scope_id"] = scope_id
-
-        try:
-            assignment = await self.role_assignment_repository.get_one_by(**filters)
-        except DoesNotExist as e:
-            raise RoleAssignmentNotFound(subject_id, role_name) from e
-
-        await self.role_assignment_repository.delete(assignment)
+    async def _assignments(
+        self,
+        subject_id: str,
+        role_id: str,
+        scope_type: ScopeType,
+        scope_id: str | None,
+    ) -> list[RoleAssignmentModelProtocol]:
+        """The subject's assignments of the role in exactly this scope."""
+        _require_scope_id(scope_type, scope_id)
+        return await self.role_assignment_repository.get_many_by(
+            subject_id=subject_id,
+            role_id=role_id,
+            scope_type=scope_type,
+            scope_id=scope_id,
+        )
 
     async def get_subject_roles(
         self,
@@ -489,15 +511,11 @@ class AuthorizationService:
         self, subject_id: str, scope_type: ScopeType | None, scope_id: str | None
     ) -> list[Role]:
         """The subject's global roles, and those in the given scope."""
-        is_global = scope_type is None or scope_type == ScopeType.GLOBAL
-        if not is_global and scope_id is None:
-            # Without it, the roles of every team would count.
-            msg = f"A {scope_type} scope needs a scope_id"
-            raise ValueError(msg)
+        _require_scope_id(scope_type, scope_id)
         roles = await self.role_service.get_subject_roles(
             subject_id, scope_type=ScopeType.GLOBAL
         )
-        if is_global:
+        if scope_type in {None, ScopeType.GLOBAL}:
             return roles
         return roles + await self.role_service.get_subject_roles(
             subject_id, scope_type=scope_type, scope_id=scope_id

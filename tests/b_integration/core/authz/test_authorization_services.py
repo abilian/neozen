@@ -15,6 +15,7 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import BUILTIN_ROLES, ScopeType
 from neozen.core.authz.services import AuthorizationService, RoleService
+from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
@@ -254,6 +255,63 @@ class TestRoleServiceAssignments:
 
         roles = await role_service.get_subject_roles("user123")
         assert len(roles) == 0
+
+    @pytest.mark.anyio
+    async def test_a_role_assigned_twice_is_held_once(
+        self, role_service: RoleService
+    ) -> None:
+        await role_service.create_role(name="editor", permissions=["post:write"])
+        first = await role_service.assign_role("user123", "editor")
+        later = datetime(2030, 1, 1, tzinfo=UTC)  # whole seconds, as MariaDB keeps
+
+        again = await role_service.assign_role("user123", "editor", expires_at=later)
+
+        assert again.id == first.id
+        assert again.expires_at is not None
+        assert ensure_utc(again.expires_at) == later  # the new grant's terms
+        await role_service.revoke_role("user123", "editor")
+        assert await role_service.get_subject_roles("user123") == []
+
+    @pytest.mark.anyio
+    async def test_revoke_removes_every_copy(
+        self,
+        role_service: RoleService,
+        role_assignment_repo: RoleAssignmentRepository,
+    ) -> None:
+        """Duplicates left by an older NeoZen go too."""
+        role = await role_service.create_role(name="editor", permissions=["p:w"])
+        for assignment_id in ("a1", "a2"):
+            await role_assignment_repo.create(
+                id=assignment_id,
+                subject_id="user123",
+                role_id=role.id,
+                scope_type=ScopeType.GLOBAL,
+                scope_id=None,
+                granted_by=None,
+                granted_at=datetime.now(UTC),
+                expires_at=None,
+            )
+
+        await role_service.revoke_role("user123", "editor")
+
+        assert await role_service.get_subject_roles("user123") == []
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("scope_type", [ScopeType.TEAM, ScopeType.RESOURCE])
+    async def test_a_scoped_grant_needs_its_scope_id(
+        self, role_service: RoleService, scope_type: ScopeType
+    ) -> None:
+        await role_service.create_role(name="editor", permissions=["post:write"])
+        await role_service.assign_role(
+            "user123", "editor", scope_type=scope_type, scope_id="t1"
+        )
+
+        with pytest.raises(ValueError, match="scope_id"):
+            await role_service.assign_role("user123", "editor", scope_type=scope_type)
+        with pytest.raises(ValueError, match="scope_id"):
+            await role_service.revoke_role("user123", "editor", scope_type=scope_type)
+
+        assert len(await role_service.get_subject_roles("user123")) == 1
 
     @pytest.mark.anyio
     async def test_revoke_nonexistent_assignment_raises(

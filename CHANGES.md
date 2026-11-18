@@ -28,7 +28,8 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Litestar's role and permission guards, and Starlette's role and permission decorators given a `redirect_url`, send an anonymous visitor to sign in instead of answering 401
 - Starlette and Litestar role and permission checks load the roles of the session's subject, not of `user.id`. `AuthBackendBase.has_any_role` and `missing_permission` are replaced by `subject_roles(session)`
 - Flask's `roles_required` and `permissions_required` without a role service ask the user's `has_role()` method, as Starlette and Litestar do
-- `has_permission` and the other authorization checks raise `ValueError` for a non-global `scope_type` without `scope_id`
+- `has_permission` and the other authorization checks, `RoleService.assign_role` and `revoke_role` raise `ValueError` for a non-global `scope_type` without `scope_id`
+- `RoleService.assign_role` of a role the subject already holds in that scope renews the assignment (who granted it, when, its expiry) instead of adding another
 - `RecoverySessionRepository` needs `claim(session_id, field, at)`, and the recovery session model `code_tried_at`. `RecoveryInitiation.verification_required` is removed
 - The OAuth token, introspection and revocation handlers are built once, in `neozen.web.oauth.http` (`OAuthEndpoints`, `oauth_endpoints()`), for the three adapters; `in_transaction` takes a callable. Same URLs and responses
 - `RolePolicy` holds a subject's roles only during the check that sets them
@@ -41,6 +42,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The admin console's CSV import granted the roles in its `roles` column without checking that the admin may grant them: a plain admin could import a `superuser`. Imported roles now record who granted them
 - The CSV import stored a `hashed_password` that wasn't a hash, plaintext included; it now refuses one that isn't an Argon2, bcrypt or Flask-Security hash
 - A team-scoped permission check without a team id counted the subject's roles in every team
+- A role assigned twice couldn't be revoked: `revoke_role` failed on the two assignments, and the subject kept the role. It now removes every copy
 - `prepare_schema` (the admin console, `neozen serve`) stamped a database made by NeoZen 0.9.0, which stamped nothing, as current without adding the columns added since; every query on subjects then failed. It now runs the migrations on it. A 0.9.0 stamp is also adopted without 0.9.1's `rate_limit_locks` table
 - A group admin could remove an owner of the group
 - `local_path` let a `next` with a tab or a newline through (`"/\t/evil.com"`), which browsers read as `//evil.com`: an open redirect after sign-in with Flask
