@@ -98,17 +98,15 @@ class SQLRepository[Model: DataclassInstance]:
         where_clause, params = self._build_where_clause(filters)
         query = f"SELECT * FROM {self.table_name}{where_clause}"  # noqa: S608  # ken: names checked by _columns
 
-        # int() although typed int: these go into the SQL text, not parameters.
-        # SQLite requires LIMIT before OFFSET, so if we have offset but no limit,
-        # use a very large limit
+        # Bound, not written into the SQL; named so that no column can clash.
         if limit is not None:
-            query += f" LIMIT {int(limit)}"
-        elif offset > 0:
-            # Use -1 for unlimited in SQLite
-            query += " LIMIT -1"
-
+            query += " LIMIT :__limit"
+            params["__limit"] = limit
+        elif offset > 0 and self.database.url.dialect == "sqlite":
+            query += " LIMIT -1"  # SQLite takes OFFSET only after a LIMIT
         if offset > 0:
-            query += f" OFFSET {int(offset)}"
+            query += " OFFSET :__offset"
+            params["__offset"] = offset
 
         rows = await self.database.fetch_all(query, params)
         return [self._row_to_model(row) for row in rows]  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]

@@ -1,7 +1,7 @@
 """Integration tests for raw SQL repository implementation.
 
 Tests that SQLRepository properly implements the RepositoryProtocol
-using a real database (in-memory SQLite via databases library).
+on the test database (SQLite, or PostgreSQL in the Docker run).
 """
 
 from __future__ import annotations
@@ -33,10 +33,11 @@ class SampleRepository(SQLRepository[SampleModel]):
 
 
 @pytest.fixture
-async def sql_repository(tmp_path):
+async def sql_repository(database_url: str):
     """Provide a SQL repository instance with fresh database."""
-    db_path = tmp_path / "test.db"
-    database = Database(f"sqlite+aiosqlite:///{db_path}")
+    if database_url.startswith("mysql"):
+        pytest.skip("SQLRepository: SQLite and PostgreSQL only (RETURNING)")
+    database = Database(database_url)
     await database.connect()
 
     # Create the table
