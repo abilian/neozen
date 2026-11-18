@@ -45,6 +45,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - A team-scoped permission check without a team id counted the subject's roles in every team
 - Concurrent sign-ins on one account were all checked against the same count before any was recorded, so parallel guesses got past the limit. The account's count is now taken before the password is checked; a success still doesn't count against the address
 - `neozen config show` printed the database URL's password, the SendGrid and Postmark API keys and the provider settings outside the known keys (an Apple `private_key`). It now masks every key ending in `secret`, `password`, `api_key` or `private_key`, every extra provider setting and URL passwords
+- Email OTP codes could be guessed without limit: a code spent by wrong guesses no longer counted against `max_pending_per_subject`, so each new code bought `max_attempts` more guesses. A spent code now stays pending until it expires. `EmailOTPCodeRepository.increment_attempts` must count in one statement
 - A role assigned twice couldn't be revoked: `revoke_role` failed on the two assignments, and the subject kept the role. It now removes every copy
 - `prepare_schema` (the admin console, `neozen serve`) stamped a database made by NeoZen 0.9.0, which stamped nothing, as current without adding the columns added since; every query on subjects then failed. It now runs the migrations on it. A 0.9.0 stamp is also adopted without 0.9.1's `rate_limit_locks` table
 - A group admin could remove an owner of the group

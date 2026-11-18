@@ -37,7 +37,8 @@ class EmailOTPConfig:
         code_lifetime: How long codes are valid.
         max_pending_per_subject: Rate limit on active codes.
         rate_limit_window: Time window for rate limiting.
-        max_attempts: Max verification attempts before code is invalidated.
+        max_attempts: Wrong guesses a code allows; after that it fails
+            until it expires, still counting as pending.
         app_name: Name shown in the email.
     """
 
@@ -75,9 +76,17 @@ class EmailOTPCodeRepository(Protocol):
 
     async def mark_used(self, code_id: str, used_at: datetime) -> bool: ...
 
-    async def increment_attempts(self, code_id: str) -> int: ...
+    async def increment_attempts(self, code_id: str) -> int:
+        """Count one attempt and return the new count, in one statement.
 
-    async def count_pending(self, subject_id: str, since: datetime) -> int: ...
+        Read, then written back, concurrent guesses would all be counted
+        as the same attempt.
+        """
+        ...
+
+    async def count_pending(self, subject_id: str, since: datetime) -> int:
+        """Count the subject's unused codes created since `since`."""
+        ...
 
     async def invalidate_all(self, subject_id: str) -> int: ...
 
@@ -235,11 +244,11 @@ class EmailOTPFactor:
         if record is None:
             return False
 
-        # Track attempt
         attempts = await self.code_repository.increment_attempts(record.id)
         if attempts > self.config.max_attempts:
-            # Too many attempts -- invalidate this code
-            await self.code_repository.mark_used(record.id, now)
+            # Spent, but left pending until it expires: marked used, it
+            # would no longer count against `max_pending_per_subject`, and
+            # each new code would buy `max_attempts` more guesses.
             return False
 
         # Constant-time comparison
