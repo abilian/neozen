@@ -215,10 +215,11 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
             )
             return JSONResponse(body, status_code=429, headers=headers)
 
-        response = await call_next(request)
-        success = getattr(request.state, "login_succeeded", False)
-        await attempt.record(success=success)
-        return response
+        try:
+            return await call_next(request)
+        finally:  # a handler that fails counts too: not a free guess
+            success = getattr(request.state, "login_succeeded", False)
+            await attempt.record(success=success)
 
 
 __all__ = [

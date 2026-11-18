@@ -212,6 +212,22 @@ class TestLoginRateLimitMiddleware:
             statuses = [client.post("/login").status_code for _ in range(5)]
         assert statuses == [200] * 5
 
+    def test_a_failing_handler_still_counts(self) -> None:
+        """A request that makes the handler fail mustn't be a free guess."""
+
+        async def login(request: Request) -> Response:
+            raise RuntimeError
+
+        limiter = RateLimiter(RateLimitConfig(max_attempts=3), InMemoryRateLimitStore())
+        app = Starlette(
+            routes=[Route("/login", login, methods=["POST"])],
+            middleware=[Middleware(LoginRateLimitMiddleware, limiter=limiter)],
+        )
+        with StarletteClient(app, raise_server_exceptions=False) as client:
+            statuses = [client.post("/login").status_code for _ in range(5)]
+        assert statuses[0] == 500
+        assert statuses[-1] == 429
+
 
 def test_the_login_middleware_needs_the_ip_dimension() -> None:
     config = RateLimitConfig(by_ip=False)
