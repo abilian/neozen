@@ -47,6 +47,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `social_accounts` is unique per provider identity (`provider_id`, `provider_user_id`) and `group_memberships` per member (`group_id`, `subject_id`): run `neozen db upgrade`. It stops and lists the duplicates if there are any; remove the extra rows, then run it again
 - The admin console's scripts and styles (Tailwind, htmx, Alpine.js, Chart.js, Pico) are bundled in the package and served from `/static`, no longer loaded from CDNs, and its `Content-Security-Policy` runs only those scripts. Templates of your own (`templates_dir`) can't use inline scripts or `on…` attributes: use `data-confirm` on a form and `data-autosubmit` on a field, or a script under `/static`
 - The group membership protocol's `get(group_id, subject_id)` is renamed `get_membership`: it clashed with the SQL repositories' `get(id)`. `Group`, `GroupMembership`, `Invitation` and `EmailOTPCode` are protocols with read-only attributes, and `GroupService` and `InvitationService` are generic over the store's models, so NeoZen's SQL models and an application's own satisfy them
+- The invitation repository protocol's `claim` is replaced by `settle(obj, status)`: a status set only while the invitation is pending, in one write
 - `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers
@@ -59,6 +60,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- An invitation accepted while being revoked or declined could end both accepted and revoked: accepting claimed `accepted_at`, revoking and declining wrote `status`. Every change of status is now one conditional write, and the one that comes second fails
 - A password reset link went to the address as typed, not the account's: with a subject lookup folding case or Unicode, a look-alike address could receive it
 - The admin console's change-password form checked the current password without a limit, so a stolen console session could guess it. It now counts with the sign-ins on that account
 - Starlette's `LoginRateLimitMiddleware` didn't count a sign-in whose handler raised, so a request that made it fail was a free guess

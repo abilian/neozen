@@ -336,6 +336,24 @@ class InvitationRepository(NeoZenRepository[Invitation]):
     async def list_pending(self) -> list[Invitation]:
         return await self.get_many_by(status=InvitationStatus.PENDING)
 
+    async def settle(self, obj: Invitation, status: str) -> bool:
+        statement = (
+            sqlalchemy
+            .update(Invitation)
+            .where(
+                Invitation.id == obj.id, Invitation.status == InvitationStatus.PENDING
+            )
+            .values(status=status)
+            .execution_options(synchronize_session=False)
+        )
+        result = typing.cast(
+            "CursorResult[typing.Any]", await self.session.execute(statement)
+        )
+        if result.rowcount != 1:
+            return False
+        set_committed_value(obj, "status", status)
+        return True
+
 
 class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
     """Repository for GroupRoleAssignment model."""

@@ -196,3 +196,29 @@ async def test_concurrent_guesses_are_each_counted(session_factory: Sessions) ->
             tasks.start_soon(guess)
 
     assert sorted(counts) == list(range(1, 9))
+
+
+async def test_a_revoked_invitation_cant_be_accepted_from_a_stale_read(
+    session_factory: Sessions,
+) -> None:
+    """The SQL store settles an invitation once."""
+    await _subjects(session_factory, "alice", "carol")
+    async with session_factory() as session:
+        invitation, token = await _invitations(session).create_invitation(
+            "carol@example.com", invited_by="alice"
+        )
+        await session.commit()
+
+    async with session_factory() as accepting, session_factory() as revoking:
+        await _invitations(accepting).validate_token(token)  # read while pending
+        await _invitations(revoking).revoke_invitation(invitation.id)
+        await revoking.commit()
+
+        with pytest.raises(InvitationAlreadyUsedError):
+            await _invitations(accepting).accept_invitation(token, accepted_by="carol")
+        await accepting.commit()
+
+    async with session_factory() as session:
+        stored = await InvitationRepository(session=session).get_by_id(invitation.id)
+        assert stored is not None
+        assert stored.status == InvitationStatus.REVOKED

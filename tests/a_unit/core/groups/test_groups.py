@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -361,14 +362,43 @@ class MockInvitationRepository:
             setattr(obj, k, v)
         return obj
 
-    async def claim(self, obj: Invitation, field: str, value: Any) -> bool:
-        if getattr(obj, field) is not None:
+    async def settle(self, obj: Invitation, status: str) -> bool:
+        """One write, checking what is stored: not `obj`, maybe a stale read."""
+        stored = next(i for i in self._items if i.id == obj.id)
+        if stored.status != InvitationStatus.PENDING.value:
             return False
-        setattr(obj, field, value)
+        stored.status = status
+        obj.status = status
         return True
 
     async def delete(self, obj: Invitation) -> None:
         self._items.remove(obj)  # type: ignore[arg-type]
+
+
+class RevokedOnceRead(MockInvitationRepository):
+    """Another request revokes the invitation just after this one reads it."""
+
+    async def get_by_hash(self, token_hash: str) -> Invitation | None:
+        stored = await super().get_by_hash(token_hash)
+        if stored is None:
+            return None
+        read = copy.copy(stored)
+        stored.status = InvitationStatus.REVOKED.value
+        return read
+
+
+@pytest.mark.anyio
+async def test_an_accept_racing_a_revoke_fails() -> None:
+    """The accept used to go through, and overwrite the revoke."""
+    service = InvitationService(
+        config=InvitationConfig(),
+        repository=RevokedOnceRead(),
+        token_hash_key="test-secret",
+    )
+    _, token = await service.create_invitation("bob@example.com")
+
+    with pytest.raises(InvitationAlreadyUsedError):
+        await service.accept_invitation(token, accepted_by="bob")
 
 
 @pytest.fixture

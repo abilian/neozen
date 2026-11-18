@@ -113,7 +113,12 @@ class InvitationRepository[I: Invitation](Protocol):
 
     async def update_obj(self, obj: I, **data: Any) -> I: ...
 
-    async def claim(self, obj: I, field: str, value: Any) -> bool: ...
+    async def settle(self, obj: I, status: str) -> bool:
+        """Set `status` if the invitation is still pending, in one write.
+
+        Of two concurrent changes (an accept and a revoke), one wins.
+        """
+        ...
 
     async def delete(self, obj: I) -> None: ...
 
@@ -252,9 +257,7 @@ class InvitationService[I: Invitation]:
             raise InvitationAlreadyUsedError(msg)
 
         if datetime.now(UTC) > ensure_utc(invitation.expires_at):
-            await self.repository.update_obj(
-                invitation, status=InvitationStatus.EXPIRED.value
-            )
+            await self.repository.settle(invitation, InvitationStatus.EXPIRED.value)
             msg = "Invitation has expired"
             raise InvitationExpiredError(msg)
 
@@ -273,16 +276,14 @@ class InvitationService[I: Invitation]:
         """
         invitation = await self.validate_token(token)
 
-        # Of two concurrent acceptances, one gets through.
-        if not await self.repository.claim(
-            invitation, "accepted_at", datetime.now(UTC)
+        # Of an accept and a concurrent accept, revoke or decline, one wins.
+        if not await self.repository.settle(
+            invitation, InvitationStatus.ACCEPTED.value
         ):
-            msg = f"Invitation {invitation.id} has already been accepted."
+            msg = f"Invitation {invitation.id} is no longer pending."
             raise InvitationAlreadyUsedError(msg)
         await self.repository.update_obj(
-            invitation,
-            status=InvitationStatus.ACCEPTED.value,
-            accepted_by=accepted_by,
+            invitation, accepted_at=datetime.now(UTC), accepted_by=accepted_by
         )
 
         return InvitationDetails(
@@ -298,10 +299,11 @@ class InvitationService[I: Invitation]:
     async def decline_invitation(self, token: str) -> None:
         """Mark an invitation as declined."""
         invitation = await self.validate_token(token)
-        await self.repository.update_obj(
-            invitation,
-            status=InvitationStatus.DECLINED.value,
-        )
+        if not await self.repository.settle(
+            invitation, InvitationStatus.DECLINED.value
+        ):
+            msg = f"Invitation {invitation.id} is no longer pending."
+            raise InvitationAlreadyUsedError(msg)
 
     async def revoke_invitation(self, invitation_id: str) -> None:
         """Revoke a pending invitation by its ID."""
@@ -309,11 +311,8 @@ class InvitationService[I: Invitation]:
         if invitation is None:
             msg = "Invitation not found"
             raise InvitationNotFoundError(msg)
-        if invitation.status != InvitationStatus.PENDING.value:
-            return  # Already used; nothing to do
-        await self.repository.update_obj(
-            invitation, status=InvitationStatus.REVOKED.value
-        )
+        # Settled already (accepted, say): nothing to do.
+        await self.repository.settle(invitation, InvitationStatus.REVOKED.value)
 
     async def list_pending_for_email(self, email: str) -> list[I]:
         return await self.repository.list_pending_for_email(email.lower())
