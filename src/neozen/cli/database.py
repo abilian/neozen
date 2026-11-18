@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from neozen.config.runtime import database_url, ensure_sqlite_directory
-from neozen.storage.sqlalchemy import Base
 from neozen.storage.sqlalchemy.base import create_engine
+from neozen.storage.sqlalchemy.schema import prepare_schema
 
 
 def get_database_url(db_path: Path | str | None = None) -> str:
@@ -43,7 +43,10 @@ def get_database_url(db_path: Path | str | None = None) -> str:
 
 
 async def init_database(db_url: str | None = None) -> AsyncEngine:
-    """Initialize the database and create tables.
+    """An engine on a database ready for this NeoZen (`prepare_schema`).
+
+    A new database is created and stamped; one migrated to another
+    revision is refused: run `neozen db upgrade`.
 
     Args:
         db_url: Optional database URL. If None, uses default SQLite.
@@ -55,13 +58,11 @@ async def init_database(db_url: str | None = None) -> AsyncEngine:
         db_url = get_database_url()
 
     engine = create_engine(db_url, echo=False)
-
-    # Register every model with Base
-    import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import, import-outside-top-level]
-
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+    try:
+        await prepare_schema(engine)
+    except BaseException:
+        await engine.dispose()
+        raise
     return engine
 
 

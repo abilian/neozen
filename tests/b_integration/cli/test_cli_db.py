@@ -36,3 +36,27 @@ def test_db_upgrade_reads_the_url_from_a_secret_file(
     with create_engine(f"sqlite:///{db}").connect() as conn:
         assert current_revision(conn) == SCHEMA_REVISION
     assert not (tmp_path / "data").exists()  # not the default database
+
+
+def test_a_command_stamps_the_database_it_creates(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """So that `neozen db upgrade` migrates it later."""
+    assert main(["subject", "list"]) == 0
+
+    with create_engine(f"sqlite:///{database}").connect() as conn:
+        assert current_revision(conn) == SCHEMA_REVISION
+
+
+def test_a_command_refuses_a_database_left_behind(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["subject", "list"])
+    with create_engine(f"sqlite:///{database}").begin() as conn:
+        conn.exec_driver_sql(
+            "UPDATE neozen_alembic_version SET version_num = '0_9_oauth_schema'"
+        )
+    capsys.readouterr()
+
+    assert main(["subject", "list"]) == 1
+    assert "neozen db upgrade" in capsys.readouterr().err
