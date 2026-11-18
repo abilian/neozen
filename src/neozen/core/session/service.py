@@ -66,11 +66,7 @@ class SessionService[S: SessionModel]:
     - Configurable prefix (default: nz_session_)
 
     Example:
-        service = SessionService(
-            storage=session_storage,
-            subject_storage=subject_storage,
-            hash_key="secret-key",
-        )
+        service = SessionService(storage=session_storage, hash_key="secret-key")
 
         # Create session
         token = await service.create_session(
@@ -287,11 +283,6 @@ class SessionService[S: SessionModel]:
         include_revoked: bool = False,
     ) -> list[S]:
         """List all sessions for a subject.
-
-        Note:
-            This is a simplified implementation. The current storage
-            protocol doesn't support listing/filtering, so this would
-            need to be extended for production use.
 
         Args:
             subject_id: The ID of the subject.

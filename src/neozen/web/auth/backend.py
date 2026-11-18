@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from neozen.core.session import SessionError, SessionModel
+from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
 from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
@@ -62,7 +63,7 @@ class AuthBackendBase:
 
     # Cookie configuration
     cookie_name: str = "neozen_session"
-    cookie_max_age: int = 86400 * 7  # 7 days
+    cookie_max_age: int = int(DEFAULT_SESSION_LIFETIME.total_seconds())
     cookie_secure: bool = True
     cookie_httponly: bool = True
     cookie_samesite: SameSitePolicy = "lax"

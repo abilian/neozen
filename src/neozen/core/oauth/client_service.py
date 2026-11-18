@@ -113,7 +113,8 @@ class OAuthClientService[OC: OAuthClientModel]:
             client_name: Human-readable name for the client.
             redirect_uris: List of allowed redirect URIs.
             client_type: "public" or "confidential".
-            allowed_scopes: List of allowed scopes (None means all).
+            allowed_scopes: The scopes the client may ask for; None, or an
+                empty list, allows none.
             allowed_grant_types: List of allowed grant types.
             token_endpoint_auth_method: Auth method for token endpoint.
             backchannel_logout_uri: Where the client receives logout tokens
@@ -468,7 +469,7 @@ async def _delete_matching(
     repositories: list[RepositoryProtocol[Any]], **filters: Any
 ) -> None:
     for repository in repositories:
-        # Loop: a repository may cap `get_many_by` (NeoZen's at 10000).
+        # Loop: a repository may cap `get_many_by`.
         # ponytail: one DELETE per row; add a bulk delete to the
         # repository protocol if a client ever holds that many tokens.
         while batch := await repository.get_many_by(**filters):
