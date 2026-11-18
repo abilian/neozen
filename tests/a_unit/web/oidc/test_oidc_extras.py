@@ -1,19 +1,14 @@
-"""Tests for OIDC Extras (Stage 11b): consent, end_session, registration, CORS."""
+"""Tests for OIDC Extras: end_session, registration, CORS."""
 
 from __future__ import annotations
 
 import dataclasses
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.models import OAuthClientModel
-from neozen.core.oidc.consent import (
-    ConsentRecord,
-    ConsentService,
-)
 from neozen.core.oidc.id_token import IDTokenGenerator, IDTokenVerifier
 from neozen.core.oidc.keys import InMemoryKeyManager
 from neozen.web.oidc import (
@@ -29,163 +24,6 @@ from neozen.web.oidc import (
 )
 from neozen.web.oidc.registration_endpoint import registration_reply
 from tests.conftest import MockStorage
-
-# =============================================================================
-# Consent Service
-# =============================================================================
-
-
-@dataclasses.dataclass
-class MockConsentRecord:
-    id: str
-    subject_id: str
-    client_id: str
-    scopes: str
-    granted_at: datetime
-    updated_at: datetime
-    revoked_at: datetime | None
-
-
-class MockConsentRepository:
-    def __init__(self) -> None:
-        self._records: list[MockConsentRecord] = []
-
-    async def create(self, **data: Any) -> ConsentRecord:
-        record = MockConsentRecord(**data)
-        self._records.append(record)
-        return record  # type: ignore[return-value]
-
-    async def get(self, subject_id: str, client_id: str) -> ConsentRecord | None:
-        for r in self._records:
-            if r.subject_id == subject_id and r.client_id == client_id:
-                return r  # type: ignore[return-value]
-        return None
-
-    async def list_for_subject(
-        self, subject_id: str, *, include_revoked: bool = False
-    ) -> list[ConsentRecord]:
-        return [
-            r  # type: ignore[misc]
-            for r in self._records
-            if r.subject_id == subject_id
-        ]
-
-    async def update_obj(self, obj: ConsentRecord, **data: Any) -> ConsentRecord:
-        for k, v in data.items():
-            setattr(obj, k, v)
-        return obj
-
-    async def delete(self, obj: ConsentRecord) -> None:
-        self._records.remove(obj)  # type: ignore[arg-type]
-
-
-@pytest.fixture
-def consent_service() -> ConsentService:
-    return ConsentService(repository=MockConsentRepository())
-
-
-class TestConsentService:
-    @pytest.mark.anyio
-    async def test_grant_consent(self, consent_service: ConsentService) -> None:
-        record = await consent_service.grant_consent(
-            "user_1", "client_1", "openid email"
-        )
-        assert record.subject_id == "user_1"
-        assert record.client_id == "client_1"
-        assert "openid" in record.scopes
-
-    @pytest.mark.anyio
-    async def test_has_consent_active(self, consent_service: ConsentService) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid email")
-        assert await consent_service.has_consent("user_1", "client_1", "openid")
-        assert await consent_service.has_consent("user_1", "client_1", "openid email")
-
-    @pytest.mark.anyio
-    async def test_has_consent_subset_only(
-        self, consent_service: ConsentService
-    ) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        # Asking for more than granted -> False
-        assert not await consent_service.has_consent(
-            "user_1", "client_1", "openid email"
-        )
-
-    @pytest.mark.anyio
-    async def test_has_consent_no_record(self, consent_service: ConsentService) -> None:
-        assert not await consent_service.has_consent("user_1", "client_1", "openid")
-
-    @pytest.mark.anyio
-    async def test_grant_consent_merges_scopes(
-        self, consent_service: ConsentService
-    ) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        record = await consent_service.grant_consent(
-            "user_1", "client_1", "email profile"
-        )
-        scopes = set(record.scopes.split())
-        assert scopes == {"openid", "email", "profile"}
-
-    @pytest.mark.anyio
-    async def test_revoke_consent(self, consent_service: ConsentService) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        revoked = await consent_service.revoke_consent("user_1", "client_1")
-        assert revoked is True
-        assert not await consent_service.has_consent("user_1", "client_1", "openid")
-
-    @pytest.mark.anyio
-    async def test_revoke_nonexistent(self, consent_service: ConsentService) -> None:
-        revoked = await consent_service.revoke_consent("user_1", "client_1")
-        assert revoked is False
-
-    @pytest.mark.anyio
-    async def test_restore_consent(self, consent_service: ConsentService) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        await consent_service.revoke_consent("user_1", "client_1")
-
-        restored = await consent_service.restore_consent("user_1", "client_1")
-        assert restored is True
-        assert await consent_service.has_consent("user_1", "client_1", "openid")
-
-    @pytest.mark.anyio
-    async def test_restore_nonrevoked_returns_false(
-        self, consent_service: ConsentService
-    ) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        restored = await consent_service.restore_consent("user_1", "client_1")
-        assert restored is False
-
-    @pytest.mark.anyio
-    async def test_grant_after_revoke_reactivates(
-        self, consent_service: ConsentService
-    ) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        await consent_service.revoke_consent("user_1", "client_1")
-
-        # Granting again should reactivate
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        assert await consent_service.has_consent("user_1", "client_1", "openid")
-
-    @pytest.mark.anyio
-    async def test_list_trusted_apps(self, consent_service: ConsentService) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        await consent_service.grant_consent("user_1", "client_2", "openid")
-        await consent_service.grant_consent("user_2", "client_1", "openid")
-
-        apps = await consent_service.list_trusted_apps("user_1")
-        assert len(apps) == 2
-
-    @pytest.mark.anyio
-    async def test_list_trusted_apps_excludes_revoked(
-        self, consent_service: ConsentService
-    ) -> None:
-        await consent_service.grant_consent("user_1", "client_1", "openid")
-        await consent_service.grant_consent("user_1", "client_2", "openid")
-        await consent_service.revoke_consent("user_1", "client_1")
-
-        apps = await consent_service.list_trusted_apps("user_1")
-        assert len(apps) == 1
-        assert apps[0].client_id == "client_2"
-
 
 # =============================================================================
 # End Session Endpoint (RP-Initiated Logout)

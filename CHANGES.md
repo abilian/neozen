@@ -8,6 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Added
 
+- `OAuthClientService.revoke_grant(client_id, subject_id)` withdraws a user's consent to a client, with the codes and tokens it gave; the client's next request asks for consent again
 - `report_login` in the Flask and Litestar adapters: the login handler tells the sign-in rate limit how the attempt went
 - `SignInAttempt` in `neozen.web.rate_limit`: the sign-in limit the three adapters and the admin console share, for a login handler limiting per account too. `check` counts the attempt against the account before the password is checked, `record` the outcome
 - `fresh_login_required` in the Starlette adapter, as in Flask's and Litestar's
@@ -40,6 +41,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `AdminConfig.cookie_secure` defaults to `True`, as `neozen serve` and the adapters do. Set it to `False` only to serve the console over plain HTTP from a host other than `localhost`
 - `RegistrationEndpoint` registers clients for `authorization_code` and `refresh_token` only, unless `allowed_grant_types` says otherwise: with `client_credentials`, whoever registers gets tokens of their own. An empty `allowed_grant_types`, `default_grant_types` or `allowed_scopes` now allows nothing instead of the defaults
 - `scim.User.active` is `None` when a request leaves it out; the service stores `True` for a new user and keeps the stored value on a replace
+- Removed `ConsentService`, `ConsentRepository` and `ConsentRecord`: the authorization endpoint never read their records, so revoking consent through them changed nothing. Use `OAuthClientService.revoke_grant`
 
 ### Fixed
 

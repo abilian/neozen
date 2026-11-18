@@ -346,23 +346,33 @@ class OAuthClientService[OC: OAuthClientModel]:
             TypeError: If a dependent repository was not configured
                 (nothing is deleted).
         """
+        repositories = self._require_dependents("delete_client")
+        client = await self.get_client(client_id)
+        await _delete_matching(repositories, client_id=client_id)
+        await self.client_repository.delete(client)
+
+    async def revoke_grant(self, client_id: str, subject_id: Any) -> None:
+        """Withdraw a subject's consent to a client, with its codes and tokens.
+
+        The next authorization request from that client asks for consent
+        again. Needs the four dependent repositories, as `delete_client`.
+
+        Raises:
+            TypeError: If a dependent repository was not configured.
+        """
+        repositories = self._require_dependents("revoke_grant")
+        await _delete_matching(repositories, client_id=client_id, subject_id=subject_id)
+
+    def _require_dependents(self, method: str) -> list[RepositoryProtocol[Any]]:
+        """The grant, code and token repositories, all of them or TypeError."""
         missing = [k for k, v in self._dependent_repositories.items() if v is None]
         if missing:
             msg = (
-                f"OAuthClientService.delete_client needs {', '.join(missing)}; "
+                f"OAuthClientService.{method} needs {', '.join(missing)}; "
                 "pass them to the constructor"
             )
             raise TypeError(msg)
-        client = await self.get_client(client_id)
-        for repository in self._dependent_repositories.values():
-            assert repository is not None
-            # Loop: a repository may cap `get_many_by` (NeoZen's at 10000).
-            # ponytail: one DELETE per row; add a bulk delete to the
-            # repository protocol if a client ever holds that many tokens.
-            while batch := await repository.get_many_by(client_id=client_id):
-                for obj in batch:
-                    await repository.delete(obj)
-        await self.client_repository.delete(client)
+        return [r for r in self._dependent_repositories.values() if r is not None]
 
     async def activate_client(self, client_id: str) -> OC:
         """Activate a client.
@@ -452,6 +462,18 @@ class OAuthClientService[OC: OAuthClientModel]:
         if active_only:
             return await self.client_repository.get_many_by(is_active=True)
         return await self.client_repository.get_many_by()
+
+
+async def _delete_matching(
+    repositories: list[RepositoryProtocol[Any]], **filters: Any
+) -> None:
+    for repository in repositories:
+        # Loop: a repository may cap `get_many_by` (NeoZen's at 10000).
+        # ponytail: one DELETE per row; add a bulk delete to the
+        # repository protocol if a client ever holds that many tokens.
+        while batch := await repository.get_many_by(**filters):
+            for obj in batch:
+                await repository.delete(obj)
 
 
 __all__ = [

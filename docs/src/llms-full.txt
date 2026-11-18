@@ -2814,25 +2814,19 @@ With Litestar, `create_oauth_router(..., login_redirect=..., transaction=...)` s
 
 ## Consent Management
 
+The authorization endpoint records what a user consents to as a grant (`OAuthGrantModel`): one per user and client, with the scopes granted. A user's trusted apps are their grants:
+
 ```python
-from neozen.core.oidc.consent import ConsentService
-
-service = ConsentService(repository=consent_repo)
-
-# Check before authorization
-if not await service.has_consent(user_id, client_id, "openid email"):
-    # Show consent screen
-    ...
-
-# Grant
-await service.grant_consent(user_id, client_id, "openid email")
-
-# List trusted apps
-apps = await service.list_trusted_apps(user_id)
-
-# Revoke
-await service.revoke_consent(user_id, client_id)
+grants = await grant_repository.get_many_by(subject_id=user_id)
 ```
+
+To withdraw consent, `revoke_grant` deletes the grant with the client's codes and tokens for that user; the client's next authorization request asks for consent again:
+
+```python
+await client_service.revoke_grant(client_id, user_id)
+```
+
+Like `delete_client`, it needs the grant, code and token repositories passed to `OAuthClientService`.
 
 ## RP-Initiated Logout
 
@@ -2868,7 +2862,7 @@ response = await endpoint({
 
 `registration_reply(endpoint, body)` gives the HTTP answer: 201 with the credentials and `Cache-Control: no-store`, or 400 with the RFC 7591 error.
 
-Registration accepts only the `code` response type and the `client_secret_basic` and `client_secret_post` authentication methods (`none` for native clients). It accepts https redirect URIs, and http ones only on a loopback host (`localhost`, `127.0.0.1`, `::1`). A native client (`"application_type": "native"`) can also use a private-use scheme in reverse-domain form, such as `com.example.app:/callback`. A client can register only for the scopes in `allowed_scopes` (by default `openid profile email`), and gets all of them when it asks for none.
+Registration accepts only the `code` response type and the `client_secret_basic` and `client_secret_post` authentication methods (`none` for native clients). It accepts https redirect URIs, and http ones only on a loopback host (`localhost`, `127.0.0.1`, `::1`). A native client (`"application_type": "native"`) can also use a private-use scheme in reverse-domain form, such as `com.example.app:/callback`. A client can register only for the scopes in `allowed_scopes` (by default `openid profile email`), and gets all of them when it asks for none. Likewise for grants: `allowed_grant_types` defaults to `authorization_code` and `refresh_token`. Allowing `client_credentials` hands tokens of their own to whoever registers.
 
 The endpoint is not authenticated: restrict access to it, for instance with an initial access token, before exposing it.
 
@@ -2906,6 +2900,7 @@ from neozen.web.scim import (
     DiscoveryEndpoints,
 )
 
+
 # Implement adapters that bridge your User/Group models to SCIM
 class MyUserAdapter:
     async def create(self, user): ...
@@ -2914,6 +2909,7 @@ class MyUserAdapter:
     async def update(self, user_id, user): ...
     async def delete(self, user_id): ...
     async def list_all(self): ...
+
 
 # Wire it up
 user_service = SCIMUserService(
@@ -3010,12 +3006,25 @@ try:
     user = await users_endpoint.get("missing")
 except SCIMNotFoundError as e:
     body = e.to_response()  # SCIM error JSON
-    status = e.status        # 404
+    status = e.status  # 404
 ```
 
 ## Authentication
 
-SCIM endpoints should be protected with OAuth 2.0 bearer token authentication. Use `OAuthTokenService.introspect_access_token` to verify tokens before passing requests to the SCIM endpoints.
+The endpoints don't check who calls them: your route does, before calling one. SCIM creates, replaces and deletes accounts, so only your identity provider's provisioning client may call it. Checking that the bearer token is active is not enough: so is any signed-in user's token, from any client.
+
+Introspect the token, then pass the result to `may_provision`, with the client ids of the identity providers that provision accounts. It requires the token to be active, issued to one of them, and to carry the `scim` scope:
+
+```python
+from neozen.core.scim import may_provision
+
+token = await token_service.introspect_access_token(bearer_token)
+if not may_provision(token, client_ids={"okta-provisioning"}):
+    return Response(status_code=403)
+result = await users_endpoint.create(payload)
+```
+
+Register the provisioning client with the `scim` scope in its allowed scopes, and keep it off any client that users sign in to.
 
 ---
 

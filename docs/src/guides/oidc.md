@@ -168,25 +168,19 @@ With Litestar, `create_oauth_router(..., login_redirect=..., transaction=...)` s
 
 ## Consent Management
 
+The authorization endpoint records what a user consents to as a grant (`OAuthGrantModel`): one per user and client, with the scopes granted. A user's trusted apps are their grants:
+
 ```python
-from neozen.core.oidc.consent import ConsentService
-
-service = ConsentService(repository=consent_repo)
-
-# Check before authorization
-if not await service.has_consent(user_id, client_id, "openid email"):
-    # Show consent screen
-    ...
-
-# Grant
-await service.grant_consent(user_id, client_id, "openid email")
-
-# List trusted apps
-apps = await service.list_trusted_apps(user_id)
-
-# Revoke
-await service.revoke_consent(user_id, client_id)
+grants = await grant_repository.get_many_by(subject_id=user_id)
 ```
+
+To withdraw consent, `revoke_grant` deletes the grant with the client's codes and tokens for that user; the client's next authorization request asks for consent again:
+
+```python
+await client_service.revoke_grant(client_id, user_id)
+```
+
+Like `delete_client`, it needs the grant, code and token repositories passed to `OAuthClientService`.
 
 ## RP-Initiated Logout
 

@@ -453,6 +453,48 @@ async def test_delete_client_removes_grants_codes_and_tokens(
         await provider.client_service.get_client(doomed)
 
 
+async def _subject_rows(provider: Provider, client_id: str, subject: str) -> list[int]:
+    counts = []
+    for model in (
+        OAuthGrant,
+        OAuthAuthorizationCode,
+        OAuthAccessToken,
+        OAuthRefreshToken,
+    ):
+        result = await provider.session.execute(
+            select(func.count()).where(
+                model.client_id == client_id, model.subject_id == subject
+            )
+        )
+        counts.append(result.scalar_one())
+    return counts
+
+
+@pytest.mark.anyio
+async def test_a_revoked_grant_asks_for_consent_again(provider: Provider) -> None:
+    client_id = await _client_id(provider)
+    for subject in ("42", "43"):
+        code, verifier = await _authorize(provider, client_id, subject)
+        await _exchange(provider, client_id, code, verifier)
+        await _authorize(provider, client_id, subject)  # an unredeemed code
+
+    await provider.client_service.revoke_grant(client_id, "42")
+
+    assert await _subject_rows(provider, client_id, "42") == [0, 0, 0, 0]
+    assert all(await _subject_rows(provider, client_id, "43"))
+    response = await provider.authorize.handle_authorization_request(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": REDIRECT_URI,
+            "scope": "openid",
+            "code_challenge": _pkce()[1],
+        },
+        "42",
+    )
+    assert response.requires_consent
+
+
 @pytest.mark.anyio
 async def test_delete_unknown_client_raises(provider: Provider) -> None:
     with pytest.raises(ClientNotFoundError):
