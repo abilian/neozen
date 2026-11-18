@@ -17,12 +17,15 @@ from neozen.storage.ldap import LDAPConfig, LDAPAttributeMap
 
 config = LDAPConfig(
     url="ldap://ldap.example.com",
+    start_tls=True,  # or an ldaps:// URL
     bind_dn="cn=admin,dc=example,dc=com",
     bind_password="secret",
     base_dn="ou=people,dc=example,dc=com",
     user_filter="(objectClass=inetOrgPerson)",
 )
 ```
+
+A bind password goes over TLS only: `ldaps://` or `start_tls=True`. Anything else is refused, unless `allow_cleartext_bind=True` (a lab server).
 
 For non-standard schemas (e.g., Active Directory), override the attribute map:
 

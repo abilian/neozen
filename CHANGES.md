@@ -52,6 +52,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen data populate` asks before adding its `password123` accounts; `--yes` skips the question
 - Removed `neozen.monitoring` (`HealthChecker`): nothing used it. `neozen serve` answers `/healthz` and `/readyz`
 - Removed `FactorRegistry` and its errors from `neozen.core.factors`: nothing called it, and the built-in factors it was documented with didn't fit it
+- `LDAPConfig` refuses a `bind_password` on a connection neither `ldaps://` nor StartTLS: the password crossed the network in clear by default. `allow_cleartext_bind=True` allows it, for a lab server
 - `neozen.core.crypto.is_password_hash` and `neozen.core.factors.totp.is_usable_totp_secret` say whether NeoZen can use a stored hash or TOTP secret
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers

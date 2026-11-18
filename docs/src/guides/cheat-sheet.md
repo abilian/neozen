@@ -440,7 +440,7 @@ discovery = DiscoveryEndpoints()
 from neozen.storage.ldap import LDAPConfig, LDAPSubjectRepository, authenticate_user
 
 config = LDAPConfig(
-    url="ldap://ldap.example.com",
+    url="ldaps://ldap.example.com",  # or ldap:// with start_tls=True
     bind_dn="cn=admin,dc=example,dc=com",
     bind_password="secret",
     base_dn="ou=people,dc=example,dc=com",

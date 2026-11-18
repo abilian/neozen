@@ -62,6 +62,9 @@ class LDAPConfig:
         connect_timeout: Connection timeout in seconds.
         receive_timeout: Receive timeout in seconds.
         attribute_map: How to map LDAP attributes to Subject fields.
+        allow_cleartext_bind: Send `bind_password` over a connection
+            neither `ldaps://` nor StartTLS. Refused otherwise: anyone on
+            the network path would read it. For a lab server only.
     """
 
     url: str
@@ -75,6 +78,17 @@ class LDAPConfig:
     connect_timeout: float = 5.0
     receive_timeout: float = 10.0
     attribute_map: LDAPAttributeMap = field(default_factory=LDAPAttributeMap)
+    allow_cleartext_bind: bool = False
+
+    def __post_init__(self) -> None:
+        encrypted = self.use_ssl or self.start_tls or self.url.startswith("ldaps://")
+        if self.bind_password and not encrypted and not self.allow_cleartext_bind:
+            msg = (
+                f"{self.url}: the bind password would cross the network in "
+                "clear. Use ldaps://, start_tls=True, or, for a lab server, "
+                "allow_cleartext_bind=True"
+            )
+            raise ValueError(msg)
 
 
 __all__ = [

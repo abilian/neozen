@@ -186,6 +186,7 @@ def ldap_config(mock_server: Server, monkeypatch: pytest.MonkeyPatch) -> LDAPCon
         bind_password="adminpass",
         base_dn="ou=people,dc=example,dc=com",
         user_filter="(objectClass=inetOrgPerson)",
+        allow_cleartext_bind=True,  # ldap3's mock server
     )
 
 
@@ -435,3 +436,16 @@ class TestConnectionSecurity:
         )
 
         assert server.tls.ca_certs_file == str(bundle)
+
+
+@pytest.mark.parametrize(
+    "secure",
+    [{"url": "ldaps://ldap.example.com"}, {"start_tls": True}, {"use_ssl": True}],
+)
+def test_a_password_is_sent_over_tls_only(secure: dict) -> None:
+    """The bind password used to cross the network in clear by default."""
+    insecure = {"url": "ldap://ldap.example.com", "bind_password": "secret"}
+    with pytest.raises(ValueError, match="in clear"):
+        LDAPConfig(**insecure)
+    LDAPConfig(**(insecure | secure))
+    LDAPConfig(**insecure, allow_cleartext_bind=True)
