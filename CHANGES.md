@@ -50,6 +50,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- `neozen serve` could keep the bootstrap admin's one-time password in its output buffer when its output went to a pipe or a file (systemd, Hop3), so it never reached the logs
 - A password reset or a magic link could be requested again each time the earlier ones expired, so a limit of 3 a day sent up to 72 reset emails a day, and 3 magic links an hour up to 12. The SQL stores now count unused tokens whether expired or not, and so should the `count_pending` of a store of your own
 - The security dashboard's sign-in chart read keys the service doesn't send, so its bars were always empty
 - Two concurrent links of one social account, or two concurrent adds of one group member, could store a second row; every later lookup of it then failed

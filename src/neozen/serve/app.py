@@ -67,7 +67,7 @@ def build_serve_app(config: ServeConfig | None = None) -> Litestar:
         notice = format_bootstrap_notice(result)
         if notice:
             # Printed, not logged: operators grep container logs for it.
-            print(notice)
+            print(notice, flush=True)  # a pipe would hold it in a buffer
 
     return create_admin_app(
         admin_config,
