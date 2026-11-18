@@ -39,11 +39,13 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Removed `RecoveryMethod.ADMIN_RESET`: account recovery never handled it, so a session started with it could never be verified
 - `AdminConfig.cookie_secure` defaults to `True`, as `neozen serve` and the adapters do. Set it to `False` only to serve the console over plain HTTP from a host other than `localhost`
 - `RegistrationEndpoint` registers clients for `authorization_code` and `refresh_token` only, unless `allowed_grant_types` says otherwise: with `client_credentials`, whoever registers gets tokens of their own. An empty `allowed_grant_types`, `default_grant_types` or `allowed_scopes` now allows nothing instead of the defaults
+- `scim.User.active` is `None` when a request leaves it out; the service stores `True` for a new user and keeps the stored value on a replace
 
 ### Fixed
 
 - A plain admin could deactivate, delete, sign out or strip roles from a holder of a custom role granting `*:*`: the console protected only the role named `superuser`
 - A refresh asking for fewer scopes gave a rotated refresh token with only those scopes, so the client lost the others for good. The new refresh token now keeps the grant's scope (RFC 6749 §6)
+- A SCIM replace (PUT) without `active` reactivated a deprovisioned user
 - The admin console's CSV import granted the roles in its `roles` column without checking that the admin may grant them: a plain admin could import a `superuser`. Imported roles now record who granted them
 - The CSV import stored a `hashed_password` that wasn't a hash, plaintext included; it now refuses one that isn't an Argon2, bcrypt or Flask-Security hash
 - A team-scoped permission check without a team id counted the subject's roles in every team

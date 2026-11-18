@@ -186,6 +186,8 @@ class SCIMUserService:
     async def create_user(self, user: User) -> User:
         _require(user.user_name, "userName")
         user.id = None  # RFC 7644 §3.3: the service provider assigns it
+        if user.active is None:
+            user.active = True
 
         # Check uniqueness
         existing = await self.adapter.get_by_username(user.user_name)
@@ -222,6 +224,8 @@ class SCIMUserService:
 
         # Preserve ID
         user.id = user_id
+        if user.active is None:  # a PUT mustn't reactivate a deprovisioned user
+            user.active = existing.active
         updated = await self.adapter.update(user_id, user)
         _populate_meta(updated, resource_type="User", base_url=self.base_url)
         return updated

@@ -247,7 +247,8 @@ class User(SCIMResource):
     preferred_language: str | None = None
     locale: str | None = None
     timezone: str | None = None
-    active: bool = True
+    # None: the request didn't say; the service keeps what is stored.
+    active: bool | None = True
     password: str | None = None  # Write-only; never returned
     emails: list[Email] = field(default_factory=list)
     phone_numbers: list[PhoneNumber] = field(default_factory=list)
@@ -293,7 +294,7 @@ class User(SCIMResource):
             preferred_language=data.get("preferredLanguage"),
             locale=data.get("locale"),
             timezone=data.get("timezone"),
-            active=_boolean(data.get("active", True)),
+            active=_boolean(data["active"]) if "active" in data else None,
             password=data.get("password"),
             emails=[Email.from_dict(e) for e in data.get("emails", [])],
             phone_numbers=[

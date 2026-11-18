@@ -494,6 +494,27 @@ class TestSCIMUserService:
         )
         assert updated.display_name == "Alice Smith"
 
+    async def test_a_put_without_active_leaves_a_user_deprovisioned(
+        self, user_service: SCIMUserService
+    ) -> None:
+        created = await user_service.create_user(
+            User.from_dict({"userName": "alice", "active": False})
+        )
+
+        updated = await user_service.update_user(
+            created.id,  # type: ignore[arg-type]
+            User.from_dict({"userName": "alice", "displayName": "Alice"}),
+        )
+
+        assert updated.active is False
+
+    async def test_a_new_user_is_active_unless_told(
+        self, user_service: SCIMUserService
+    ) -> None:
+        created = await user_service.create_user(User.from_dict({"userName": "a"}))
+
+        assert created.active is True
+
     async def test_update_username_collision(
         self, user_service: SCIMUserService
     ) -> None:
