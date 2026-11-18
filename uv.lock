@@ -1625,6 +1625,7 @@ dev = [
     { name = "starlette" },
     { name = "tortoise-orm" },
     { name = "ty" },
+    { name = "types-ldap3" },
     { name = "types-peewee" },
     { name = "types-qrcode" },
     { name = "uvicorn" },
@@ -1712,6 +1713,7 @@ dev = [
     { name = "starlette", specifier = ">=0.40.0" },
     { name = "tortoise-orm", specifier = ">=0.22.0" },
     { name = "ty", specifier = ">=0.0.11" },
+    { name = "types-ldap3", specifier = ">=2.9.13.20261107" },
     { name = "types-peewee", specifier = ">=4.0.0.20260223" },
     { name = "types-qrcode", specifier = ">=1.0.0" },
     { name = "uvicorn", specifier = ">=0.30.0" },
@@ -2674,12 +2676,33 @@ wheels = [
 ]
 
 [[package]]
+name = "types-ldap3"
+version = "2.9.13.20261107"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "types-pyasn1" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2f/e6/e20a33fc1c1a8771562435eae8120b1bd4a62afe5c9a034bf02b6e4aa1df/types_ldap3-2.9.13.20261107.tar.gz", hash = "sha256:6a709b501018a3f40aaccd54e259bed2c5b3c3b443f5730895cd70b6131c01d2", size = 34706, upload-time = "2026-11-07T07:55:32.608Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/32/f8594da92a18d3cc421e2c06080031c7c6af1b788dfa614c7ea4a9225097/types_ldap3-2.9.13.20261107-py3-none-any.whl", hash = "sha256:ad165e53c18a0c1e7dcf40fb6a2d6706496670505e4e6dc2a0dd7fa3590605fe", size = 57455, upload-time = "2026-11-07T07:55:31.495Z" },
+]
+
+[[package]]
 name = "types-peewee"
 version = "4.0.5.20260518"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/cc/10/85ebcdb947bb2dbd8f1c3d93a08f07f4dbac62080266c83daaaaf43ad05f/types_peewee-4.0.5.20260518.tar.gz", hash = "sha256:17bec9badc379133c9af5ac444e10bd8580ae4db3c33aec9657233818d2f742a", size = 22649, upload-time = "2026-05-18T06:05:48.767Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1d/38/4dda168cc9adc4f9e6cd0d3345e8be8b283702f2bfbc2e43139f9a4748bc/types_peewee-4.0.5.20260518-py3-none-any.whl", hash = "sha256:5d0999fb322e5e1f78329eef1b4c5f623fa58d7647235f10c384b1f3cb20de64", size = 20452, upload-time = "2026-05-18T06:05:47.464Z" },
+]
+
+[[package]]
+name = "types-pyasn1"
+version = "0.6.0.20261113"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/48/96b33c9584c1583601a0b9859e19ee85cee0a6f5912c9a6a069af46ba4a4/types_pyasn1-0.6.0.20261113.tar.gz", hash = "sha256:d6d480ba957d270ed6d8f93d875294bb996ed073d69aec37988297e4b5057d63", size = 17593, upload-time = "2026-11-13T08:51:18.372Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7d/fe/b69e9412ab9ceb1a8cc6f6f69a831872055bbd6fb8d7f2e1129b2284317e/types_pyasn1-0.6.0.20261113-py3-none-any.whl", hash = "sha256:ded28464e016027cb24a62bc7118b81e4baff436ac61abbfeed25209c438b161", size = 24099, upload-time = "2026-11-13T08:51:17.335Z" },
 ]
 
 [[package]]
