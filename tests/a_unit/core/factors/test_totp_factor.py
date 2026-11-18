@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import secrets
 import sys
 from datetime import UTC, datetime, timedelta
@@ -798,3 +799,30 @@ def test_factor_needs_pyotp(
 
     with pytest.raises(TOTPError, match="pyotp is required"):
         TOTPFactor(config=TOTPConfig(), subject_repository=subject_storage)
+
+
+@pytest.mark.anyio
+async def test_the_configured_algorithm_is_used(
+    subject_storage: MockStorage[MockTOTPSubject],
+) -> None:
+    """It was read from the configuration and never given to pyotp."""
+    factor = TOTPFactor(
+        config=TOTPConfig(algorithm="SHA256"),
+        subject_repository=subject_storage,
+        lockout=LockoutManager(LockoutConfig(), InMemoryRateLimitStore()),
+    )
+    secret = pyotp.random_base32()
+    subject = await subject_storage.create(
+        id="user1", email="user@example.com", totp_secret=secret, totp_enabled=True
+    )
+
+    with pytest.raises(InvalidTOTPCodeError):  # a SHA-1 code
+        await factor.authenticate(subject, pyotp.TOTP(secret).now())
+    assert await factor.authenticate(
+        subject, pyotp.TOTP(secret, digest=hashlib.sha256).now()
+    )
+
+
+def test_an_unknown_algorithm_is_refused() -> None:
+    with pytest.raises(ValueError, match="MD5"):
+        TOTPConfig(algorithm="MD5")

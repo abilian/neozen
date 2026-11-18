@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import io
 import secrets
 import typing
@@ -132,6 +133,10 @@ class SubjectRepositoryProtocol[S: TOTPSubjectModel](typing.Protocol):
     async def update_obj(self, obj: S, **data: typing.Any) -> S: ...
 
 
+# What authenticator apps support (Key Uri Format), by `TOTPConfig` name.
+_DIGESTS = {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA512": hashlib.sha512}
+
+
 @dataclass(frozen=True)
 class TOTPConfig:
     """Configuration for TOTP factor.
@@ -152,6 +157,13 @@ class TOTPConfig:
     algorithm: str = "SHA1"
     backup_code_count: int = 10
     backup_code_length: int = 8
+
+    def __post_init__(self) -> None:
+        if self.algorithm not in _DIGESTS:
+            msg = (
+                f"TOTP algorithm {self.algorithm!r} is not one of {', '.join(_DIGESTS)}"
+            )
+            raise ValueError(msg)
 
 
 @dataclass(frozen=True)
@@ -250,6 +262,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
             secret,
             digits=self.config.digits,
             interval=self.config.interval,
+            digest=_DIGESTS[self.config.algorithm],
         )
 
     def _generate_qr_code(self, provisioning_uri: str) -> str | None:
