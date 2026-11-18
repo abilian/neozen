@@ -246,7 +246,8 @@
     <div class="flex items-center justify-between">
         <h3 class="text-base font-semibold leading-6 text-gray-900">Active Sessions</h3>
         {% if sessions %}
-        <form action="/users/{{ user.id }}/revoke-sessions" method="POST">
+        <form action="/users/{{ user.id }}/revoke-sessions" method="POST"
+              data-confirm="Sign this user out of all their sessions?">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 hover:bg-red-100">
                 Revoke All Sessions
