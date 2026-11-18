@@ -12,7 +12,7 @@ import hashlib
 import hmac
 import logging
 import typing
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from neozen.core.exceptions import NeoZenException
@@ -103,12 +103,13 @@ class DefaultHIBPChecker:
     Uses the Pwned Passwords API with k-Anonymity to check if a password
     has been compromised without sending the full hash.
 
-    ``http_client`` is an ``httpx.AsyncClient``. When the API can't be
-    reached or answers with an error, the password is accepted and a
-    warning is logged: an outage must not block every password change.
+    ``http_client`` is an ``httpx.AsyncClient``, required: without one the
+    check would pass every password. When the API can't be reached or
+    answers with an error, the password is accepted and a warning is
+    logged: an outage must not block every password change.
     """
 
-    http_client: typing.Any = field(default=None)
+    http_client: typing.Any
     api_url: str = "https://api.pwnedpasswords.com/range/"
 
     async def is_compromised(self, password: str) -> bool:
@@ -116,9 +117,6 @@ class DefaultHIBPChecker:
 
         Uses k-Anonymity: sends only first 5 chars of SHA-1 hash.
         """
-        if self.http_client is None:
-            return False
-
         # SHA1 is required by HIBP API - not used for security
         sha1_hash = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()  # ruff: ignore[hashlib-insecure-hash-function]
         prefix = sha1_hash[:5]

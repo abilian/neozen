@@ -403,6 +403,11 @@ class TestDefaultHIBPChecker:
         checker = _hibp(lambda _: httpx.Response(200, text=_PASSWORD_RANGE))
         assert await checker.is_compromised("password")
 
+    def test_needs_an_http_client(self) -> None:
+        """Without one, it used to pass every password."""
+        with pytest.raises(TypeError, match="http_client"):
+            DefaultHIBPChecker()
+
     async def test_unbreached_password(self) -> None:
         checker = _hibp(lambda _: httpx.Response(200, text=_PASSWORD_RANGE))
         assert not await checker.is_compromised("correct horse battery staple")
