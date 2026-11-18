@@ -515,6 +515,28 @@ class TestRolesAreGuarded:
                 group_id, "owner", GroupRole.MEMBER, actor_id="admin"
             )
 
+    async def test_an_admin_cannot_remove_an_owner(
+        self, group_service: GroupService
+    ) -> None:
+        group_id = await self._group(group_service)
+        # A second owner, so the last-owner rule isn't what refuses it.
+        await group_service.add_member(
+            group_id, "owner2", role=GroupRole.OWNER, actor_id=None
+        )
+        with pytest.raises(InsufficientPermissionsError):
+            await group_service.remove_member(group_id, "owner", actor_id="admin")
+        assert await group_service.get_member_role(group_id, "owner") == GroupRole.OWNER
+
+    async def test_an_owner_removes_another_owner(
+        self, group_service: GroupService
+    ) -> None:
+        group_id = await self._group(group_service)
+        await group_service.add_member(
+            group_id, "owner2", role=GroupRole.OWNER, actor_id=None
+        )
+        await group_service.remove_member(group_id, "owner2", actor_id="owner")
+        assert not await group_service.is_member(group_id, "owner2")
+
     async def test_an_admin_cannot_add_an_owner(
         self, group_service: GroupService
     ) -> None:

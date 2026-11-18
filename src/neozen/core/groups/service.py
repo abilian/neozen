@@ -193,21 +193,25 @@ class GroupService:
     ) -> None:
         """Remove a subject from a group: oneself, or as an admin or owner.
 
-        `actor_id=None` means the application itself, not a user.
+        Only an owner removes another owner. `actor_id=None` means the
+        application itself, not a user.
         """
-        if actor_id is not None and actor_id != subject_id:
-            await self._require_admin(group_id, actor_id)
+        # A user removing someone else, rather than themselves.
+        other_actor = actor_id if actor_id != subject_id else None
+        if other_actor is not None:
+            await self._require_admin(group_id, other_actor)
 
         membership = await self.membership_repository.get(group_id, subject_id)
         if membership is None:
             msg = f"Subject {subject_id} is not a member of {group_id}"
             raise NotAMemberError(msg)
 
+        is_owner = membership.role == GroupRole.OWNER.value
+        if is_owner and other_actor is not None:
+            await self._require_owner(group_id, other_actor)
+
         # Cannot remove the last owner
-        if (
-            membership.role == GroupRole.OWNER.value
-            and await self._owner_count(group_id) <= 1
-        ):
+        if is_owner and await self._owner_count(group_id) <= 1:
             msg = "Cannot remove the last owner of a group"
             raise InsufficientPermissionsError(msg)
 

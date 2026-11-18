@@ -159,8 +159,9 @@ class OwnerPolicy:
 class RolePolicy:
     """Policy that checks role-based permissions.
 
-    This policy requires access to the subject's roles and checks
-    if any role grants the required permission.
+    Allows when one of the subject's roles grants the permission. It is
+    sync, so it doesn't load the roles: `AuthorizationService.has_permission`
+    sets them for each check (`set_roles`) and forgets them after.
     """
 
     def __init__(
@@ -171,8 +172,8 @@ class RolePolicy:
         """Initialize the role policy.
 
         Args:
-            get_roles: Function to get roles for a subject ID
-                      (can be sync or async)
+            get_roles: Not called: the roles come from `set_roles`. Kept
+                because applications pass it.
         """
         self._get_roles = get_roles
         self._roles_cache: dict[str, list[Role]] = {}
@@ -180,6 +181,10 @@ class RolePolicy:
     def set_roles(self, subject_id: str, roles: list[Role]) -> None:
         """Pre-set roles for a subject (for sync evaluation)."""
         self._roles_cache[subject_id] = roles
+
+    def forget_roles(self, subject_id: str) -> None:
+        """Drop the roles set for a subject, once its check is decided."""
+        self._roles_cache.pop(subject_id, None)
 
     def evaluate(
         self,
