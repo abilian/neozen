@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from neozen.config.exceptions import ConfigError
 from neozen.config.runtime import (
     DEFAULT_DATABASE_URL,
     database_url,
@@ -82,8 +83,8 @@ class ServeConfig:
             db_url=database_url(env),
             secret_key=secret_key(env),
             bind_host=_str_env(e, "NEOZEN_BIND_HOST", DEFAULT_BIND_HOST),
-            bind_port=int(_str_env(e, "NEOZEN_BIND_PORT", str(DEFAULT_BIND_PORT))),
-            workers=int(_str_env(e, "NEOZEN_WORKERS", str(DEFAULT_WORKERS))),
+            bind_port=_int_env(e, "NEOZEN_BIND_PORT", DEFAULT_BIND_PORT),
+            workers=_int_env(e, "NEOZEN_WORKERS", DEFAULT_WORKERS),
             log_level=_str_env(e, "NEOZEN_LOG_LEVEL", DEFAULT_LOG_LEVEL),
             bootstrap_admin=_bool_env(e, "NEOZEN_BOOTSTRAP_ADMIN", default=True),
             bootstrap_admin_email=_str_env(
@@ -122,7 +123,17 @@ def _str_env(env: Mapping[str, str], name: str, default: str) -> str:
     return env_or_file(env, name) or default
 
 
+def _int_env(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = _str_env(env, name, str(default))
+    try:
+        return int(raw)
+    except ValueError:
+        msg = f"{name}={raw!r} is not a number"
+        raise ConfigError(msg) from None
+
+
 def _bool_env(env: Mapping[str, str], name: str, *, default: bool) -> bool:
+    """A yes/no setting; anything else is refused, not read as the default."""
     if name not in env:
         return default
     raw = env[name].strip().lower()
@@ -130,4 +141,5 @@ def _bool_env(env: Mapping[str, str], name: str, *, default: bool) -> bool:
         return True
     if raw in {"0", "false", "no", "off", "f", "n"}:
         return False
-    return default
+    msg = f"{name}={env[name]!r} is neither true nor false"
+    raise ConfigError(msg)

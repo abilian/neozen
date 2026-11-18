@@ -60,6 +60,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- `neozen serve` read a misspelled yes/no setting as its default (`NEOZEN_BOOTSTRAP_ADMIN=flase` created the bootstrap admin), reported a port that isn't a number without naming the variable, and ignored `--port 0` and `--workers 0`. Such values are now refused with the variable's name
 - The discovery document left `none` out of `token_endpoint_auth_methods_supported`, though public clients authenticate that way
 - `TOTPConfig.algorithm` (`[totp] algorithm`) was never given to pyotp: codes and QR codes were SHA-1 whatever it said. It is now used, and an unknown name is refused. An application that set SHA256 or SHA512 has enrolled its users with SHA-1: keep `SHA1`, or have them enroll again
 - An invitation accepted while being revoked or declined could end both accepted and revoked: accepting claimed `accepted_at`, revoking and declining wrote `status`. Every change of status is now one conditional write, and the one that comes second fails

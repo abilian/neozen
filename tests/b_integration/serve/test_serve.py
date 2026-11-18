@@ -141,6 +141,20 @@ class TestServeConfig:
             cfg = ServeConfig.from_env(env={"NEOZEN_BOOTSTRAP_ADMIN": value})
             assert cfg.bootstrap_admin is False, value
 
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("NEOZEN_BOOTSTRAP_ADMIN", "flase"),  # used to read as true
+            ("NEOZEN_BIND_PORT", "80a"),
+            ("NEOZEN_WORKERS", "two"),
+        ],
+    )
+    def test_an_unreadable_value_is_refused_by_name(
+        self, name: str, value: str
+    ) -> None:
+        with pytest.raises(ConfigError, match=f"{name}={value!r}"):
+            ServeConfig.from_env(env={name: value})
+
 
 # =============================================================================
 # Bootstrap

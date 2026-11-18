@@ -38,13 +38,13 @@ def serve(args: argparse.Namespace) -> int:
     config = ServeConfig.from_env()
 
     # CLI flags override env vars
-    if getattr(args, "host", None):
+    if getattr(args, "host", None) is not None:
         config.bind_host = args.host
-    if getattr(args, "port", None):
+    if getattr(args, "port", None) is not None:
         config.bind_port = args.port
-    if getattr(args, "workers", None):
+    if getattr(args, "workers", None) is not None:
         config.workers = args.workers
-    if getattr(args, "log_level", None):
+    if getattr(args, "log_level", None) is not None:
         config.log_level = args.log_level
     if getattr(args, "no_bootstrap", False):
         config.bootstrap_admin = False
