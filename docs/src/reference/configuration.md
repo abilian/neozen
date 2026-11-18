@@ -17,7 +17,7 @@ Passed to `SessionService` and `SessionServiceFactory`; durations are `timedelta
 
 `PasswordFactor` accepts a `PasswordHasherProtocol` implementation. The recommended hasher is `pwdlib.PasswordHash.recommended()` which uses Argon2id.
 
-NeoZen provides `PasswordPolicy` for validation. Password reset and account recovery enforce it through the `password_validator` they take (`PasswordPolicyValidator(PasswordPolicy())`); elsewhere, sign-up and password change, the application calls it:
+NeoZen provides `PasswordPolicy` for validation. Password reset and account recovery enforce it through the `password_validator` they take, the default policy below when given none; elsewhere, sign-up and password change, the application calls it:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -63,7 +63,7 @@ NeoZen provides `PasswordPolicy` for validation. Password reset and account reco
 | `rate_limit_window` | 24 hours | Rate limit window |
 | `token_prefix` | `nz_pr_` | Token prefix |
 
-`PasswordResetService` and `AccountRecoveryService` also take the session service as `sessions` (they revoke every session of the subject) and a `password_validator`, usually `PasswordPolicyValidator(PasswordPolicy())`: the new password is checked before the reset token is spent, so a refused password leaves the link usable.
+`PasswordResetService` and `AccountRecoveryService` also take the session service as `sessions` (they revoke every session of the subject) and, optionally, a `password_validator`, such as `PasswordPolicyValidator(policy, hasher=..., history_repository=...)` for the app's own rules and a password history; without one they apply `PasswordPolicy()`. The new password is checked before the reset token is spent, so a refused password leaves the link usable.
 
 ## Rate Limiting
 

@@ -554,6 +554,38 @@ class TestCompleteRecovery:
         assert await recovery_service.complete_recovery(session.id, "long_enough")
 
     @pytest.mark.anyio
+    async def test_without_a_validator_the_default_policy_applies(
+        self,
+        sessions: StubSessions,
+        subject_lookup: FakeSubjectLookup,
+        key_repository: FakeRecoveryKeyRepository,
+        session_repository: FakeRecoverySessionRepository,
+        password_changer: FakePasswordChanger,
+    ) -> None:
+        service = AccountRecoveryService(
+            config=AccountRecoveryConfig(),
+            subject_lookup=subject_lookup,
+            session_repository=session_repository,
+            recovery_key_repository=key_repository,
+            password_changer=password_changer,
+            token_hash_key="test-secret",
+            sessions=sessions,
+        )
+        now = datetime.now(UTC)
+        session = await session_repository.create(
+            subject_id="user-1",
+            method=RecoveryMethod.EMAIL.value,
+            created_at=now,
+            expires_at=now + timedelta(hours=1),
+            verified_at=now,
+        )
+
+        with pytest.raises(PasswordPolicyViolation):
+            await service.complete_recovery(session.id, "long_enough")  # no digit
+
+        assert await service.complete_recovery(session.id, "Long-enough-1")
+
+    @pytest.mark.anyio
     async def test_a_session_completes_once(
         self,
         recovery_service: AccountRecoveryService,

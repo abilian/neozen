@@ -14,6 +14,7 @@ from anyio import to_thread
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.factors.password import subject_is_active
 from neozen.core.factors.password_policy import (
+    PasswordPolicy,
     PasswordPolicyValidator,
     PasswordPolicyViolation,
 )
@@ -188,6 +189,11 @@ class SessionRevoker(Protocol):
         ...
 
 
+def default_password_validator() -> PasswordPolicyValidator[Any]:
+    """The rules a reset or recovery applies when the app gives none."""
+    return PasswordPolicyValidator(PasswordPolicy())
+
+
 async def remember_password(
     validator: PasswordValidator, subject_id: str, password: str
 ) -> None:
@@ -233,7 +239,6 @@ class PasswordResetService:
             password_changer=password_factor,
             token_hash_key="secret",
             sessions=session_service,
-            password_validator=PasswordPolicyValidator(policy),
         )
 
         # Request reset (always returns success to prevent enumeration)
@@ -255,7 +260,7 @@ class PasswordResetService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
-        password_validator: PasswordValidator,
+        password_validator: PasswordValidator | None = None,
         email_sender: EmailSender | None = None,
         active_attribute: str | None = "is_active",
     ) -> None:
@@ -268,7 +273,9 @@ class PasswordResetService:
             password_changer: Service to change passwords.
             token_hash_key: Key for hashing tokens.
             sessions: Sessions to revoke once the password is reset.
-            password_validator: The rules a new password must meet.
+            password_validator: The rules a new password must meet,
+                checked before the token is spent. The default policy
+                (`PasswordPolicy()`) when None.
             email_sender: Optional email sender for reset emails.
             active_attribute: The subject's "account enabled" attribute, as
                 for `PasswordFactor`: a disabled account gets no link, and
@@ -281,7 +288,7 @@ class PasswordResetService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
-        self.password_validator = password_validator
+        self.password_validator = password_validator or default_password_validator()
         self.active_attribute = active_attribute
         self.email_sender = email_sender
 

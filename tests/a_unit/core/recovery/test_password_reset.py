@@ -390,6 +390,33 @@ class TestPasswordResetService:
         assert (await service.reset_password(token, "long_enough")).success
 
     @pytest.mark.anyio
+    async def test_without_a_validator_the_default_policy_applies(
+        self,
+        config: PasswordResetConfig,
+        token_repo: MockTokenRepository,
+        subject_lookup: MockSubjectLookup,
+        password_changer: MockPasswordChanger,
+        sessions: StubSessions,
+        email_sender: MockEmailSender,
+    ) -> None:
+        service = PasswordResetService(
+            config=config,
+            token_repository=token_repo,
+            subject_lookup=subject_lookup,
+            password_changer=password_changer,
+            token_hash_key="test_secret_key",
+            sessions=sessions,
+            email_sender=email_sender,
+        )
+        await service.request_reset("user@example.com")
+        token = email_sender.sent_emails[0]["token"]
+
+        refused = await service.reset_password(token, "long_enough")  # no digit
+
+        assert refused.error_code == "weak_password"
+        assert (await service.reset_password(token, "Long-enough-1")).success
+
+    @pytest.mark.anyio
     async def test_a_reused_password_is_refused(
         self,
         service: PasswordResetService,

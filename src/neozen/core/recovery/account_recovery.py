@@ -18,6 +18,7 @@ from neozen.core.recovery.password_reset import (
     RecoverableSubject,
     SessionRevoker,
     SubjectLookup as EmailSubjectLookup,
+    default_password_validator,
     remember_password,
 )
 from neozen.core.recovery.types import RecoveryMethod, RecoveryOption
@@ -189,7 +190,6 @@ class AccountRecoveryService:
             password_changer=password_service,
             token_hash_key="secret",
             sessions=session_service,
-            password_validator=PasswordPolicyValidator(policy),
         )
 
         # Get available recovery options
@@ -224,7 +224,7 @@ class AccountRecoveryService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
-        password_validator: PasswordValidator,
+        password_validator: PasswordValidator | None = None,
         backup_code_checker: BackupCodeChecker | None = None,
         email_sender: EmailSender | None = None,
     ) -> None:
@@ -232,7 +232,8 @@ class AccountRecoveryService:
 
         `sessions` revokes the subject's sessions once its password is
         changed: whoever held the account keeps no way in.
-        `password_validator` holds the new password to the app's rules.
+        `password_validator` holds the new password to the app's rules,
+        the default policy (`PasswordPolicy()`) when None.
         """
         self.config = config
         self.subject_lookup = subject_lookup
@@ -241,7 +242,7 @@ class AccountRecoveryService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
-        self.password_validator = password_validator
+        self.password_validator = password_validator or default_password_validator()
         self.backup_code_checker = backup_code_checker
         self.email_sender = email_sender
 
