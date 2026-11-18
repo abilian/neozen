@@ -210,6 +210,20 @@ class _SingleUseRepository[Secret: (PasswordResetToken, MagicLinkToken, EmailOTP
             await session.commit()
             return claimed
 
+    async def count_pending(self, subject_id: str, since: datetime) -> int:
+        """The subject's unused ones created since `since`, expired or not.
+
+        Expired ones count: the limit is on what was sent, and otherwise
+        each expiry would make room for another email, or more guesses.
+        """
+        async with self._session_factory() as session:
+            stmt = select(func.count(self._model.id)).where(
+                self._model.subject_id == subject_id,
+                self._model.created_at >= since,
+                self._model.used_at.is_(None),
+            )
+            return await session.scalar(stmt) or 0
+
     async def invalidate_all(self, subject_id: str) -> int:
         """Mark all of the subject's unused ones used."""
         async with self._session_factory() as session:
@@ -243,23 +257,6 @@ class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)](
             stmt = select(self._model).where(self._model.token_hash == token_hash)
             result = await session.execute(stmt)
             return result.scalar_one_or_none()
-
-    async def count_pending(
-        self,
-        subject_id: str,
-        since: datetime,
-    ) -> int:
-        """Count pending (unused, unexpired) tokens for subject since time."""
-        async with self._session_factory() as session:
-            now = datetime.now(UTC)
-            stmt = select(func.count(self._model.id)).where(
-                self._model.subject_id == subject_id,
-                self._model.created_at >= since,
-                self._model.used_at.is_(None),
-                self._model.expires_at > now,
-            )
-            result = await session.execute(stmt)
-            return result.scalar() or 0
 
 
 class SQLAlchemyPasswordResetTokenRepository(
@@ -334,20 +331,6 @@ class SQLAlchemyEmailOTPCodeRepository(_SingleUseRepository[EmailOTPCode]):
             )
             await session.commit()
             return attempts or 0
-
-    async def count_pending(self, subject_id: str, since: datetime) -> int:
-        """The subject's unused codes created since `since`, expired or not.
-
-        Expired ones count: otherwise each expiry would make room for a
-        new code, and `max_attempts` more guesses.
-        """
-        async with self._session_factory() as session:
-            stmt = select(func.count(EmailOTPCode.id)).where(
-                EmailOTPCode.subject_id == subject_id,
-                EmailOTPCode.created_at >= since,
-                EmailOTPCode.used_at.is_(None),
-            )
-            return await session.scalar(stmt) or 0
 
 
 if typing.TYPE_CHECKING:

@@ -101,7 +101,11 @@ class MagicLinkTokenRepository(Protocol):
         subject_id: str,
         since: datetime,
     ) -> int:
-        """Count pending (unused, unexpired) tokens for subject since time."""
+        """Count the subject's unused tokens created since `since`.
+
+        Expired ones too: otherwise each expiry makes room for another
+        email, and the limit on requests is not one.
+        """
         ...
 
     async def invalidate_all(self, subject_id: str) -> int:

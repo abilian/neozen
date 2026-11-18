@@ -97,13 +97,11 @@ class MockTokenRepository:
     async def count_pending(self, subject_id: str, since: datetime) -> int:
         """Count pending tokens."""
         count = 0
-        now = datetime.now(UTC)
         for token in self._tokens.values():
             if (
                 token.subject_id == subject_id
                 and token.created_at >= since
                 and token.used_at is None
-                and token.expires_at > now
             ):
                 count += 1
         return count

@@ -154,6 +154,26 @@ class TestSQLAlchemyMagicLinkTokenRepository:
         assert count == 2
 
     @pytest.mark.anyio
+    async def test_expired_tokens_still_count(
+        self,
+        token_repo: SQLAlchemyMagicLinkTokenRepository,
+        subject_id: str,
+    ) -> None:
+        """Else each expiry makes room for another email to the victim."""
+        now = datetime.now(UTC)
+        await token_repo.create(
+            subject_id=subject_id,
+            token_hash="hash_expired",
+            email="test@example.com",
+            created_at=now - timedelta(minutes=30),
+            expires_at=now - timedelta(minutes=15),
+            used_at=None,
+            ip_address=None,
+        )
+
+        assert await token_repo.count_pending(subject_id, now - timedelta(hours=1)) == 1
+
+    @pytest.mark.anyio
     async def test_invalidate_all(
         self,
         token_repo: SQLAlchemyMagicLinkTokenRepository,

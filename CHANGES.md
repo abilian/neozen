@@ -50,6 +50,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- A password reset or a magic link could be requested again each time the earlier ones expired, so a limit of 3 a day sent up to 72 reset emails a day, and 3 magic links an hour up to 12. The SQL stores now count unused tokens whether expired or not, and so should the `count_pending` of a store of your own
 - The security dashboard's sign-in chart read keys the service doesn't send, so its bars were always empty
 - Two concurrent links of one social account, or two concurrent adds of one group member, could store a second row; every later lookup of it then failed
 - The SQL rate limit store kept the attempts on a key nobody tried again for ever, so sprayed account names or rotating addresses filled `login_attempts`. Attempts older than a day are now deleted, with expired locks, and a lock holds once its attempts are gone
