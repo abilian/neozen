@@ -10,6 +10,7 @@ from neozen.core.repository import (
     ClaimingRepositoryProtocol,
     DoesNotExist,
 )
+from neozen.core.single_use import TokenState, token_state
 from neozen.core.utils import ensure_utc
 
 
@@ -202,15 +203,14 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
         except DoesNotExist as e:
             raise EmailVerificationTokenNotFoundError from e
 
-        # Check if already used
-        if verification.used_at is not None:
-            raise EmailVerificationTokenNotFoundError
-
-        # Check expiration
         now = datetime.now(UTC)
-        expires_at = ensure_utc(verification.expires_at)
-        if expires_at < now:
-            raise EmailVerificationTokenExpiredError
+        match token_state(verification, now):
+            case TokenState.USED:
+                raise EmailVerificationTokenNotFoundError
+            case TokenState.EXPIRED:
+                raise EmailVerificationTokenExpiredError
+            case TokenState.USABLE:
+                pass
 
         # Of two concurrent requests, one gets through.
         if not await self.storage.claim(verification, "used_at", now):
