@@ -1,6 +1,6 @@
 # Configuration Reference
 
-`neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure` from `neozen.toml`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
+`neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure` from `neozen.toml`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
 
 ## Session Configuration
 
@@ -93,7 +93,7 @@ Neither is read from `neozen.toml`: the application builds them. See [Login Thro
 
 ## OAuth Server
 
-The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into configured services: `create_oauth_token_service(...)`, `create_authorization_endpoint(...)`, `create_id_token_generator()` and `create_discovery_metadata(base_url)`. They raise `ConfigError` unless `enabled = true`. Token and code hashes are keyed with `security.secret_key`.
+The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into configured services: `create_oauth_token_service(...)`, `create_authorization_endpoint(...)`, `create_id_token_generator()` and `create_discovery_metadata(base_url)`. They raise `ConfigError` unless `enabled = true`. Token and code hashes are keyed with `security.secret_key`, which must be at least 32 characters (`neozen serve` and the admin console refuse a shorter one too).
 
 | Setting | Default | Description |
 |---------|---------|-------------|

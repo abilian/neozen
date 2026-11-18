@@ -73,7 +73,7 @@ async def dashboard(request: Request) -> Response:
     return render_template(request, "dashboard.html", {"current_user": user})
 ```
 
-A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `login_required(redirect=False)`, for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
+A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `redirect=False` (on `login_required`, `roles_required` and `permissions_required`), for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
 
 For a sensitive action, `fresh_login_required` also wants the session to have started recently (15 minutes by default, `max_age=` to change it), and sends an older one to sign in again, then back. Your login page must then let a signed-in user sign in again rather than redirect them away:
 
@@ -157,14 +157,14 @@ Use `login_required(redirect=False)` on API routes, so a missing or expired toke
 
 Two defenses can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.
 
-- **Per address**: `rate_limit_guard` on the login route refuses an address that tries too often (429). It stops one machine guessing fast, but also every user behind a shared NAT.
+- **Per address**: `rate_limit_guard` on the login route refuses an address after too many failed attempts (429). The handler reports each outcome with `report_login`: a success doesn't count, and an attempt not reported as one counts as a failure. `NeoZenPlugin` records the outcome after the handler, so the guard needs it. It stops one machine guessing fast, but also every user behind a shared NAT.
 - **Per account**: `LockoutManager` locks an account after consecutive failures, whatever address they come from. It stops a password spray spread over many addresses. NeoZen's factors don't call it: the login handler does.
 
 ```python
 from neozen.core.security import (
     LockoutConfig, LockoutManager, RateLimitConfig, RateLimiter,
 )
-from neozen.ext.litestar import rate_limit_guard
+from neozen.ext.litestar import rate_limit_guard, report_login
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
 
 store = SQLAlchemyRateLimitStore(session_factory)
@@ -178,6 +178,7 @@ async def api_login(request: Request, data: LoginSchema) -> dict[str, str]:
     if (await lockout.is_locked(email)).is_locked:
         raise TooManyRequestsException
     subject = await authenticate(email, data.password)
+    report_login(request, success=subject is not None)
     if subject is None:
         await lockout.record_failed_attempt(email)
         raise NotAuthorizedException("Invalid email or password")

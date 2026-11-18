@@ -216,7 +216,7 @@ The migrations automatically translate async-driver URLs (`postgresql+asyncpg://
 | Environment variable | Default | Notes |
 |---|---|---|
 | `NEOZEN_DATABASE_URL` | `sqlite+aiosqlite:///data/neozen.db` | Async SQLAlchemy URL. The `_FILE` variant reads from a file. |
-| `NEOZEN_SECRET_KEY` | none | **Required**: the server refuses to start without it or with the old `change-me-in-production` placeholder. In `neozen serve` it signs the console's CSRF tokens. The `_FILE` variant reads from a file, and a path it can't read stops the server. |
+| `NEOZEN_SECRET_KEY` | none | **Required**, at least 32 characters (`openssl rand -hex 32` gives 64): the server refuses to start without it or with a shorter one, such as the old `change-me-in-production` placeholder. In `neozen serve` it signs the console's CSRF tokens. The `_FILE` variant reads from a file, and a path it can't read stops the server. |
 | `NEOZEN_BIND_HOST` | `0.0.0.0` | Bind interface for the HTTP server. |
 | `NEOZEN_BIND_PORT` | `8000` | Bind port. |
 | `NEOZEN_WORKERS` | `1` | Uvicorn worker processes. They share admin sign-ins through `NEOZEN_SESSION_DIR`; running several hosts is deferred to a future enterprise-focused release. |

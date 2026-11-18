@@ -4,6 +4,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+### Added
+
+- `report_login` in the Flask and Litestar adapters: the login handler tells the sign-in rate limit how the attempt went
+- `SignInAttempt` in `neozen.web.rate_limit`: the sign-in limit the three adapters share (check the keys, then record the outcome), for a login handler limiting per account too
+- `fresh_login_required` in the Starlette adapter, as in Flask's and Litestar's
+- `login_redirect` on the Flask and Starlette OAuth authorize handlers, as on Litestar's
+- `redirect=False` on Litestar's `roles_required` and `permissions_required`, for an API: an anonymous client gets a 401
+- `verify_hash(hasher, secret, hashed)` in `neozen.core.factors.password`: checks a hash off the event loop, an unreadable one counting as no match
+- `DEFAULT_SESSION_LIFETIME` in `neozen.core.session.service`, the 7 days every session default uses
+- `create_engine` exported from `neozen.storage.sqlalchemy`: an async engine with SQLite's foreign keys turned on
+- `AdvancingRepositoryProtocol` in `neozen.core.repository`, implemented by `NeoZenRepository.advance`: moves a counter forward only if it is still lower, decided in the database
+- `neozen.core.single_use.token_state`: whether a single-use token's record is used, expired or usable, shared by magic links and password reset
+
+### Changed
+
+- The admin console, `neozen serve` and `NeoZenFactory` refuse a secret key shorter than 32 characters, with the same message. `neozen serve` only warned, and the console accepted any key. `ServeConfig.check_secret_key()` is removed
+- `create_admin_app()` without a config reads `security.secret_key` and `database.url` from `neozen.toml` too, as `neozen serve` does
+- Flask's `rate_limit` and Litestar's `RateLimitGuard` count failed sign-ins per client address and, on Flask, per account tried; a success doesn't count. The handler reports the outcome with `report_login`. Their default action is now `"login"`, and `RateLimitGuard` needs `NeoZenPlugin`, which records the outcome after the handler
+- Starlette's `LoginRateLimitMiddleware` refuses `by_ip=False`: it limits per address only
+- Litestar's role and permission guards, and Starlette's role and permission decorators given a `redirect_url`, send an anonymous visitor to sign in instead of answering 401
+- Starlette and Litestar role and permission checks load the roles of the session's subject, not of `user.id`. `AuthBackendBase.has_any_role` and `missing_permission` are replaced by `subject_roles(session)`
+- Flask's `roles_required` and `permissions_required` without a role service ask the user's `has_role()` method, as Starlette and Litestar do
+- `has_permission` and the other authorization checks raise `ValueError` for a non-global `scope_type` without `scope_id`
+- `RecoverySessionRepository` needs `claim(session_id, field, at)`, and the recovery session model `code_tried_at`. `RecoveryInitiation.verification_required` is removed
+- The OAuth token, introspection and revocation handlers are built once, in `neozen.web.oauth.http` (`OAuthEndpoints`, `oauth_endpoints()`), for the three adapters; `in_transaction` takes a callable. Same URLs and responses
+- `RolePolicy` holds a subject's roles only during the check that sets them
+- The admin console's security policies page shows the breach check, the password history and what sign-in attempts are counted per, from the configuration
+- Removed `neozen.cli.database.DEFAULT_DB_PATH` and `neozen.serve.config.DEFAULT_DB_URL`: use `neozen.config.runtime.DEFAULT_DATABASE_URL`
+
+### Fixed
+
+- The admin console's CSV import granted the roles in its `roles` column without checking that the admin may grant them: a plain admin could import a `superuser`. Imported roles now record who granted them
+- The CSV import stored a `hashed_password` that wasn't a hash, plaintext included; it now refuses one that isn't an Argon2, bcrypt or Flask-Security hash
+- A team-scoped permission check without a team id counted the subject's roles in every team
+- A group admin could remove an owner of the group
+- `local_path` let a `next` with a tab or a newline through (`"/\t/evil.com"`), which browsers read as `//evil.com`: an open redirect after sign-in with Flask
+- With an application's own user table, Starlette and Litestar role and permission guards checked the roles of the wrong id
+- `[email.sendgrid]` and `[email.postmark]` were refused as unknown settings; configuration errors name sections as written in TOML (`[oauth_server]`, not `[oauthserver]`)
+- Password reset and account recovery never recorded the new password, so the password history they enforce was always empty
+- A password hash no hasher reads (an old scheme) gave a 500 when checking an OAuth client secret, a TOTP backup code, the password history or an admin console sign-in, and one such history row blocked every later password change of its subject
+- An admin imported with a bcrypt hash couldn't sign in to the console, which verified Argon2 only. A Flask-Security (`$fsx$`) hash is refused like a wrong password: the console has no setting for the salt
+- Two requests sending one TOTP code at the same moment could both pass. With NeoZen's SQLAlchemy repository the accepted step is now recorded by a conditional update; a repository of the application's own gets the same by implementing `advance` (`AdvancingRepositoryProtocol`)
+- Two concurrent completions of one account recovery both changed the password, and concurrent guesses of the emailed code all got a try
+- Concurrent wrong TOTP codes could all be checked before any was counted against the attempt limit; an attempt is now counted before its code is checked
+- An account recovery could be completed for a disabled subject, and a password reset link was sent to one. `PasswordResetService` takes `active_attribute` (`is_active` by default, `None` to skip), as `PasswordFactor` does, and answers a disabled account as it answers an unknown address
+- Starlette's `LoginRateLimitMiddleware` with `by_ip=False` gave a 500 on every sign-in
+- `prompt=login` or `max_age` from a visitor not signed in sent them to sign in only to refuse the request after
+- With HIBP checking turned off, a password policy given a breach checker still called it
+- `neozen client create` and `rotate-secret` printed the secret before storing it; a failed commit left the user with a secret that didn't work. A failed commit also leaked the CLI's database connection
+- An LDAP search matching several entries was reported as a connection error
+
 ## [0.10.0rc1] - 2026-11-18
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.

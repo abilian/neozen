@@ -58,6 +58,8 @@ After enrollment, verify TOTP codes during login:
 valid = await factor.authenticate(user, code="123456")
 ```
 
+A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own does the same if it implements `advance` (`neozen.core.repository.AdvancingRepositoryProtocol`); without it, both may pass.
+
 ## Backup Codes
 
 If a user loses their authenticator, they can use a backup code:

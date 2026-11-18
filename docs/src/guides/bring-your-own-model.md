@@ -117,6 +117,8 @@ SELECT count(*) FROM subjects WHERE hashed_password LIKE '$fsx$%';
 
 At zero, you can drop `SECURITY_PASSWORD_SALT` and `FlaskSecurityHasher`. Until then, the timing difference described for bcrypt above applies to these accounts too.
 
+NeoZen's admin console doesn't read these hashes: it has no setting for the salt, so it refuses an admin whose hash is still `$fsx$` as it refuses a wrong password. Sign in once through your application, which rewrites the hash, or set a new password, before using the console.
+
 ### For `TOTPFactor`
 
 | Field | Type | Used For |
