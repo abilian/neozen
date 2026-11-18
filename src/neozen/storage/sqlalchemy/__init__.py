@@ -13,7 +13,7 @@ from __future__ import annotations
 import importlib
 from typing import TYPE_CHECKING, Any
 
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.base import Base, create_engine
 
 if TYPE_CHECKING:
     from neozen.storage.sqlalchemy.factories import (
@@ -92,6 +92,7 @@ __all__ = [
     "SessionServiceFactory",
     "Subject",
     "SubjectRepository",
+    "create_engine",
     "create_subject_loader",
     "get_email_verification_token_repository",
     "get_session_repository",

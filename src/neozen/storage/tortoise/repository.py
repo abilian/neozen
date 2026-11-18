@@ -63,7 +63,7 @@ class TortoiseRepository[ModelT: Model]:
         return obj
 
     async def claim(self, obj: ModelT, field: str, value: typing.Any) -> bool:
-        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
         updated = await self.model_type.filter(
             pk=obj.pk, **{f"{field}__isnull": True}
         ).update(**{field: value})

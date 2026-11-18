@@ -17,14 +17,16 @@ import peewee
 import pytest
 from databases import Database
 from sqlalchemy import DateTime, String
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import NullPool
 from tortoise import Tortoise, fields
 from tortoise.models import Model as TortoiseModel
 
 from neozen.core.repository import DoesNotExist
 from neozen.storage.peewee import PeeweeRepository
 from neozen.storage.sql import SQLRepository
+from neozen.storage.sqlalchemy.base import create_engine
 from neozen.storage.sqlalchemy.repositories import NeoZenRepository
 from neozen.storage.tortoise import TortoiseRepository
 
@@ -40,7 +42,9 @@ class SQLAlchemyTicket(_Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(64))
-    used_at: Mapped[datetime | None] = mapped_column(DateTime(), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class SQLAlchemyTickets(NeoZenRepository[SQLAlchemyTicket]):
@@ -92,24 +96,25 @@ class TortoiseTickets(TortoiseRepository[TortoiseTicket]):
 
 @pytest.fixture(params=["sqlalchemy", "sql", "peewee", "tortoise"])
 async def repository(
-    request: pytest.FixtureRequest, tmp_path: Path
+    request: pytest.FixtureRequest, tmp_path: Path, database_url: str
 ) -> AsyncIterator[Any]:
+    """SQLAlchemy and `databases` on the test database; the others on SQLite."""
     path = tmp_path / "contract.db"
-    if request.param == "sqlalchemy":
-        engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    if request.param in {"sqlalchemy", "sql"}:
+        if request.param == "sql" and database_url.startswith("mysql"):
+            pytest.skip("SQLRepository: SQLite and PostgreSQL only (RETURNING)")
+        engine = create_engine(database_url, poolclass=NullPool)
         async with engine.begin() as connection:
             await connection.run_sync(_Base.metadata.create_all)
-        async with AsyncSession(engine, expire_on_commit=False) as session:
-            yield SQLAlchemyTickets(session=session)
+        if request.param == "sqlalchemy":
+            async with AsyncSession(engine, expire_on_commit=False) as session:
+                yield SQLAlchemyTickets(session=session)
+        else:
+            database = Database(database_url)
+            await database.connect()
+            yield SQLTickets(database)
+            await database.disconnect()
         await engine.dispose()
-    elif request.param == "sql":
-        database = Database(f"sqlite+aiosqlite:///{path}")
-        await database.connect()
-        await database.execute(
-            "CREATE TABLE tickets (id TEXT PRIMARY KEY, name TEXT, used_at TEXT)"
-        )
-        yield SQLTickets(database)
-        await database.disconnect()
     elif request.param == "peewee":
         db = peewee.SqliteDatabase(str(path), thread_safe=True)
         _peewee_db.initialize(db)

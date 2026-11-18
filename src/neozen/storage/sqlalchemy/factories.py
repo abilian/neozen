@@ -6,10 +6,14 @@ solving the integration challenge between stateless core services and
 session-per-request database patterns.
 
 Example usage:
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from neozen.storage.sqlalchemy import SessionServiceFactory, RoleServiceFactory
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from neozen.storage.sqlalchemy import (
+        RoleServiceFactory,
+        SessionServiceFactory,
+        create_engine,
+    )
 
-    engine = create_async_engine("sqlite+aiosqlite:///app.db")
+    engine = create_engine("sqlite+aiosqlite:///app.db")
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     session_service = SessionServiceFactory(session_factory, secret_key="...")
@@ -35,7 +39,11 @@ from sqlalchemy.ext.asyncio import async_scoped_session
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import RoleAssignmentModelProtocol, RoleService
-from neozen.core.session.service import SessionError, SessionService
+from neozen.core.session.service import (
+    DEFAULT_SESSION_LIFETIME,
+    SessionError,
+    SessionService,
+)
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Session, Subject
 from neozen.storage.sqlalchemy.repositories import (
@@ -84,7 +92,7 @@ def session_service(
     session: AsyncSession,
     secret_key: str,
     *,
-    lifetime: timedelta = timedelta(days=7),
+    lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
     inactivity_timeout: timedelta | None = None,
 ) -> SessionService[Any]:
     """A `SessionService` on the SQLAlchemy repository, in one session.
@@ -94,9 +102,7 @@ def session_service(
     `SessionServiceFactory` opens a session per call instead. Nothing is
     committed: the caller commits.
     """
-    # SessionService isn't generic over its storage yet (planned for 0.10).
     repo = SessionRepository(session=session)
-    # pyrefly: ignore [bad-specialization]
     return SessionService(
         storage=repo,
         hash_key=secret_key,
@@ -117,7 +123,7 @@ class SessionServiceFactory:
         session_factory: async_sessionmaker,
         secret_key: str,
         *,
-        lifetime: timedelta = timedelta(days=7),
+        lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
         inactivity_timeout: timedelta | None = None,
     ) -> None:
         """Initialize the factory.

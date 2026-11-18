@@ -21,12 +21,26 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Engine,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    create_engine,
+    inspect,
+    text,
+)
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import NullPool
 
 # Ensure all model modules are imported so Base.metadata sees every table
 import neozen.storage.sqlalchemy  # noqa: F401  side-effect: registers every table
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.base import Base, create_engine as neozen_engine
 from neozen.storage.sqlalchemy.schema import (
     MIGRATIONS,
     SCHEMA_REVISION,
@@ -41,16 +55,17 @@ ALEMBIC_INI = REPO_ROOT / "alembic.ini"
 
 
 @pytest.fixture
-def alembic_db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Point alembic at a fresh on-disk SQLite DB for the test.
+def alembic_db_url(
+    async_url: str, sync_url: str, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """Point alembic at an empty database: SQLite, or the test server."""
+    monkeypatch.setenv("NEOZEN_DATABASE_URL", async_url)
+    return sync_url
 
-    Uses on-disk (not :memory:) so the alembic process — which opens
-    its own engine — can see the same DB.
-    """
-    db_path = tmp_path / "alembic_test.db"
-    url = f"sqlite:///{db_path}"
-    monkeypatch.setenv("NEOZEN_DATABASE_URL", url)
-    return url
+
+def _engine(url: str) -> Engine:
+    """No pool: the server's next test drops every table."""
+    return create_engine(url, poolclass=NullPool)
 
 
 @pytest.fixture
@@ -63,7 +78,7 @@ class TestBaselineUpgrade:
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
         command.upgrade(alembic_cfg, "head")
-        engine = create_engine(alembic_db_url)
+        engine = _engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         # alembic bookkeeping + at least the core tables
         assert VERSION_TABLE in tables
@@ -71,19 +86,12 @@ class TestBaselineUpgrade:
         assert "sessions" in tables
 
     def test_baseline_matches_create_all(
-        self, alembic_db_url: str, alembic_cfg: Config, tmp_path: Path
+        self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
-        # Run alembic on the test DB
         command.upgrade(alembic_cfg, "head")
-        alembic_engine = create_engine(alembic_db_url)
-        alembic_tables = set(inspect(alembic_engine).get_table_names())
+        alembic_tables = set(inspect(_engine(alembic_db_url)).get_table_names())
         alembic_tables.discard(VERSION_TABLE)
-
-        # Run create_all on a parallel DB
-        create_all_db = tmp_path / "create_all.db"
-        ca_engine = create_engine(f"sqlite:///{create_all_db}")
-        Base.metadata.create_all(bind=ca_engine)
-        create_all_tables = set(inspect(ca_engine).get_table_names())
+        create_all_tables = set(Base.metadata.tables)
 
         assert alembic_tables == create_all_tables, (
             f"only in alembic: {alembic_tables - create_all_tables}, "
@@ -96,7 +104,7 @@ class TestBaselineUpgrade:
         command.upgrade(alembic_cfg, "head")
         # Running again should succeed without changes
         command.upgrade(alembic_cfg, "head")
-        engine = create_engine(alembic_db_url)
+        engine = _engine(alembic_db_url)
         assert "subjects" in set(inspect(engine).get_table_names())
 
 
@@ -107,7 +115,7 @@ class TestBaselineDowngrade:
         command.upgrade(alembic_cfg, "head")
         command.downgrade(alembic_cfg, "base")
 
-        engine = create_engine(alembic_db_url)
+        engine = _engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         # the version table stays (Alembic's bookkeeping)
         assert tables <= {VERSION_TABLE}
@@ -119,7 +127,7 @@ class TestBaselineDowngrade:
         command.downgrade(alembic_cfg, "base")
         command.upgrade(alembic_cfg, "head")
 
-        engine = create_engine(alembic_db_url)
+        engine = _engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         assert "subjects" in tables
         assert VERSION_TABLE in tables
@@ -153,7 +161,7 @@ class TestBaselineMetadata:
 
 
 def _code_columns(url: str) -> dict[str, dict]:
-    engine = create_engine(url)
+    engine = _engine(url)
     return {
         c["name"]: c for c in inspect(engine).get_columns("oauth_authorization_codes")
     }
@@ -164,7 +172,7 @@ class TestOAuthSchemaRevision:
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
         command.upgrade(alembic_cfg, "head")
-        tables = set(inspect(create_engine(alembic_db_url)).get_table_names())
+        tables = set(inspect(_engine(alembic_db_url)).get_table_names())
         assert {"oauth_clients", "oauth_authorization_codes"} <= tables
         columns = _code_columns(alembic_db_url)
         assert "nonce" in columns
@@ -174,21 +182,24 @@ class TestOAuthSchemaRevision:
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
         """OAuth tables made by create_all before 0.9, stamped at the baseline."""
-        engine = create_engine(alembic_db_url)
+        engine = _engine(alembic_db_url)
         codes = Base.metadata.tables["oauth_authorization_codes"]
         Base.metadata.create_all(
             engine, tables=[t for t in Base.metadata.sorted_tables if t is not codes]
         )
-        with engine.begin() as conn:
-            conn.exec_driver_sql(
-                "CREATE TABLE oauth_authorization_codes ("
-                " code VARCHAR(64) PRIMARY KEY,"
-                " client_id VARCHAR REFERENCES oauth_clients (client_id),"
-                " subject_id VARCHAR(128) NOT NULL, expires_at DATETIME NOT NULL,"
-                " response_type VARCHAR(128) NOT NULL, redirect_uri TEXT,"
-                " scope TEXT NOT NULL, code_challenge VARCHAR(128) NOT NULL,"
-                " code_challenge_method VARCHAR(128) NOT NULL)"
-            )
+        Table(
+            "oauth_authorization_codes",
+            MetaData(),
+            Column("code", String(64), primary_key=True),
+            Column("client_id", String(64)),
+            Column("subject_id", String(128), nullable=False),
+            Column("expires_at", DateTime(), nullable=False),
+            Column("response_type", String(128), nullable=False),
+            Column("redirect_uri", Text()),
+            Column("scope", Text(), nullable=False),
+            Column("code_challenge", String(128), nullable=False),
+            Column("code_challenge_method", String(128), nullable=False),
+        ).create(engine)
         command.stamp(alembic_cfg, "1_0_baseline")
 
         command.upgrade(alembic_cfg, "head")
@@ -208,29 +219,29 @@ class TestPrepareSchema:
         )
 
     def test_new_database_is_stamped_and_stays_upgradable(
-        self, alembic_db_url: str, alembic_cfg: Config
+        self, alembic_db_url: str, alembic_cfg: Config, async_url: str
     ) -> None:
-        anyio.run(prepare_schema, _async_engine(alembic_db_url))
+        anyio.run(prepare_schema, _async_engine(async_url))
 
         command.upgrade(alembic_cfg, "head")  # a no-op, not a clash
 
         assert _revision(alembic_db_url) == SCHEMA_REVISION
 
     def test_database_at_an_older_revision_is_refused(
-        self, alembic_db_url: str, alembic_cfg: Config
+        self, alembic_db_url: str, alembic_cfg: Config, async_url: str
     ) -> None:
         command.upgrade(alembic_cfg, "1_0_baseline")
 
         with pytest.raises(SchemaOutOfDateError, match="neozen db upgrade"):
-            anyio.run(prepare_schema, _async_engine(alembic_db_url))
+            anyio.run(prepare_schema, _async_engine(async_url))
 
 
 def _async_engine(url: str) -> AsyncEngine:
-    return create_async_engine(url.replace("sqlite://", "sqlite+aiosqlite://"))
+    return neozen_engine(url, poolclass=NullPool)
 
 
 def _revision(url: str) -> str | None:
-    with create_engine(url).connect() as conn:
+    with _engine(url).connect() as conn:
         return current_revision(conn)
 
 
@@ -238,24 +249,25 @@ def test_0_9_0_database_gets_the_rate_limit_locks_table(
     alembic_db_url: str, alembic_cfg: Config
 ) -> None:
     command.upgrade(alembic_cfg, "0_9_oauth_schema")
-    with create_engine(alembic_db_url).begin() as conn:
+    with _engine(alembic_db_url).begin() as conn:
         conn.exec_driver_sql("DROP TABLE rate_limit_locks")  # as in 0.9.0
 
     command.upgrade(alembic_cfg, "head")
 
-    assert (
-        "rate_limit_locks" in inspect(create_engine(alembic_db_url)).get_table_names()
-    )
+    assert "rate_limit_locks" in inspect(_engine(alembic_db_url)).get_table_names()
 
 
 def _add_subjects(url: str, *emails: str) -> None:
-    with create_engine(url).begin() as conn:
+    """Raw SQL: the `Email` column type would lowercase them."""
+    with _engine(url).begin() as conn:
         for i, email in enumerate(emails):
-            conn.exec_driver_sql(
-                "INSERT INTO subjects (id, email, is_active, is_verified, totp_enabled, "
-                "created_at, updated_at) VALUES (?, ?, 1, 0, 0, '2026-01-01', "
-                "'2026-01-01')",
-                (f"s{i}", email),
+            conn.execute(
+                text(
+                    "INSERT INTO subjects (id, email, is_active, is_verified, "
+                    "totp_enabled, created_at, updated_at) VALUES (:id, :email, "
+                    "TRUE, FALSE, FALSE, '2026-01-01', '2026-01-01')"
+                ),
+                {"id": f"s{i}", "email": email},
             )
 
 
@@ -267,7 +279,7 @@ def test_upgrade_lowercases_subject_emails(
 
     command.upgrade(alembic_cfg, "head")
 
-    with create_engine(alembic_db_url).connect() as conn:
+    with _engine(alembic_db_url).connect() as conn:
         emails = conn.exec_driver_sql("SELECT email FROM subjects").scalars()
         assert sorted(emails) == ["alice@example.com", "bob@example.com"]
 
@@ -276,8 +288,49 @@ def test_upgrade_stops_on_emails_differing_by_case(
     alembic_db_url: str, alembic_cfg: Config
 ) -> None:
     command.upgrade(alembic_cfg, "0_10_oauth_client_options")
+    if _engine(alembic_db_url).dialect.name == "mysql":
+        # Its collation ignores case: the unique index refuses the second.
+        with pytest.raises(IntegrityError):
+            _add_subjects(alembic_db_url, "Alice@example.com", "alice@example.com")
+        return
     _add_subjects(alembic_db_url, "Alice@example.com", "alice@example.com")
 
     with pytest.raises(RuntimeError, match=r"alice@example\.com"):
         command.upgrade(alembic_cfg, "head")
     assert _revision(alembic_db_url) == "0_10_oauth_client_options"
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "previous", "column_type"),
+    [
+        ("subjects", "totp_last_counter", "0_10_lowercase_emails", Integer),
+        ("oauth_authorization_codes", "used_at", "0_10_oauth_timezones", DateTime),
+    ],
+)
+def test_upgrade_adds_a_missing_column(
+    alembic_db_url: str,
+    alembic_cfg: Config,
+    table: str,
+    column: str,
+    previous: str,
+    column_type: type,
+) -> None:
+    """A database from before the column: the baseline would create it."""
+    command.upgrade(alembic_cfg, "head")
+    with _engine(alembic_db_url).begin() as conn:
+        conn.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN {column}")
+    command.stamp(alembic_cfg, previous)
+
+    command.upgrade(alembic_cfg, "head")
+
+    engine = _engine(alembic_db_url)
+    added = {c["name"]: c for c in inspect(engine).get_columns(table)}[column]
+    assert isinstance(added["type"], column_type)
+    assert added["nullable"]
+    if column_type is DateTime:
+        # SQLite and MariaDB have one datetime type, without a time zone.
+        assert added["type"].timezone == (engine.dialect.name == "postgresql")
+
+    command.downgrade(alembic_cfg, previous)
+
+    assert column not in {c["name"] for c in inspect(engine).get_columns(table)}

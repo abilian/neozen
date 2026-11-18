@@ -29,6 +29,9 @@ class SQLRepository[Model: DataclassInstance]:
     The user must define the table name and column mappings.
 
     Implements RepositoryProtocol for async database access.
+
+    Supports SQLite 3.35+ and PostgreSQL only: `claim` and `delete` use
+    `RETURNING`, which MariaDB has for DELETE only and MySQL not at all.
     """
 
     model_type: type[Model]
@@ -155,7 +158,7 @@ class SQLRepository[Model: DataclassInstance]:
         return obj
 
     async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
-        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
         [column] = self._columns([field])
         query = (
             f"UPDATE {self.table_name} SET {column} = :value"  # noqa: S608  # ken: names checked by _columns

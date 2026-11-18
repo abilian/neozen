@@ -27,9 +27,6 @@ class Base(CommonTableAttributes, DeclarativeBase):
     registry = neozen_registry
 
 
-__all__ = ["Base", "neozen_registry"]
-
-
 def _enable_sqlite_foreign_keys(connection: typing.Any, _: typing.Any) -> None:
     cursor = connection.cursor()
     cursor.execute("PRAGMA foreign_keys=ON")
@@ -46,3 +43,6 @@ def create_engine(url: str, **options: typing.Any) -> AsyncEngine:
     if engine.dialect.name == "sqlite":
         event.listen(engine.sync_engine, "connect", _enable_sqlite_foreign_keys)
     return engine
+
+
+__all__ = ["Base", "create_engine", "neozen_registry"]

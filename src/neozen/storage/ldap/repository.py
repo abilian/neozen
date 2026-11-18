@@ -7,9 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from neozen.core.repository import DoesNotExist
+from neozen.core.repository import DoesNotExist, RepositoryError
 from neozen.storage.ldap.connection import (
-    LDAPConnectionError,
     bind_async,
     search_async,
     unbind_async,
@@ -129,7 +128,7 @@ class LDAPSubjectRepository:
         # their own `mail` take over the account they copied it from.
         if len(results) > 1:
             msg = f"Several LDAP entries match {sorted(filters)}"
-            raise LDAPConnectionError(msg)
+            raise RepositoryError(msg)
         return results[0]
 
     async def get_many_by(
@@ -167,13 +166,6 @@ class LDAPSubjectRepository:
         msg = (
             "LDAPSubjectRepository is read-only. Subclass and override "
             "create() to add write support."
-        )
-        raise NotImplementedError(msg)
-
-    async def claim(self, obj: LDAPSubject, field: str, value: Any) -> bool:
-        msg = (
-            "LDAPSubjectRepository is read-only. Subclass and override "
-            "claim() to add write support."
         )
         raise NotImplementedError(msg)
 

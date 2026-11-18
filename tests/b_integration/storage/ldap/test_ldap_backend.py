@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from ldap3 import MOCK_SYNC, OFFLINE_SLAPD_2_4, Connection, Server
 
-from neozen.core.repository import DoesNotExist
+from neozen.core.repository import DoesNotExist, RepositoryError
 from neozen.storage.ldap import (
     LDAPAttributeMap,
     LDAPConfig,
@@ -224,6 +224,14 @@ class TestLDAPSubjectRepository:
     async def test_get_unknown_raises(self, repository: LDAPSubjectRepository) -> None:
         with pytest.raises(DoesNotExist):
             await repository.get_one_by(email="ghost@example.com")
+
+    @pytest.mark.anyio
+    async def test_several_matches_raise(
+        self, repository: LDAPSubjectRepository
+    ) -> None:
+        """A repository error, not a failed connection."""
+        with pytest.raises(RepositoryError, match="Several LDAP entries"):
+            await repository.get_one_by(objectClass="inetOrgPerson")
 
     @pytest.mark.anyio
     async def test_get_many_by_no_filter(

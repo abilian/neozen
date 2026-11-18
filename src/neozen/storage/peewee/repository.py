@@ -121,7 +121,7 @@ class PeeweeRepository[Model: peewee.Model]:
         return await self._run_sync(_update)
 
     async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
-        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
 
         def _claim() -> int:
             column = getattr(self.model_type, field)
