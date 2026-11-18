@@ -60,6 +60,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The plain-SQL repository (`databases`) failed on PostgreSQL for `get_many_by(offset=...)` without a limit: it sent SQLite's `LIMIT -1`. The limit and offset are now bound parameters, and its tests run on PostgreSQL too
 - Type checkers refused `SessionService` and `OAuthClientService` on NeoZen's own SQLAlchemy repositories: the SQL `Session` and `OAuthClient` don't derive from `SessionModel` and `OAuthClientModel`. Those are now protocols, which the SQL models satisfy; a class deriving from them still works, but they no longer derive from `NeoZenModel`
 - `TOTPFactor`'s default attempt limit counted per factor, and applications build one per request, so it never locked anyone out. The default count is now shared by the process
+- A stored TOTP secret under 112 bits raised a bare `ValueError` at sign-in with pyotp 2.12, which refuses short secrets; one not in base32 did with any version. `TOTPFactor` now raises `UnusableTOTPSecretError`, an `InvalidTOTPCodeError`, whatever pyotp's version
 
 ## [0.10.0rc1] - 2026-11-18
 

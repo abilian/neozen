@@ -60,6 +60,8 @@ valid = await factor.authenticate(user, code="123456")
 
 A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own does the same if it implements `advance` (`neozen.core.repository.AdvancingRepositoryProtocol`); without it, both may pass.
 
+A stored secret that isn't base32, or is under 112 bits once decoded (NIST SP 800-63B), raises `UnusableTOTPSecretError`, whatever the code. The secrets NeoZen generates are 160 bits; a shorter one can only come from elsewhere, such as a migration from another system. The error is an `InvalidTOTPCodeError`, so a handler of wrong codes refuses it too; catch it first to tell the user to set up TOTP again.
+
 ## Backup Codes
 
 If a user loses their authenticator, they can use a backup code:

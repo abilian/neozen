@@ -9,6 +9,7 @@ Implements RFC 6238 TOTP with:
 from __future__ import annotations
 
 import base64
+import binascii
 import io
 import secrets
 import typing
@@ -43,8 +44,23 @@ class TOTPNotEnabledError(TOTPError):
 class InvalidTOTPCodeError(TOTPError):
     """Raised when a TOTP code is invalid."""
 
+    def __init__(self, message: str = "Invalid TOTP code") -> None:
+        super().__init__(message)
+
+
+# NIST SP 800-63B-4 §3.1.4: 112 bits. pyotp 2.12 refuses shorter secrets too.
+_MIN_SECRET_BYTES = 14
+
+
+class UnusableTOTPSecretError(InvalidTOTPCodeError):
+    """Raised when the stored secret is not base32 or under 112 bits.
+
+    No code can be checked against it: the subject must set up TOTP again.
+    An `InvalidTOTPCodeError`, so a handler of wrong codes refuses it too.
+    """
+
     def __init__(self) -> None:
-        super().__init__("Invalid TOTP code")
+        super().__init__("This account's TOTP secret is unusable; set up TOTP again")
 
 
 class InvalidBackupCodeError(TOTPError):
@@ -217,7 +233,19 @@ class TOTPFactor[S: TOTPSubjectModel]:
         return self._pyotp.random_base32()
 
     def _get_totp(self, secret: str) -> typing.Any:
-        """Create a TOTP instance for the given secret."""
+        """Create a TOTP instance for the given secret.
+
+        Raises:
+            UnusableTOTPSecretError: If the secret is not base32 or too short,
+                whatever pyotp's version accepts.
+        """
+        padded = secret + "=" * (-len(secret) % 8)
+        try:
+            decoded = base64.b32decode(padded, casefold=True)
+        except binascii.Error:
+            raise UnusableTOTPSecretError from None
+        if len(decoded) < _MIN_SECRET_BYTES:
+            raise UnusableTOTPSecretError
         return self._pyotp.TOTP(
             secret,
             digits=self.config.digits,
@@ -318,6 +346,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
         Raises:
             TOTPError: If no enrollment is pending.
             InvalidTOTPCodeError: If the code is invalid.
+            UnusableTOTPSecretError: If the stored secret is under 112 bits.
 
         """
         if subject.totp_secret is None:
@@ -385,6 +414,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
         Raises:
             TOTPNotEnabledError: If TOTP is not enabled.
             InvalidTOTPCodeError: If the code is invalid.
+            UnusableTOTPSecretError: If the stored secret is under 112 bits.
 
         """
         if not subject.totp_enabled or subject.totp_secret is None:
@@ -574,6 +604,8 @@ __all__ = [
     "TOTPEnrollmentResult",
     "TOTPError",
     "TOTPFactor",
+    "TOTPLockedError",
     "TOTPNotEnabledError",
     "TOTPSubjectModel",
+    "UnusableTOTPSecretError",
 ]

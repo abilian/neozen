@@ -24,6 +24,7 @@ from neozen.core.factors.totp import (
     TOTPLockedError,
     TOTPNotEnabledError,
     TOTPSubjectModel,
+    UnusableTOTPSecretError,
 )
 from neozen.core.security.lockout import LockoutConfig, LockoutManager
 from neozen.core.security.rate_limit_store import (
@@ -387,6 +388,31 @@ class TestAuthenticate:
 
         with pytest.raises(TOTPLockedError):
             await per_request().authenticate(subject, pyotp.TOTP(secret).now())
+
+    @pytest.mark.parametrize(
+        "secret",
+        ["JBSWY3DPEHPK3PXP", "not base32!"],
+        ids=["80 bits", "not base32"],
+    )
+    async def test_an_unusable_secret_is_refused_like_a_wrong_code(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        totp_factor: TOTPFactor[MockTOTPSubject],
+        secret: str,
+    ) -> None:
+        subject = await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+
+        with pytest.raises(UnusableTOTPSecretError) as refused:
+            await totp_factor.authenticate(subject, "123456")
+
+        assert isinstance(refused.value, InvalidTOTPCodeError)
+        assert "set up TOTP again" in str(refused.value)
 
     async def test_concurrent_wrong_codes_stop_at_the_limit(
         self, subject_storage: MockStorage[MockTOTPSubject]
