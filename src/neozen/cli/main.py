@@ -33,7 +33,7 @@ def create_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  neozen subject create -e user@example.com -p secret
+  neozen subject create -e user@example.com
   neozen subject list
   neozen client create --name myapp -r https://app.com/callback -c
   neozen client list
@@ -103,10 +103,12 @@ def _add_subject_command(subparsers: _Subparsers) -> None:
         help="Email address for the subject",
     )
     subject_create.add_argument(
-        "--password",
-        "-p",
-        help="Password (will prompt if not provided)",
+        "--password-stdin",
+        action="store_true",
+        help="Read the password from standard input (prompted otherwise)",
     )
+    # Refused with a pointer: a password in argv shows in history and `ps`.
+    subject_create.add_argument("--password", "-p", help=argparse.SUPPRESS)
     subject_create.add_argument(
         "--username",
         "-u",

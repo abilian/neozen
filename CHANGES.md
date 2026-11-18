@@ -42,6 +42,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `RegistrationEndpoint` registers clients for `authorization_code` and `refresh_token` only, unless `allowed_grant_types` says otherwise: with `client_credentials`, whoever registers gets tokens of their own. An empty `allowed_grant_types`, `default_grant_types` or `allowed_scopes` now allows nothing instead of the defaults
 - `scim.User.active` is `None` when a request leaves it out; the service stores `True` for a new user and keeps the stored value on a replace
 - Removed `ConsentService`, `ConsentRepository` and `ConsentRecord`: the authorization endpoint never read their records, so revoking consent through them changed nothing. Use `OAuthClientService.revoke_grant`
+- `neozen subject create` no longer takes `--password`/`-p`, which put the password in the shell history and `ps`: it asks for the password, or reads it from standard input with `--password-stdin`. The password must meet the default `PasswordPolicy`, as reset, recovery and the console's own password change require
 
 ### Fixed
 

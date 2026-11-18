@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
 
 from neozen.cli.main import main
 
 from .conftest import run_json
 
+PASSWORD = "Correct-Horse-9"
 
-def test_create_then_list(capsys: pytest.CaptureFixture[str]) -> None:
-    assert (
-        main(["subject", "create", "-e", "Alice@Example.com", "-p", "pw", "-u", "Al"])
-        == 0
-    )
+
+@pytest.fixture
+def create(monkeypatch: pytest.MonkeyPatch):
+    """`neozen subject create ... --password-stdin`, the password piped in."""
+
+    def run(*args: str, password: str = PASSWORD) -> int:
+        monkeypatch.setattr("sys.stdin", io.StringIO(f"{password}\n"))
+        return main(["subject", "create", *args, "--password-stdin"])
+
+    return run
+
+
+def test_create_then_list(capsys: pytest.CaptureFixture[str], create) -> None:
+    assert create("-e", "Alice@Example.com", "-u", "Al") == 0
     assert "Subject created successfully!" in capsys.readouterr().out
 
     [alice] = run_json(capsys, "subject", "list")["subjects"]
@@ -31,22 +43,38 @@ def test_create_then_list(capsys: pytest.CaptureFixture[str]) -> None:
     ],
 )
 def test_a_taken_email_or_username_is_refused(
-    capsys: pytest.CaptureFixture[str], second: list[str], message: str
+    capsys: pytest.CaptureFixture[str], create, second: list[str], message: str
 ) -> None:
-    main(["subject", "create", "-e", "alice@example.com", "-p", "pw", "-u", "al"])
+    create("-e", "alice@example.com", "-u", "al")
 
-    assert main(["subject", "create", *second, "-p", "pw"]) == 1
+    assert create(*second) == 1
     assert message in capsys.readouterr().out
     assert len(run_json(capsys, "subject", "list")["subjects"]) == 1
 
 
-def test_an_address_without_at_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["subject", "create", "-e", "alice", "-p", "pw"]) == 1
+def test_an_address_without_at_is_refused(
+    capsys: pytest.CaptureFixture[str], create
+) -> None:
+    assert create("-e", "alice") == 1
     assert "Invalid email" in capsys.readouterr().out
 
 
+def test_a_weak_password_is_refused(capsys: pytest.CaptureFixture[str], create) -> None:
+    assert create("-e", "alice@example.com", password="pw") == 1
+    assert "at least 8 characters" in capsys.readouterr().out
+
+
+def test_a_password_in_the_command_line_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It would show in the shell history and in `ps`."""
+    assert main(["subject", "create", "-e", "alice@example.com", "-p", PASSWORD]) == 2
+    assert "--password-stdin" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
-    ("typed", "status"), [(["pw", "pw"], 0), (["pw", "typo"], 1), (["", ""], 1)]
+    ("typed", "status"),
+    [([PASSWORD, PASSWORD], 0), ([PASSWORD, "typo"], 1), (["", ""], 1)],
 )
 def test_the_password_is_prompted_twice(
     monkeypatch: pytest.MonkeyPatch, typed: list[str], status: int
@@ -57,11 +85,13 @@ def test_the_password_is_prompted_twice(
     assert main(["subject", "create", "-e", "alice@example.com"]) == status
 
 
-def test_the_table_lists_every_subject(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_table_lists_every_subject(
+    capsys: pytest.CaptureFixture[str], create
+) -> None:
     main(["subject", "list"])
     assert "(No subjects found)" in capsys.readouterr().out
 
-    main(["subject", "create", "-e", "alice@example.com", "-p", "pw"])
+    create("-e", "alice@example.com")
     main(["subject", "list"])
 
     out = capsys.readouterr().out

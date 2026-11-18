@@ -6,11 +6,17 @@ import argparse
 import getpass
 import json
 import secrets
+import sys
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.database import in_session
+from neozen.core.factors.password_policy import (
+    PasswordPolicy,
+    PasswordPolicyValidator,
+    PasswordPolicyViolation,
+)
 
 
 async def _create_subject(
@@ -85,14 +91,21 @@ async def _list_subjects(session: AsyncSession, output_format: str) -> list[dict
 def create(args: argparse.Namespace) -> int:
     """Create a new subject."""
     email = args.email
-    password = args.password
     username = args.username
 
-    # Prompt for password if not provided
-    if not password:
+    if args.password is not None:
+        print(
+            "Error: a password in the command line shows in the shell history "
+            "and in `ps`. Pipe it in with --password-stdin, or leave it out to "
+            "be asked for it.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.password_stdin:
+        password = sys.stdin.readline().rstrip("\n")
+    else:
         password = getpass.getpass("Password: ")
-        confirm = getpass.getpass("Confirm password: ")
-        if password != confirm:
+        if getpass.getpass("Confirm password: ") != password:
             print("Error: Passwords do not match.")
             return 1
 
@@ -107,8 +120,9 @@ def create(args: argparse.Namespace) -> int:
 
     async def run(session: AsyncSession) -> int:
         try:
+            await PasswordPolicyValidator(PasswordPolicy()).validate(password)
             result = await _create_subject(session, email, password, username)
-        except ValueError as e:
+        except (PasswordPolicyViolation, ValueError) as e:
             print(f"Error: {e}")
             return 1
         print("Subject created successfully!")
