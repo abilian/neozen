@@ -50,9 +50,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers
+- `EndSessionEndpoint` takes the signed-in subject as `subject_id`, and skips the logout confirmation only for an `id_token_hint` issued to that subject. Without it, every logout asks for confirmation
 
 ### Fixed
 
+- Any `id_token_hint` NeoZen had signed skipped the logout confirmation, whoever it was issued to: a site could log anyone out with a link carrying a hint from its own account
 - A token, introspection or revocation request could authenticate the client twice, with HTTP Basic and a `client_secret` in the body; RFC 6749 §2.3 allows one method per request, and it is now `invalid_client`. The registered `token_endpoint_auth_method` is still not enforced: either way of sending the secret is accepted
 - Any confidential client, an anonymously registered one included, could introspect any token and read its subject and scopes
 - `neozen data dump` and `restore` kept 3 tables of 26 and dropped `created_at`, so a restored database lost passkeys, backup codes, social accounts, OAuth clients and groups; passkey-only users were locked out

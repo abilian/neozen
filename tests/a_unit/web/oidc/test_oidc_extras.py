@@ -525,12 +525,26 @@ class TestLogoutConfirmation:
         result = await self._endpoint(client_service, keys)({})
         assert result.require_confirmation
 
-    async def test_verified_hint_even_expired_skips_it(
+    async def test_the_users_own_hint_even_expired_skips_it(
         self, client_service: OAuthClientService[MockClient], keys: InMemoryKeyManager
     ) -> None:
         hint = await self._hint(keys, "client-1")
-        result = await self._endpoint(client_service, keys)({"id_token_hint": hint})
+        endpoint = self._endpoint(client_service, keys)
+        result = await endpoint({"id_token_hint": hint}, subject_id="alice")
         assert not result.require_confirmation
+
+    @pytest.mark.parametrize("signed_in", ["mallory", None])
+    async def test_someone_elses_hint_needs_confirmation(
+        self,
+        client_service: OAuthClientService[MockClient],
+        keys: InMemoryKeyManager,
+        signed_in: str | None,
+    ) -> None:
+        """A hint from any account used to log out whoever followed the link."""
+        hint = await self._hint(keys, "client-1")
+        endpoint = self._endpoint(client_service, keys)
+        result = await endpoint({"id_token_hint": hint}, subject_id=signed_in)
+        assert result.require_confirmation
 
     async def test_forged_hint_needs_confirmation(
         self, client_service: OAuthClientService[MockClient], keys: InMemoryKeyManager

@@ -2858,7 +2858,7 @@ from neozen.web.oidc import EndSessionEndpoint
 endpoint = EndSessionEndpoint(
     client_service, id_token_verifier=IDTokenVerifier(key_manager, issuer)
 )
-result = await endpoint(query_params)
+result = await endpoint(query_params, subject_id=signed_in_subject_id)
 
 if result.require_confirmation:
     ...  # ask the user, then log out
@@ -2867,7 +2867,7 @@ elif result.post_logout_redirect_uri:
     ...
 ```
 
-`require_confirmation` is set unless the request has an `id_token_hint` that the verifier accepts (an expired one is fine): otherwise any site could log users out with a link. A `client_id` that isn't the hint's audience is refused.
+`require_confirmation` is set unless the request has an `id_token_hint` that the verifier accepts (an expired one is fine) and that was issued to the signed-in subject, passed as `subject_id`: otherwise any site could log users out with a link, a hint from its own account included. A `client_id` that isn't the hint's audience is refused.
 
 ## Dynamic Client Registration
 

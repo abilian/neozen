@@ -106,19 +106,24 @@ class EndSessionEndpoint:
             client_service: For looking up the client.
             require_confirmation: Always ask the user to confirm. They are
                 asked anyway unless the request carries an ``id_token_hint``
-                that ``id_token_verifier`` accepts: otherwise any site could
-                log them out with a link (logout CSRF).
+                that ``id_token_verifier`` accepts, issued to the signed-in
+                subject: otherwise any site could log them out with a link
+                (logout CSRF), its own user's hint included.
             id_token_verifier: Checks ``id_token_hint`` against NeoZen's keys.
         """
         self.client_service = client_service
         self.require_confirmation = require_confirmation
         self.id_token_verifier = id_token_verifier
 
-    async def __call__(self, params: dict[str, Any]) -> EndSessionResult:
+    async def __call__(
+        self, params: dict[str, Any], *, subject_id: Any = None
+    ) -> EndSessionResult:
         """Process an end-session request.
 
         Args:
             params: Query string or form parameters.
+            subject_id: The signed-in subject, None if nobody is: only a
+                hint issued to them spares them the confirmation.
 
         Returns:
             EndSessionResult describing what should happen next.
@@ -128,7 +133,8 @@ class EndSessionEndpoint:
                 is not registered for the client.
         """
         request = self._parse_request(params)
-        hint_client_id = await self._verified_hint_client(request.id_token_hint)
+        hint = await self._verified_hint(request.id_token_hint)
+        hint_client_id = hint.get("aud") if hint else None
         if (
             hint_client_id is not None
             and request.client_id is not None
@@ -155,7 +161,10 @@ class EndSessionEndpoint:
             client=client,
             post_logout_redirect_uri=post_logout_uri,
             state=request.state,
-            require_confirmation=self.require_confirmation or hint_client_id is None,
+            require_confirmation=self.require_confirmation
+            or hint is None
+            or subject_id is None
+            or hint.get("sub") != str(subject_id),
         )
 
     def _parse_request(self, params: dict[str, Any]) -> EndSessionRequest:
@@ -169,20 +178,20 @@ class EndSessionEndpoint:
             ui_locales=params.get("ui_locales"),
         )
 
-    async def _verified_hint_client(self, id_token_hint: str | None) -> str | None:
-        """The client an ``id_token_hint`` was issued to, if it verifies."""
+    async def _verified_hint(self, id_token_hint: str | None) -> dict[str, Any] | None:
+        """An ``id_token_hint``'s claims, `aud` as one client id, if it verifies."""
         if not id_token_hint or self.id_token_verifier is None:
             return None
         audience = self._client_id_from_id_token(id_token_hint)
         if audience is None:
             return None
         try:
-            await self.id_token_verifier.verify(
+            claims = await self.id_token_verifier.verify(
                 id_token_hint, audience=audience, verify_exp=False
             )
         except jwt.PyJWTError:
             return None
-        return audience
+        return claims | {"aud": audience}
 
     async def _resolve_client(self, request: EndSessionRequest) -> Any | None:
         """Look up the client from client_id or id_token_hint."""
