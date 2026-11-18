@@ -49,10 +49,8 @@ class OAuthClientModel(typing.Protocol):
         """Parse and return the list of allowed redirect URIs."""
         if not self.redirect_uris:
             return []
-        try:
-            return json.loads(self.redirect_uris)
-        except json.JSONDecodeError:
-            return []
+        # Invalid JSON is a corrupt record: an error, not "no URI allowed".
+        return json.loads(self.redirect_uris)
 
     def is_redirect_uri_allowed(self, uri: str) -> bool:
         """Check if a redirect URI is allowed for this client."""
