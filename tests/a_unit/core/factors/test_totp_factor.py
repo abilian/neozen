@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import secrets
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -102,17 +103,25 @@ def totp_config() -> TOTPConfig:
 
 
 @pytest.fixture
+def lockout() -> LockoutManager:
+    """A count of its own: the default one is shared by the whole process."""
+    return LockoutManager(LockoutConfig(), InMemoryRateLimitStore())
+
+
+@pytest.fixture
 def totp_factor(
     subject_storage: MockStorage[MockTOTPSubject],
     backup_code_storage: MockStorage[MockBackupCode],
     hasher: MockHasher,
     totp_config: TOTPConfig,
+    lockout: LockoutManager,
 ) -> TOTPFactor[MockTOTPSubject]:
     return TOTPFactor(
         config=totp_config,
         subject_repository=subject_storage,
         backup_code_repository=backup_code_storage,
         hasher=hasher,
+        lockout=lockout,
     )
 
 
@@ -291,6 +300,7 @@ class TestAuthenticate:
         backup_code_storage: MockStorage[MockBackupCode],
         hasher: MockHasher,
         totp_config: TOTPConfig,
+        lockout: LockoutManager,
     ) -> None:
         """With a repository that can advance the counter in the database."""
         storage = AdvancingStorage(MockTOTPSubject, [])
@@ -299,6 +309,7 @@ class TestAuthenticate:
             subject_repository=storage,
             backup_code_repository=backup_code_storage,
             hasher=hasher,
+            lockout=lockout,
         )
         secret = pyotp.random_base32()
         subject = await storage.create(
@@ -353,6 +364,29 @@ class TestAuthenticate:
 
         with pytest.raises(TOTPLockedError):
             await totp_factor.authenticate(subject, pyotp.TOTP(secret).now())
+
+    async def test_the_default_count_outlives_the_factor(
+        self, subject_storage: MockStorage[MockTOTPSubject]
+    ) -> None:
+        """Applications build the factor per request: the count must carry over."""
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id=f"user-{secrets.token_hex(8)}",  # the default count is process-wide
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+
+        def per_request() -> TOTPFactor[MockTOTPSubject]:
+            return TOTPFactor(config=TOTPConfig(), subject_repository=subject_storage)
+
+        for _ in range(5):
+            with pytest.raises(InvalidTOTPCodeError):
+                await per_request().authenticate(subject, "000000x")
+
+        with pytest.raises(TOTPLockedError):
+            await per_request().authenticate(subject, pyotp.TOTP(secret).now())
 
     async def test_concurrent_wrong_codes_stop_at_the_limit(
         self, subject_storage: MockStorage[MockTOTPSubject]
@@ -570,12 +604,14 @@ class TestBackupCodes:
         self,
         subject_storage: MockStorage[MockTOTPSubject],
         backup_code_storage: MockStorage[MockBackupCode],
+        lockout: LockoutManager,
     ) -> None:
         factor = TOTPFactor(
             config=TOTPConfig(),
             subject_repository=subject_storage,
             backup_code_repository=backup_code_storage,
             hasher=PasswordHash.recommended(),
+            lockout=lockout,
         )
         subject = await subject_storage.create(
             id="user1", email="user@example.com", totp_enabled=True

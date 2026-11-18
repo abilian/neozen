@@ -180,6 +180,11 @@ def _render_qr_data_uri(provisioning_uri: str) -> str:
     return f"data:image/png;base64,{base64_data}"
 
 
+# The default attempt count, one per process: applications build the factor
+# per request, and a count per factor would start over at each one.
+_PROCESS_LOCKOUT = LockoutManager(LockoutConfig(), InMemoryRateLimitStore())
+
+
 @dataclass
 class TOTPFactor[S: TOTPSubjectModel]:
     """TOTP-based two-factor authentication.
@@ -194,13 +199,9 @@ class TOTPFactor[S: TOTPSubjectModel]:
     hasher: PasswordHasherProtocol | None = None
     id_generator: typing.Callable[[], str] = hex_id
     # Counts wrong TOTP and backup codes per subject; a 6-digit code falls to
-    # brute force without it. Pass one on a shared store when several
-    # processes serve logins: the default only counts within this process.
-    lockout: LockoutManager = field(
-        default_factory=lambda: LockoutManager(
-            LockoutConfig(), InMemoryRateLimitStore()
-        )
-    )
+    # brute force without it. The default is shared by every factor in this
+    # process; pass one on a shared store when several processes serve logins.
+    lockout: LockoutManager = field(default_factory=lambda: _PROCESS_LOCKOUT)
     _pyotp: typing.Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:

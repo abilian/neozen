@@ -2219,7 +2219,7 @@ valid = await factor.authenticate(user, code="ABCD1234")
 
 A 6-digit code falls to guessing without a limit, so `TOTPFactor` counts wrong TOTP and backup codes per subject. After 5 wrong codes, by default, it refuses every code for that subject, the right one included, by raising `TOTPLockedError`, for 30 minutes, doubling at each new lock up to 24 hours. A right code resets the count.
 
-The count lives in the `LockoutManager` the factor is given as `lockout`. Applications usually build the factor per request (it takes repositories bound to the request's database session), so create the manager once, at startup, and pass the same one each time. With several worker processes, put it on a shared store:
+The count lives in the `LockoutManager` the factor is given as `lockout`. Without one, every factor in the process shares a default count in memory, so building the factor per request (it takes repositories bound to the request's database session) is fine with one process. With several worker processes, each would count on its own: create a manager on a shared store once, at startup, and pass it each time:
 
 ```python
 from neozen.core.factors.totp import TOTPFactor, TOTPLockedError
@@ -2227,7 +2227,9 @@ from neozen.core.security.lockout import LockoutConfig, LockoutManager
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
 
 # Once, at startup
-totp_lockout = LockoutManager(LockoutConfig(), SQLAlchemyRateLimitStore(session_factory))
+totp_lockout = LockoutManager(
+    LockoutConfig(), SQLAlchemyRateLimitStore(session_factory)
+)
 
 # Per request
 factor = TOTPFactor(
