@@ -98,6 +98,8 @@ class OAuthAuthorizationCodeModel(NeoZenModel):
     code_challenge: str | None
     code_challenge_method: CodeChallengeMethod | None
     nonce: str | None  # OIDC: echoed in the ID token
+    # Set by the exchange; the row stays so a replay can be recognized.
+    used_at: datetime | None
 
 
 class OAuthAccessTokenModel(NeoZenModel):

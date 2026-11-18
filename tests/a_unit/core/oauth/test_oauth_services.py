@@ -52,6 +52,7 @@ class MockOAuthAuthorizationCode(OAuthAuthorizationCodeModel):
     code_challenge: str
     code_challenge_method: CodeChallengeMethod
     nonce: str | None = None
+    used_at: datetime | None = None
 
 
 @dataclasses.dataclass
@@ -492,7 +493,7 @@ class TestExchangeAuthorizationCode:
         assert await access_token_storage.count() == 1
         assert await refresh_token_storage.count() == 1
 
-    async def test_deletes_authorization_code_after_exchange(
+    async def test_marks_authorization_code_used_after_exchange(
         self,
         client_storage: MockStorage[MockOAuthClient],
         auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
@@ -500,7 +501,7 @@ class TestExchangeAuthorizationCode:
     ) -> None:
         """OAuth 2.1 §4.1.2: authorization codes MUST be single-use.
 
-        After a successful exchange, the code row must be gone so that a
+        After a successful exchange, the code is marked used, so that a
         second exchange attempt raises AuthorizationCodeNotFoundError.
         """
         client = await client_storage.create(client_id="client_1")
@@ -516,9 +517,8 @@ class TestExchangeAuthorizationCode:
             code_challenge_method="plain",
         )
 
-        assert await auth_code_storage.count() == 1
         await token_service.exchange_authorization_code(auth_code, client)
-        assert await auth_code_storage.count() == 0
+        assert auth_code.used_at is not None
 
 
 # =============================================================================

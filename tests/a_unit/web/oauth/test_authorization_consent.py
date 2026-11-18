@@ -57,6 +57,7 @@ class AuthCode(OAuthAuthorizationCodeModel):
     code_challenge: str | None
     code_challenge_method: str | None
     nonce: str | None = None
+    used_at: datetime | None = None
 
 
 @dataclasses.dataclass

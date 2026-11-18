@@ -104,7 +104,7 @@ class OAuthTokenService[
     def __init__(
         self,
         client_repository: RepositoryProtocol[OC],
-        authorization_code_repository: RepositoryProtocol[OAC],
+        authorization_code_repository: ClaimingRepositoryProtocol[OAC],
         access_token_repository: RepositoryProtocol[OAT],
         refresh_token_repository: ClaimingRepositoryProtocol[ORT],
         token_hash_key: str,
@@ -260,6 +260,10 @@ class OAuthTokenService[
         if auth_code.client_id != client_id:
             raise ClientMismatchError
 
+        # After the client check, so another client can't revoke anything.
+        if auth_code.used_at is not None:
+            await self._code_replayed(auth_code)
+
         # Check expiration
         if ensure_utc(auth_code.expires_at) < datetime.now(UTC):
             raise AuthorizationCodeExpiredError
@@ -386,14 +390,13 @@ class OAuthTokenService[
             AuthorizationCodeNotFoundError: The code was already used, e.g.
                 by a concurrent request.
         """
-        # OAuth 2.1 §4.1.2: codes are single-use. Consume the code before
-        # issuing anything: of two concurrent exchanges, only one deletes it.
-        try:
-            await self.authorization_code_repository.delete(auth_code)
-        except DoesNotExist as e:
-            raise AuthorizationCodeNotFoundError from e
-
+        # OAuth 2.1 §4.1.2: codes are single-use. Claim the code before
+        # issuing anything: of two concurrent exchanges, only one gets it.
         now = datetime.now(UTC)
+        if not await self.authorization_code_repository.claim(
+            auth_code, "used_at", now
+        ):
+            await self._code_replayed(auth_code)
         access = await self._issue_access_token(
             auth_code.subject_id, client.client_id, auth_code.scope, now
         )
@@ -524,6 +527,15 @@ class OAuthTokenService[
             )
 
         return result
+
+    async def _code_replayed(self, auth_code: OAC) -> typing.NoReturn:
+        """Refuse a code used before, revoking what it gave (RFC 6749 §4.1.2).
+
+        Tokens don't record the code they came from, so all of the client's
+        tokens for the subject go, as for a replayed refresh token.
+        """
+        await self._revoke_all(auth_code.client_id, auth_code.subject_id)
+        raise AuthorizationCodeNotFoundError
 
     async def _revoke_all(self, client_id: str, subject_id: typing.Any) -> None:
         """Revoke every live access and refresh token of `client_id` for `subject_id`."""

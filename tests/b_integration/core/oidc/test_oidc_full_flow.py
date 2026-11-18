@@ -78,6 +78,7 @@ class MockAuthCode(OAuthAuthorizationCodeModel):
     code_challenge: str
     code_challenge_method: str
     nonce: str | None = None
+    used_at: datetime | None = None
 
 
 @dataclasses.dataclass

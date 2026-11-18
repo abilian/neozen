@@ -218,7 +218,7 @@ class NeoZenFactory:
     ](
         self,
         client_repository: RepositoryProtocol[OC],
-        authorization_code_repository: RepositoryProtocol[OAC],
+        authorization_code_repository: ClaimingRepositoryProtocol[OAC],
         access_token_repository: RepositoryProtocol[OAT],
         refresh_token_repository: ClaimingRepositoryProtocol[ORT],
         *,

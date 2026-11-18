@@ -1196,6 +1196,33 @@ async def test_code_cannot_be_exchanged_twice(
 
 
 @pytest.mark.anyio
+async def test_a_replayed_code_revokes_the_tokens_it_gave(
+    client_storage: MockStorage[MockOAuthClient],
+    auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+    access_token_storage: MockStorage[MockOAuthAccessToken],
+    refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+    token_endpoint: TokenEndpoint,
+) -> None:
+    """RFC 6749 §4.1.2: the second use of a code means it leaked."""
+    await client_storage.create(client_id="client_1")
+    await _store_code(auth_code_storage, challenge=None)
+    exchange = {
+        "grant_type": "authorization_code",
+        "code": "test_code",
+        "client_id": "client_1",
+    }
+    await token_endpoint(exchange)
+
+    with pytest.raises(TokenInvalidGrantError):
+        await token_endpoint(exchange)
+
+    tokens = [*await access_token_storage.get_many_by()]
+    tokens += await refresh_token_storage.get_many_by()
+    assert tokens
+    assert all(t.revoked_at is not None for t in tokens)
+
+
+@pytest.mark.anyio
 class TestRefreshTokenReuse:
     async def _refresh(self, endpoint: TokenEndpoint, token: str) -> TokenResponse:
         return await endpoint({

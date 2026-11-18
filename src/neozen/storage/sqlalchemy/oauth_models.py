@@ -134,6 +134,9 @@ class OAuthAuthorizationCode(Base):
         String(128), nullable=True
     )
     nonce: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, default=None
+    )
 
 
 class OAuthAccessToken(Base):
