@@ -4,14 +4,13 @@ An async engine's pooled connections belong to the event loop that
 opened them. `run_sync` runs every coroutine on one loop, so threads can
 share an engine and its pool: a Dramatiq worker's, or a threaded server's.
 
-On file SQLite by default. Set NEOZEN_TEST_POSTGRES_URL to an asyncpg URL
-(``postgresql+asyncpg://localhost/neozen_test``) to run it on
-PostgreSQL, where a connection used from the wrong loop fails.
+On the test database (``NEOZEN_TEST_DATABASE_URL``, file SQLite by
+default). Its point is PostgreSQL, where a connection used from the
+wrong loop fails.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -24,46 +23,25 @@ from neozen.core.sync import run_sync
 from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.models import Subject
+from tests.database import empty_database_url
 
 THREADS = 4
 CALLS_PER_THREAD = 25
-POSTGRES_URL = os.environ.get("NEOZEN_TEST_POSTGRES_URL")
 
 
-@pytest.fixture(
-    params=[
-        "sqlite",
-        pytest.param(
-            "postgres",
-            marks=pytest.mark.skipif(
-                not POSTGRES_URL, reason="NEOZEN_TEST_POSTGRES_URL not set"
-            ),
-        ),
-    ]
-)
-def engine(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[AsyncEngine]:
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[AsyncEngine]:
     """A pooled engine, with NeoZen's tables, made on NeoZen's loop."""
-    if request.param == "sqlite":
-        url = f"sqlite+aiosqlite:///{tmp_path / 'threads.db'}"
-    else:
-        assert POSTGRES_URL is not None
-        url = POSTGRES_URL
+    url = run_sync(empty_database_url(tmp_path))
     engine = create_async_engine(url, pool_size=THREADS)
 
     async def create() -> None:
         async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
 
     run_sync(create())
     yield engine
-
-    async def drop() -> None:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-        await engine.dispose()
-
-    run_sync(drop())
+    run_sync(engine.dispose())
 
 
 def test_threads_share_one_pooled_engine(engine: AsyncEngine) -> None:
