@@ -40,6 +40,9 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Changed
 
+- `PasswordResetService` and `AccountRecoveryService` require a `password_validator` (for example `PasswordPolicyValidator`); `complete_recovery` raises `PasswordPolicyViolation` for a refused password
+- Exchanged authorization codes are kept and marked with a new `used_at` column instead of being deleted (run `neozen db upgrade`). Custom authorization-code models need `used_at`, and the code repository passed to `OAuthTokenService` needs `claim`
+- The admin console's settings and security policies pages are read-only: they show the configuration the console runs with (database, admin role, cookies, session lifetime, the password rules for admin password changes, the sign-in throttling)
 - NeoZen's SQLAlchemy models live on their own `MetaData`, not Advanced Alchemy's global `orm_registry`, so they never appear in a host's `create_all` or Alembic autogenerate. `neozen.storage.sqlalchemy` resolves its re-exports lazily: importing `oauth_models` registers only the five OAuth tables. Import `neozen.storage.sqlalchemy.schema` to get the whole schema in `Base.metadata`
 - `PasswordResetService` and `AccountRecoveryService` take a required `sessions` argument (a `SessionService` or `SessionServiceFactory`) and revoke every session of the subject when its password is reset or recovered. Before, a session opened with the old password outlived the reset
 - Subjects' emails are stored and looked up in lowercase, so signing in, password reset and the admin console find `Alice@example.com` as `alice@example.com`, and two subjects can no longer differ only by case. Existing emails are lowercased by the migration, or by `prepare_schema` on a database it stamps for the first time
@@ -54,11 +57,15 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Removed
 
+- The admin console's settings subpages that accepted input and saved nothing: identity and social providers, API keys, webhooks, OAuth clients, branding, email templates, system health
 - The `[security.rate_limit]` and `[security.lockout]` sections of `neozen.toml`, and `RateLimitConfig` and `LockoutConfig` in `neozen.config`: nothing read them. The rate limiter and the lockout take `neozen.core.security`'s classes of the same names
 - `neozen.core.events`, `neozen.core.hooks`, and in `neozen.core.audit` the `AuditLogger`, the audit stores and the event handler (`setup_audit_logging`), with `SQLAlchemyAuditLogStore`: nothing emitted an event, ran a hook or wrote through them. The audit types (`AuditLogEntry`, `AuditActions`, `AuditOutcome`), which the admin console records with, stay
 
 ### Fixed
 
+- TOTP codes could be guessed without limit. `TOTPFactor` now locks a subject's TOTP and backup codes after repeated wrong codes (`TOTPLockedError`), through a `LockoutManager` passed as `lockout`. The default counts in memory, within one process: pass a manager on a shared store with several workers
+- Password reset and account recovery accepted new passwords that broke the password policy, and a refused password still used up the reset link. The new password is now checked first; if refused, the link or recovery session can be used again
+- A replayed authorization code was refused, but the tokens it had issued stayed valid. A replay now revokes the client's tokens for that subject (RFC 6749 §4.1.2)
 - `PasswordFactor.authenticate` raised pwdlib's `UnknownHashError` (a server error) for a subject whose stored hash no configured hasher reads, such as one from a scheme the application dropped. It is now refused with `InvalidCredentialsError`, after the same hashing work as a wrong password
 - The SQL stores for password reset, magic link and email verification tokens now type-check as what `PasswordResetService`, `MagicLinkFactor` and `EmailVerificationService` take: the core token models are read-only protocols, which SQLAlchemy's `Mapped` columns match. Applications wiring them no longer need a cast.
 - **The OAuth server works on PostgreSQL.** The OAuth tables stored times without a time zone, and asyncpg refused NeoZen's UTC times: creating a client, a grant or a token failed. The migration converts existing columns.
