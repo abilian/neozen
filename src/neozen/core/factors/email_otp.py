@@ -14,6 +14,7 @@ Use cases:
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,8 @@ from neozen.core.factors.magic_link import SubjectEmailLookup
 
 if TYPE_CHECKING:
     from neozen.core.email.base import EmailSenderProtocol
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -187,22 +190,22 @@ class EmailOTPFactor:
             Challenge data with status, message, and expiry.
         """
         email = await self.subject_email_lookup.get_email(subject_id)
+        now = datetime.now(UTC)
+        # One answer whatever happens: another would tell which accounts exist.
+        answer = {
+            "status": "sent",
+            "message": "If the account exists, a code has been sent.",
+            "expires_at": (now + self.config.code_lifetime).isoformat(),
+        }
         if email is None:
-            return {
-                "status": "sent",
-                "message": "If the account exists, a code has been sent.",
-            }
+            return answer
 
         # Rate limit
-        now = datetime.now(UTC)
         since = now - self.config.rate_limit_window
         pending = await self.code_repository.count_pending(subject_id, since)
         if pending >= self.config.max_pending_per_subject:
-            return {
-                "status": "sent",
-                "message": "If the account exists, a code has been sent.",
-                "rate_limited": True,
-            }
+            _log.info("Email OTP refused for %s: too many pending", subject_id)
+            return answer
 
         # Generate code
         code = _generate_code(self.config.code_length)
@@ -228,11 +231,7 @@ class EmailOTPFactor:
         )
         await self.email_sender.send(message)
 
-        return {
-            "status": "sent",
-            "message": "If the account exists, a code has been sent.",
-            "expires_at": expires_at.isoformat(),
-        }
+        return answer
 
     async def complete_authentication(
         self,

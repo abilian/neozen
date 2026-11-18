@@ -340,10 +340,20 @@ class TestBeginAuthentication:
         sender = factor.email_sender  # type: ignore[has-type]
         assert len(sender.sent) == 3
 
-        # Fourth should be rate limited
-        result = await factor.begin_authentication("u1")
-        assert result.get("rate_limited") is True
+        # The fourth is refused, with the answer a sent code gets
+        sent = await factor.begin_authentication("u1")
         assert len(sender.sent) == 3  # no new email
+        assert sent.keys() == {"status", "message", "expires_at"}
+
+    @pytest.mark.anyio
+    async def test_an_unknown_subject_gets_the_same_answer(
+        self, factor: EmailOTPFactor
+    ) -> None:
+        """A different answer would tell which accounts exist."""
+        sent = await factor.begin_authentication("u1")
+        unknown = await factor.begin_authentication("nobody")
+        assert unknown.keys() == sent.keys()
+        assert unknown["message"] == sent["message"]
 
 
 class TestCompleteAuthentication:

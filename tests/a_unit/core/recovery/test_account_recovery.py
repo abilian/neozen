@@ -421,6 +421,39 @@ class TestInitiateRecovery:
         assert result.expires_at > datetime.now(UTC)
 
 
+@pytest.mark.anyio
+class TestUnknownAccounts:
+    """An unknown address must get the answers an account without MFA gets."""
+
+    async def test_the_options_look_alike(
+        self, recovery_service: AccountRecoveryService
+    ) -> None:
+        known = await recovery_service.get_recovery_options("user@example.com")
+        unknown = await recovery_service.get_recovery_options("nobody@example.com")
+
+        assert [o.identifier for o in known] == ["u**r@example.com"]
+        assert [o.identifier for o in unknown] == ["n****y@example.com"]
+        assert [(o.method, o.available, o.hint) for o in unknown] == [
+            (o.method, o.available, o.hint) for o in known
+        ]
+
+    @pytest.mark.parametrize(
+        "method", [RecoveryMethod.EMAIL, RecoveryMethod.BACKUP_CODES]
+    )
+    async def test_starting_a_recovery_looks_alike(
+        self, recovery_service: AccountRecoveryService, method: RecoveryMethod
+    ) -> None:
+        known = await recovery_service.initiate_recovery("user@example.com", method)
+        unknown = await recovery_service.initiate_recovery("Nobody@Example.com", method)
+
+        expected = {
+            RecoveryMethod.EMAIL: "Code sent to {}@example.com",
+            RecoveryMethod.BACKUP_CODES: "Enter one of your backup codes",
+        }[method]
+        assert known.hint == expected.format("u**r")
+        assert unknown.hint == expected.format("n****y")
+
+
 class TestVerifyRecovery:
     """Tests for verify_recovery."""
 

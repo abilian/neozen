@@ -301,11 +301,11 @@ class AccountRecoveryService:
         """
         subject = await self.subject_lookup.get_by_email(identifier)
         if subject is None:
-            # Return fake options to prevent enumeration
+            # What an account without MFA gets: no enumeration.
             return [
                 RecoveryOption(
                     method=RecoveryMethod.EMAIL,
-                    identifier="*****@***",
+                    identifier=self._mask_email(identifier.lower()),
                     available=True,
                 )
             ]
@@ -370,11 +370,13 @@ class AccountRecoveryService:
         now = datetime.now(UTC)
         expires_at = now + self.config.session_lifetime
         if subject is None or await self._too_many_started(subject.id, now):
-            # A session stored nowhere, for an unknown or a limited account.
+            # A session stored nowhere, for an unknown or a limited account,
+            # that reads like a real one.
             return RecoveryInitiation(
                 session_id=secrets.token_urlsafe(32),
                 method=method,
                 expires_at=expires_at,
+                hint=self._hint(method, identifier.lower()),
             )
 
         subject_id = subject.id
@@ -391,33 +393,31 @@ class AccountRecoveryService:
             ip_address=ip_address,
         )
 
-        hint = None
-
-        if method == RecoveryMethod.EMAIL:
-            code = self._email_code(session.id)
-            email = subject.email
-            if email and self.email_sender:
-                await self.email_sender.send_recovery_email(
-                    email=email,
-                    session_id=session.id,
-                    code=code,
-                    expires_at=expires_at,
-                )
-            hint = f"Code sent to {self._mask_email(email)}" if email else None
-
-        elif method == RecoveryMethod.BACKUP_CODES:
-            hint = "Enter one of your backup codes"
-
-        elif method == RecoveryMethod.RECOVERY_KEY:
-            hint = "Enter your recovery key"
-            # Recovery key verification happens in verify step
+        email = subject.email
+        if method == RecoveryMethod.EMAIL and email and self.email_sender:
+            await self.email_sender.send_recovery_email(
+                email=email,
+                session_id=session.id,
+                code=self._email_code(session.id),
+                expires_at=expires_at,
+            )
 
         return RecoveryInitiation(
             session_id=session.id,
             method=method,
             expires_at=expires_at,
-            hint=hint,
+            hint=self._hint(method, email),
         )
+
+    def _hint(self, method: RecoveryMethod, email: str | None) -> str | None:
+        """What the user is told to do next."""
+        match method:
+            case RecoveryMethod.EMAIL:
+                return f"Code sent to {self._mask_email(email)}" if email else None
+            case RecoveryMethod.BACKUP_CODES:
+                return "Enter one of your backup codes"
+            case RecoveryMethod.RECOVERY_KEY:
+                return "Enter your recovery key"
 
     async def _too_many_started(self, subject_id: str, now: datetime) -> bool:
         since = now - self.config.rate_limit_window

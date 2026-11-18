@@ -8,6 +8,7 @@ Implements ChallengingFactorProtocol with a two-step flow:
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from html import escape
@@ -16,6 +17,8 @@ from typing import Any, Protocol
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.email.base import EmailMessage, EmailSenderProtocol
 from neozen.core.single_use import TokenState, token_state
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -216,24 +219,23 @@ class MagicLinkFactor:
 
         # Look up email
         email = await self.subject_email_lookup.get_email(subject_id)
+        now = datetime.now(UTC)
+        # One answer whatever happens: another would tell which accounts exist.
+        answer = {
+            "status": "sent",
+            "message": "If the account exists, a magic link has been sent.",
+            "expires_at": (now + self.config.token_lifetime).isoformat(),
+        }
         if email is None:
-            # Don't reveal that the subject doesn't exist
-            return {
-                "status": "sent",
-                "message": "If the account exists, a magic link has been sent.",
-            }
+            return answer
 
         # Check rate limit
-        now = datetime.now(UTC)
         since = now - self.config.rate_limit_window
         pending_count = await self.token_repository.count_pending(subject_id, since)
 
         if pending_count >= self.config.max_pending_per_subject:
-            return {
-                "status": "sent",
-                "message": "If the account exists, a magic link has been sent.",
-                "rate_limited": True,
-            }
+            _log.info("Magic link refused for %s: too many pending", subject_id)
+            return answer
 
         # Generate token
         token, token_hash = generate_token_hash_pair(
@@ -275,11 +277,7 @@ class MagicLinkFactor:
         )
         await self.email_sender.send(message)
 
-        return {
-            "status": "sent",
-            "message": "If the account exists, a magic link has been sent.",
-            "expires_at": expires_at.isoformat(),
-        }
+        return answer
 
     async def complete_authentication(
         self,
