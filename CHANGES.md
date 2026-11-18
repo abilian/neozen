@@ -53,9 +53,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `EndSessionEndpoint` takes the signed-in subject as `subject_id`, and skips the logout confirmation only for an `id_token_hint` issued to that subject. Without it, every logout asks for confirmation
 - `LockoutManager.record_failed_attempt` is `count_attempt` then `lock_if_reached`, both public: an attempt can be counted before its outcome is known, and lock only once it failed
 - `MagicLinkFactor` and `EmailOTPFactor.begin_authentication` give one answer whether the email went, the subject is unknown or it asked too often: the `rate_limited` key is gone (the refusal is logged)
+- Flask's `login_user` no longer takes `duration` or `fresh`, which it ignored: a shorter session asked for was silently a full one
 
 ### Fixed
 
+- Flask's `confirm_login` did nothing, so after the user gave their password again, `fresh_login_required` still sent them to sign in. It now replaces the session with a fresh one
 - Magic links, email OTP and account recovery answered an unknown account differently from a real one (no `expires_at`, a `rate_limited` key only real accounts could get, `*****@***` for a masked address, no hint), so their answers told which accounts exist
 - The attempt that reached the TOTP limit locked the account and sent the "account locked" email before its code was checked, so a right code on the last attempt signed in and still sent it. The lock now waits for a wrong code
 - The notification emails put their values into the HTML unescaped: the address in the lockout email, which can come from a forwarded header, could add markup or a link. Every value is now escaped, links included

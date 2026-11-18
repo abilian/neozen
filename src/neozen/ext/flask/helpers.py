@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import typing
-from datetime import timedelta
 
 from flask import current_app, g, has_request_context, request
 from werkzeug.local import LocalProxy
@@ -46,23 +45,16 @@ def _app() -> Flask:
     return typing.cast("LocalProxy[Flask]", current_app)._get_current_object()
 
 
-def login_user(
-    subject: Subject,
-    *,
-    remember: bool = False,
-    duration: timedelta | None = None,
-    fresh: bool = True,
-) -> bool:
+def login_user(subject: Subject, *, remember: bool = False) -> bool:
     """Log in a user by creating a NeoZen session.
 
     This function schedules a session to be created and a cookie to be set
-    after the current request completes.
+    after the current request completes. The session is fresh: it starts
+    now (see `fresh_login_required`).
 
     Args:
         subject: The authenticated Subject to log in
         remember: If True, use longer cookie lifetime
-        duration: Custom session duration (overrides default) - not yet implemented
-        fresh: Mark session as fresh (for sensitive operations) - not yet implemented
 
     Returns:
         True if login was scheduled successfully
@@ -179,15 +171,22 @@ def logout_other_sessions() -> int:
     )
 
 
-def confirm_login() -> None:
-    """Mark the current session as fresh.
+def confirm_login(*, remember: bool = False) -> None:
+    """Replace the signed-in user's session with a fresh one.
 
-    Call this after verifying the user's credentials for sensitive
-    operations like changing password or viewing sensitive data.
+    Call it once the user has given their credentials again, before a
+    sensitive operation: `fresh_login_required` counts from the start of
+    the session, and this one starts now.
 
-    Note: This is a placeholder for future implementation.
+    Raises:
+        RuntimeError: Nobody is signed in.
     """
-    # TODO: Implement fresh session marking
+    subject = _get_current_user()
+    if g.get("_neozen_session") is None or isinstance(subject, AnonymousUser):
+        msg = "confirm_login needs a signed-in user."
+        raise RuntimeError(msg)
+    logout_user()
+    login_user(subject, remember=remember)
 
 
 def _signed_in_subject_id() -> str | None:

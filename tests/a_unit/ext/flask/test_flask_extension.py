@@ -18,6 +18,7 @@ from neozen.ext.flask import (
     AnonymousUser,
     NeoZen,
     UserMixin,
+    confirm_login,
     current_user,
     fresh_login_required,
     has_role,
@@ -191,6 +192,26 @@ class _OneSession:
         if token != "the-token":
             raise SessionNotFoundError
         return _Session("123", self.created_at)
+
+
+class _Sessions:
+    """Sessions in memory, for subject "123", each started when created."""
+
+    def __init__(self) -> None:
+        self.started: dict[str, datetime] = {}
+
+    async def create_session(self, subject_id: str, **_: Any) -> str:
+        token = f"token-{len(self.started)}"
+        self.started[token] = datetime.now(UTC)
+        return token
+
+    async def validate_session(self, token: str) -> _Session:
+        if token not in self.started:
+            raise SessionNotFoundError
+        return _Session("123", self.started[token])
+
+    async def revoke_session_by_token(self, token: str) -> None:
+        self.started.pop(token, None)
 
 
 def _app() -> Flask:
@@ -421,6 +442,37 @@ class TestAsyncViewsAndFreshness:
         client = app.test_client()
         client.set_cookie(neozen.cookie_name, "the-token")
         assert client.get("/sensitive").status_code == status
+
+    def test_confirm_login_makes_the_session_fresh(self):
+        """It did nothing, so `fresh_login_required` asked again for ever."""
+        sessions = _Sessions()
+        sessions.started["old"] = datetime.now(UTC) - timedelta(hours=1)
+        app = _app()
+        neozen = NeoZen(app, session_service=sessions)
+
+        @neozen.subject_loader
+        def load_user(user_id: str):
+            return _User(user_id)
+
+        @app.route("/sensitive")
+        @fresh_login_required(redirect=False)
+        def sensitive():
+            return "ok"
+
+        @app.route("/confirm", methods=["POST"])
+        @login_required(redirect=False)
+        def confirm():
+            confirm_login()  # once the password was given again
+            return "confirmed"
+
+        client = app.test_client()
+        client.set_cookie(neozen.cookie_name, "old")
+        assert client.get("/sensitive").status_code == 401
+
+        assert client.post("/confirm").text == "confirmed"
+
+        assert client.get("/sensitive").status_code == 200
+        assert "old" not in sessions.started  # the stale session is over
 
 
 class TestRateLimitDecorator:
