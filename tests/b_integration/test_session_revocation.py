@@ -125,7 +125,8 @@ class TestStarlette:
             return JSONResponse({"revoked": revoked})
 
         async def me(request: StarletteRequest) -> JSONResponse:
-            return JSONResponse({"signed_in": nz_starlette.is_authenticated(request)})
+            user = await nz_starlette.get_current_user(request)
+            return JSONResponse({"signed_in": user is not None})
 
         backend = nz_starlette.NeoZenBackend(
             session_service=sessions, subject_loader=_load, cookie_secure=False
