@@ -8,19 +8,34 @@ The OAuth client handles social login flows with external providers (Google, Git
 
 ```python
 from neozen.core.oauth_client.service import OAuthClientService
-from neozen.core.oauth_client.providers.google import GoogleProvider
-from neozen.core.oauth_client.providers.github import GitHubProvider
+from neozen.core.oauth_client.providers.google import (
+    GoogleProvider,
+    create_google_config,
+)
+from neozen.core.oauth_client.providers.github import (
+    GitHubProvider,
+    create_github_config,
+)
 
+http = httpx.AsyncClient()
 service = OAuthClientService(
     social_account_repository=social_account_repo,
     state_repository=state_repo,
-    http_client=httpx.AsyncClient(),
+    http_client=http,
 )
 
 # Register providers
-service.register_provider(GoogleProvider(config=google_config, http_client=http))
-service.register_provider(GitHubProvider(config=github_config, http_client=http))
+google_config = create_google_config(google_id, google_secret)
+github_config = create_github_config(github_id, github_secret)
+service.register_provider_instance(
+    GoogleProvider(config=google_config, http_client=http)
+)
+service.register_provider_instance(
+    GitHubProvider(config=github_config, http_client=http)
+)
 ```
+
+`register_provider_instance` keeps the provider's own behaviour: `GitHubProvider` looks up the primary email when the profile hides it. `register_provider(config)` builds a generic `OAuthProvider` from a configuration, for a provider NeoZen has no class for.
 
 ### Methods
 

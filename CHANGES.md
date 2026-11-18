@@ -46,6 +46,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The social login examples passed a provider to `register_provider`, which takes a configuration, and the cheat sheet swapped the two repositories; they now use `register_provider_instance`, which keeps GitHub's primary-email lookup
 - `delete` on NeoZen's SQLAlchemy repositories failed on MySQL, which has no `DELETE … RETURNING`, and on an object read in another session
 - A plain admin could deactivate, delete, sign out or strip roles from a holder of a custom role granting `*:*`: the console protected only the role named `superuser`
 - A refresh asking for fewer scopes gave a rotated refresh token with only those scopes, so the client lost the others for good. The new refresh token now keeps the grant's scope (RFC 6749 §6)

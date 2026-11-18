@@ -235,12 +235,21 @@ app = Litestar(route_handlers=[...], plugins=[NeoZenPlugin(neozen_config)])
 
 ```python
 from neozen.core.oauth_client.service import OAuthClientService
-from neozen.core.oauth_client.providers.google import GoogleProvider
-
-service = OAuthClientService(
-    social_account_repo, state_repo, http_client=httpx.AsyncClient()
+from neozen.core.oauth_client.providers.google import (
+    GoogleProvider,
+    create_google_config,
 )
-service.register_provider(GoogleProvider(config=google_config, http_client=http))
+
+http = httpx.AsyncClient()
+service = OAuthClientService(
+    state_repository=state_repo,
+    social_account_repository=social_account_repo,
+    http_client=http,
+)
+google_config = create_google_config(client_id, client_secret)
+service.register_provider_instance(
+    GoogleProvider(config=google_config, http_client=http)
+)
 
 # Step 1: redirect user to provider
 result = await service.begin_authorization(
