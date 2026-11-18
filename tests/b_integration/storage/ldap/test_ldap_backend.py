@@ -20,7 +20,7 @@ from neozen.storage.ldap import (
     LDAPSubjectRepository,
     authenticate_user,
 )
-from neozen.storage.ldap.connection import LDAPConnectionError
+from neozen.storage.ldap.connection import LDAPConnectionError, search_async
 
 # =============================================================================
 # Mock LDAP Server Setup
@@ -365,6 +365,11 @@ class TestLDAPFilterBuilding:
         assert "(objectClass=inetOrgPerson)" in result
         assert "(mail=alice@example.com)" in result
 
+    def test_a_none_filter_matches_an_absent_attribute(self) -> None:
+        """As in the repository contract; it used to look for "None"."""
+        repo = LDAPSubjectRepository(LDAPConfig(url="ldap://test", user_filter=""))
+        assert repo._build_filter({"email": None}) == "(!(mail=*))"
+
     def test_filter_escapes_special_chars(self) -> None:
         config = LDAPConfig(url="ldap://test", user_filter="")
         repo = LDAPSubjectRepository(config)
@@ -449,3 +454,42 @@ def test_a_password_is_sent_over_tls_only(secure: dict) -> None:
         LDAPConfig(**insecure)
     LDAPConfig(**(insecure | secure))
     LDAPConfig(**insecure, allow_cleartext_bind=True)
+
+
+class _Answering:
+    """A connection whose searches end with `code`, as ldap3 reports it."""
+
+    def __init__(self, code: int) -> None:
+        self.result = {"result": code, "description": f"code {code}"}
+        self.entries = ["some", "entries"]
+
+    def search(self, **_: object) -> bool:
+        return self.result["result"] == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("code", "size_limit"), [(1, 2), (32, 2), (4, 0)])
+async def test_a_failed_search_is_an_error_not_no_one(
+    code: int, size_limit: int
+) -> None:
+    """A server error used to read as "no such user"; so did a cut-off count."""
+    with pytest.raises(LDAPConnectionError, match=f"code {code}"):
+        await search_async(
+            _Answering(code),
+            base_dn="dc=x",
+            search_filter="(uid=a)",
+            attributes=[],
+            size_limit=size_limit,
+        )
+
+
+@pytest.mark.anyio
+async def test_stopping_at_the_size_limit_asked_for_is_fine() -> None:
+    entries = await search_async(
+        _Answering(4),
+        base_dn="dc=x",
+        search_filter="(uid=a)",
+        attributes=[],
+        size_limit=2,
+    )
+    assert entries == ["some", "entries"]

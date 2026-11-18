@@ -69,6 +69,9 @@ class LDAPSubjectRepository:
         clauses: list[str] = []
         for field_name, value in filters.items():
             ldap_attr = field_to_attr.get(field_name, field_name)
+            if value is None:  # no value: the attribute is absent
+                clauses.append(f"(!({ldap_attr}=*))")
+                continue
             escaped = self._escape(str(value))
             clauses.append(f"({ldap_attr}={escaped})")
 
@@ -102,7 +105,7 @@ class LDAPSubjectRepository:
     async def _search(
         self,
         filters: dict[str, Any],
-        size_limit: int = 1000,
+        size_limit: int = 0,
     ) -> list[LDAPSubject]:
         search_filter = self._build_filter(filters)
         conn = await bind_async(self.config)
@@ -139,7 +142,7 @@ class LDAPSubjectRepository:
         **filters: Any,
     ) -> list[LDAPSubject]:
         """Get multiple subjects by filter."""
-        size_limit = (offset + limit) if limit else 1000
+        size_limit = (offset + limit) if limit else 0  # 0: every match
         results = await self._search(filters, size_limit=size_limit)
         if limit is not None:
             return results[offset : offset + limit]

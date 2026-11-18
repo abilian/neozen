@@ -79,17 +79,27 @@ async def bind_async(
     return await to_thread.run_sync(_bind, config, actual_dn, actual_password)
 
 
+# LDAP result codes (RFC 4511 §4.1.9).
+_SUCCESS = 0
+_SIZE_LIMIT_EXCEEDED = 4
+
+
 async def search_async(
     conn: Any,
     *,
     base_dn: str,
     search_filter: str,
     attributes: list[str],
-    size_limit: int = 1000,
+    size_limit: int = 0,
 ) -> list[Any]:
     """Run an LDAP search in a worker thread.
 
-    Returns the list of entries (ldap3 entry objects).
+    Returns the list of entries (ldap3 entry objects): at most
+    ``size_limit`` of them, or all with 0.
+
+    Raises:
+        LDAPConnectionError: The search failed, or the server stopped it
+            short of all the entries asked for (its own size limit).
     """
 
     def _search() -> list[Any]:
@@ -107,6 +117,12 @@ async def search_async(
         except LDAPException as e:
             msg = f"LDAP search failed: {e}"
             raise LDAPConnectionError(msg) from e
+        # ldap3 reports a failed search in `conn.result`, not by raising.
+        code = conn.result.get("result", 0)
+        stopped_where_asked = code == _SIZE_LIMIT_EXCEEDED and size_limit > 0
+        if code != _SUCCESS and not stopped_where_asked:
+            msg = f"LDAP search failed: {conn.result.get('description', code)}"
+            raise LDAPConnectionError(msg)
         return list(conn.entries)
 
     return await to_thread.run_sync(_search)
