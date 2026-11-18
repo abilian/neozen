@@ -586,6 +586,35 @@ class TestRefreshAccessToken:
         # Should have 2 refresh tokens now (old revoked + new)
         assert await refresh_token_storage.count() == 2
 
+    async def test_a_narrower_refresh_keeps_the_grant(
+        self,
+        client_storage: MockStorage[MockOAuthClient],
+        refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+        token_service: OAuthTokenService,
+    ) -> None:
+        """RFC 6749 §6: the new refresh token has the old one's scope."""
+        client = await client_storage.create(client_id="client_1")
+        stored_refresh = await refresh_token_storage.create(
+            token_hash="old_hash",
+            client_id="client_1",
+            subject_id="user_1",
+            scope="read write",
+            expires_at=datetime.now(UTC) + timedelta(days=30),
+            created_at=datetime.now(UTC),
+            revoked_at=None,
+            access_token_hash=None,
+        )
+
+        result = await token_service.refresh_access_token(
+            stored_refresh, client, "read"
+        )
+
+        rotated = await refresh_token_storage.get_one_by(
+            token_hash=result.new_refresh_token_hash
+        )
+        assert result.scope == "read"
+        assert rotated.scope == "read write"
+
     async def test_no_rotation_when_disabled(
         self,
         client_storage: MockStorage[MockOAuthClient],

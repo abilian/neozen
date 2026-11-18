@@ -512,7 +512,8 @@ class OAuthTokenService[
                 token_hash=new_refresh_hash,
                 client_id=client.client_id,
                 subject_id=stored_refresh.subject_id,
-                scope=scope,
+                # RFC 6749 §6: a narrower access token, not a narrower grant.
+                scope=stored_refresh.scope,
                 expires_at=new_refresh_expires_at,
                 created_at=now,
                 revoked_at=None,
