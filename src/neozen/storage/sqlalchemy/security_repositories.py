@@ -127,23 +127,20 @@ class SQLAlchemyRateLimitStore:
                 )
                 await session.commit()
                 return
-            # Update, else insert: of two requests locking one key at once,
-            # the second insert fails, and that request updates instead.
-            lock = update(RateLimitLock).where(RateLimitLock.key == key)
-            lock = lock.values(locked_until=entry.locked_until)
-            result = typing.cast(
-                "CursorResult[typing.Any]", await session.execute(lock)
-            )
-            if result.rowcount == 0:
-                session.add(RateLimitLock(key=key, locked_until=entry.locked_until))
-                try:
-                    await session.commit()
-                except IntegrityError:
-                    await session.rollback()
-                    await session.execute(lock)
-                else:
-                    return
-            await session.commit()
+            # Insert, else update. Of two requests locking one key at once,
+            # the second insert waits for the first, fails, and updates.
+            # (Updating first deadlocks on MariaDB: its gap locks.)
+            session.add(RateLimitLock(key=key, locked_until=entry.locked_until))
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                await session.execute(
+                    update(RateLimitLock)
+                    .where(RateLimitLock.key == key)
+                    .values(locked_until=entry.locked_until)
+                )
+                await session.commit()
 
     async def increment(self, key: str) -> RateLimitEntry:
         """Increment attempt count."""
