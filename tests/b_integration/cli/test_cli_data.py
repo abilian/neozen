@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import stat
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from neozen.cli.commands import data
 from neozen.cli.database import in_session
 from neozen.cli.main import main
-from neozen.storage.sqlalchemy import Subject
+from neozen.core.authz.models import ScopeType
+from neozen.storage.sqlalchemy.models import (
+    BackupCode,
+    Group,
+    GroupMembership,
+    Role,
+    RoleAssignment,
+    Subject,
+    WebAuthnCredential,
+)
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient
 
 
 def make_args(**kwargs: object) -> argparse.Namespace:
@@ -36,123 +46,135 @@ class TestPopulate:
         assert "Created 5 test users" in captured.out
 
 
-class TestDump:
-    def test_dump_empty_database(self, tmp_path: Path) -> None:
-        output_file = tmp_path / "dump.json"
-        result = data.dump(make_args(output=str(output_file)))
-        assert result == 0
-        assert output_file.exists()
-
-        dump_data = json.loads(output_file.read_text())
-        assert dump_data["version"] == 1
-        assert "exported_at" in dump_data
-        assert dump_data["subjects"] == []
-        assert dump_data["roles"] == []
-        assert dump_data["role_assignments"] == []
-
-    def test_dump_with_subjects(self, tmp_path: Path) -> None:
-        # Populate first
-        data.populate(make_args(count=3))
-
-        output_file = tmp_path / "dump.json"
-        result = data.dump(make_args(output=str(output_file)))
-        assert result == 0
-
-        dump_data = json.loads(output_file.read_text())
-        assert len(dump_data["subjects"]) == 3
-        assert all("email" in s for s in dump_data["subjects"])
-        assert all("hashed_password" in s for s in dump_data["subjects"])
-
-    def test_dump_to_stdout(self, capsys: pytest.CaptureFixture[str]) -> None:
-        result = data.dump(make_args(output=None))
-        assert result == 0
-        captured = capsys.readouterr()
-        dump_data = json.loads(captured.out)
-        assert dump_data["version"] == 1
+def _dump(tmp_path: Path, name: str) -> dict:
+    path = tmp_path / name
+    assert main(["data", "dump", "--output", str(path)]) == 0
+    return json.loads(path.read_text())
 
 
-class TestRestore:
-    def test_restore_missing_file(self, tmp_path: Path) -> None:
-        result = data.restore(make_args(input=str(tmp_path / "nope.json")))
-        assert result == 1
+def _use_database(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    monkeypatch.setenv("NEOZEN_DATABASE_URL", f"sqlite+aiosqlite:///{path}")
 
-    def test_restore_invalid_json(self, tmp_path: Path) -> None:
+
+async def _seed(session: AsyncSession) -> None:
+    """One of everything a backup must not lose."""
+    now = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    session.add_all([
+        Subject(
+            id="s1",
+            email="s1@example.com",
+            hashed_password="$argon2id$hash",
+            totp_secret="JBSWY3DPEHPK3PXP",
+            totp_enabled=True,
+            totp_last_counter=42,
+            created_at=now,
+        ),
+        Role(id="r1", name="editor", permissions="post:edit", created_at=now),
+    ])
+    await session.flush()  # no relationships: the ORM can't order the inserts
+    session.add_all([
+        BackupCode(id="b1", subject_id="s1", code_hash="h", created_at=now),
+        WebAuthnCredential(
+            id="w1",
+            subject_id="s1",
+            credential_id="cred",
+            public_key="key",
+            name="laptop",
+            created_at=now,
+        ),
+        OAuthClient(
+            client_id="app",
+            client_name="App",
+            client_type="public",
+            redirect_uris="[]",
+            allowed_scopes="openid",
+            allowed_grant_types="authorization_code",
+            token_endpoint_auth_method="none",
+        ),
+        Group(id="g1", name="eng", created_by="s1", created_at=now),
+    ])
+    await session.flush()
+    session.add_all([
+        RoleAssignment(
+            id="a1",
+            subject_id="s1",
+            role_id="r1",
+            scope_type=ScopeType.TEAM,
+            scope_id="t1",
+            granted_at=now,
+        ),
+        GroupMembership(id="m1", group_id="g1", subject_id="s1", joined_at=now),
+    ])
+
+
+def test_a_restore_brings_back_every_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It used to keep 3 tables of 26, and lose passkeys, MFA and dates."""
+    in_session(_seed)
+    original = _dump(tmp_path, "dump.json")
+
+    _use_database(monkeypatch, tmp_path / "fresh.db")
+    assert main(["data", "restore", "--input", str(tmp_path / "dump.json")]) == 0
+    restored = _dump(tmp_path, "again.json")
+
+    assert restored["tables"] == original["tables"]
+    for table in ("backup_codes", "webauthn_credentials", "oauth_clients", "groups"):
+        assert len(original["tables"][table]) == 1, table
+
+
+def test_restoring_twice_adds_nothing(tmp_path: Path) -> None:
+    in_session(_seed)
+    before = _dump(tmp_path, "dump.json")
+
+    assert main(["data", "restore", "--input", str(tmp_path / "dump.json")]) == 0
+
+    assert _dump(tmp_path, "again.json")["tables"] == before["tables"]
+
+
+def test_a_version_1_dump_still_restores(tmp_path: Path) -> None:
+    dump_file = tmp_path / "v1.json"
+    subject = {"id": "s1", "email": "s1@example.com", "is_active": True}
+    subject |= {"is_verified": False, "totp_enabled": False}
+    subject["created_at"] = "2026-01-02T03:04:05+00:00"
+    assignment = {"id": "a1", "subject_id": "s1", "role_id": "r1"}
+    assignment |= {"scope_type": "global", "scope_id": None}
+    assignment["granted_at"] = "2026-01-02T03:04:05+00:00"
+    dump_file.write_text(
+        json.dumps({
+            "version": 1,
+            "subjects": [subject],
+            "roles": [{"id": "r1", "name": "editor", "permissions": "post:edit"}],
+            "role_assignments": [assignment],
+        })
+    )
+
+    assert main(["data", "restore", "--input", str(dump_file)]) == 0
+
+    tables = _dump(tmp_path, "dump.json")["tables"]
+    assert [s["email"] for s in tables["subjects"]] == ["s1@example.com"]
+    assert tables["role_assignments"][0]["scope_type"] == "global"
+
+
+class TestRestoreRefuses:
+    def test_a_missing_file(self, tmp_path: Path) -> None:
+        assert data.restore(make_args(input=str(tmp_path / "nope.json"))) == 1
+
+    def test_invalid_json(self, tmp_path: Path) -> None:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text("not json")
-        result = data.restore(make_args(input=str(bad_file)))
-        assert result == 1
+        assert data.restore(make_args(input=str(bad_file))) == 1
 
-    def test_restore_unsupported_version(self, tmp_path: Path) -> None:
+    def test_an_unknown_version(self, tmp_path: Path) -> None:
         bad_file = tmp_path / "v999.json"
         bad_file.write_text(json.dumps({"version": 999, "subjects": []}))
-        result = data.restore(make_args(input=str(bad_file)))
-        assert result == 1
-
-    def test_restore_round_trip(self, tmp_path: Path) -> None:
-        """Populate, dump, wipe DB, restore, dump again — should match."""
-        # Populate and dump
-        data.populate(make_args(count=5))
-
-        dump_file = tmp_path / "dump.json"
-        data.dump(make_args(output=str(dump_file)))
-
-        original = json.loads(dump_file.read_text())
-        original_emails = sorted(s["email"] for s in original["subjects"])
-
-        # Switch to fresh DB
-        new_db = tmp_path / "fresh.db"
-        os.environ["NEOZEN_DATABASE_URL"] = f"sqlite+aiosqlite:///{new_db}"
-
-        # Restore
-        result = data.restore(make_args(input=str(dump_file)))
-        assert result == 0
-
-        # Verify
-        restored_dump = tmp_path / "restored.json"
-        data.dump(make_args(output=str(restored_dump)))
-        restored = json.loads(restored_dump.read_text())
-        restored_emails = sorted(s["email"] for s in restored["subjects"])
-
-        assert restored_emails == original_emails
-
-    def test_restore_skips_existing(self, tmp_path: Path) -> None:
-        """Restoring the same dump twice should not create duplicates."""
-        data.populate(make_args(count=3))
-        dump_file = tmp_path / "dump.json"
-        data.dump(make_args(output=str(dump_file)))
-
-        # Restore once (no-op since records exist)
-        result = data.restore(make_args(input=str(dump_file)))
-        assert result == 0
-
-        # Verify count unchanged
-        verify_dump = tmp_path / "verify.json"
-        data.dump(make_args(output=str(verify_dump)))
-        verify = json.loads(verify_dump.read_text())
-        assert len(verify["subjects"]) == 3
+        assert data.restore(make_args(input=str(bad_file))) == 1
 
 
-def test_dump_keeps_mfa_and_is_private(tmp_path: Path) -> None:
-    """A restore used to switch MFA off for everyone, with no warning."""
-    dump_file = tmp_path / "dump.json"
+def test_the_dump_is_private(tmp_path: Path) -> None:
+    """Password hashes and TOTP seeds: for the owner's eyes only."""
+    in_session(_seed)
+    tables = _dump(tmp_path, "dump.json")["tables"]
 
-    async def seed(session: AsyncSession) -> int:
-        session.add(
-            Subject(
-                id="s1",
-                email="s1@example.com",
-                is_active=True,
-                totp_secret="JBSWY3DPEHPK3PXP",
-                totp_enabled=True,
-                totp_last_counter=42,
-            )
-        )
-        return 0
-
-    in_session(seed)
-    assert main(["data", "dump", "--output", str(dump_file)]) == 0
-    assert stat.S_IMODE(dump_file.stat().st_mode) == 0o600
-    subject = json.loads(dump_file.read_text())["subjects"][0]
-    assert subject["totp_secret"] == "JBSWY3DPEHPK3PXP"
-    assert subject["totp_enabled"] is True
-    assert subject["totp_last_counter"] == 42
+    assert stat.S_IMODE((tmp_path / "dump.json").stat().st_mode) == 0o600
+    assert tables["subjects"][0]["totp_secret"] == "JBSWY3DPEHPK3PXP"

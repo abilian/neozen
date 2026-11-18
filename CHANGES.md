@@ -47,9 +47,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `social_accounts` is unique per provider identity (`provider_id`, `provider_user_id`) and `group_memberships` per member (`group_id`, `subject_id`): run `neozen db upgrade`. It stops and lists the duplicates if there are any; remove the extra rows, then run it again
 - The admin console's scripts and styles (Tailwind, htmx, Alpine.js, Chart.js, Pico) are bundled in the package and served from `/static`, no longer loaded from CDNs, and its `Content-Security-Policy` runs only those scripts. Templates of your own (`templates_dir`) can't use inline scripts or `on…` attributes: use `data-confirm` on a form and `data-autosubmit` on a field, or a script under `/static`
 - The group membership protocol's `get(group_id, subject_id)` is renamed `get_membership`: it clashed with the SQL repositories' `get(id)`. `Group`, `GroupMembership`, `Invitation` and `EmailOTPCode` are protocols with read-only attributes, and `GroupService` and `InvitationService` are generic over the store's models, so NeoZen's SQL models and an application's own satisfy them
+- `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
 
 ### Fixed
 
+- `neozen data dump` and `restore` kept 3 tables of 26 and dropped `created_at`, so a restored database lost passkeys, backup codes, social accounts, OAuth clients and groups; passkey-only users were locked out
 - The admin console's role pages listed each role's permissions one character at a time
 - `neozen serve` could keep the bootstrap admin's one-time password in its output buffer when its output went to a pipe or a file (systemd, Hop3), so it never reached the logs
 - A password reset or a magic link could be requested again each time the earlier ones expired, so a limit of 3 a day sent up to 72 reset emails a day, and 3 magic links an hour up to 12. The SQL stores now count unused tokens whether expired or not, and so should the `count_pending` of a store of your own

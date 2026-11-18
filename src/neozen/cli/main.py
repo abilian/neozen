@@ -490,7 +490,7 @@ def _add_data_command(subparsers: _Subparsers) -> None:
     # data dump
     data_dump = data_subparsers.add_parser(
         "dump",
-        help="Export subjects, roles, and assignments to JSON",
+        help="Back up every NeoZen table to JSON, secrets included",
     )
     data_dump.add_argument(
         "--output",
