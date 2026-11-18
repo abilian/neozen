@@ -67,11 +67,15 @@ def upgrade_schema(url: str | None = None) -> None:
     command line. It blocks, as Alembic does; an async URL works, Alembic
     gets the sync driver.
     """
+    command.upgrade(_alembic_config(url=url), "head")
+
+
+def _alembic_config(**attributes: object) -> Config:
+    """Alembic's configuration for NeoZen's chain; `env.py` reads `attributes`."""
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
-    if url is not None:
-        config.attributes["url"] = url
-    command.upgrade(config, "head")
+    config.attributes.update(attributes)
+    return config
 
 
 async def prepare_schema(engine: AsyncEngine) -> None:
@@ -79,9 +83,9 @@ async def prepare_schema(engine: AsyncEngine) -> None:
 
     A new database is created from the models and stamped with
     `SCHEMA_REVISION`, so `upgrade_schema` works on it later. One
-    created before the stamp existed gets its missing tables and
-    lowercased emails, then the stamp. One stamped with another revision
-    is refused: run the migrations first.
+    created before the stamp existed is migrated from the baseline: each
+    migration adds only what is missing. One stamped with another
+    revision is refused: run the migrations first.
     """
     async with engine.begin() as conn:
         await conn.run_sync(_prepare)
@@ -98,10 +102,11 @@ def _prepare(conn: Connection) -> None:
             f"needs {SCHEMA_REVISION!r}: run `neozen db upgrade`."
         )
         raise SchemaOutOfDateError(msg)
-    existing = inspect(conn).has_table("subjects")
+    if inspect(conn).has_table("subjects"):
+        # `create_all` would add the missing tables, not the missing columns.
+        command.upgrade(_alembic_config(connection=conn), "head")
+        return
     Base.metadata.create_all(conn)
-    if existing:
-        lowercase_emails(conn)
     _VERSION.create(conn, checkfirst=True)
     conn.execute(_VERSION.insert().values(version_num=SCHEMA_REVISION))
 
@@ -163,7 +168,7 @@ def adopt_legacy_version_table(conn: Connection) -> None:
     if (
         VERSION_TABLE in tables
         or _LEGACY_VERSION_TABLE not in tables
-        or not set(Base.metadata.tables) <= tables
+        or "subjects" not in tables  # tables an older NeoZen made
     ):
         return
     heads = MigrationContext.configure(conn).get_current_heads()

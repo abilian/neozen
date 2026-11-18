@@ -1,8 +1,8 @@
 """Alembic environment for NeoZen.
 
-Takes the database URL from `upgrade_schema(url)`, or else from
-`NEOZEN_DATABASE_URL` (with the NEOZEN_DATABASE_URL_FILE secret-mount
-variant), then runs migrations in either offline (SQL emit) or online
+Runs on `prepare_schema`'s connection, or takes the database URL from
+`upgrade_schema(url)`, or else from `NEOZEN_DATABASE_URL` (with the
+NEOZEN_DATABASE_URL_FILE secret-mount variant), then runs migrations in either offline (SQL emit) or online
 (live engine) mode. NeoZen's revision goes in its own version table,
 `neozen_alembic_version`, so a host's Alembic chain can share the
 database.
@@ -19,7 +19,7 @@ import os
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import Connection, engine_from_config, pool
 
 # The schema module imports every model, so Base.metadata is NeoZen's
 # whole schema.
@@ -88,6 +88,9 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations against a live database connection."""
+    if (connection := config.attributes.get("connection")) is not None:
+        _migrate(connection)  # prepare_schema's, in its transaction
+        return
     cfg_section = config.get_section(config.config_ini_section, {}) or {}
     cfg_section["sqlalchemy.url"] = _get_url()
 
@@ -100,14 +103,18 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         with connection.begin():
             adopt_legacy_version_table(connection)
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            compare_type=True,
-            version_table=VERSION_TABLE,
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+        _migrate(connection)
+
+
+def _migrate(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        version_table=VERSION_TABLE,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
 
 
 if context.is_offline_mode():
