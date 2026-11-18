@@ -15,7 +15,6 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.models import NeoZenModel
 from neozen.core.utils import ensure_utc
 
 
@@ -44,7 +43,7 @@ class InvitationConfig:
     accept_url_template: str = ""
 
 
-class Invitation(NeoZenModel):
+class Invitation(Protocol):
     """A pending invitation to join the system or a group.
 
     Attributes:
@@ -62,38 +61,61 @@ class Invitation(NeoZenModel):
         accepted_by: Subject ID created/used on acceptance
     """
 
-    id: str
-    token_hash: str
-    email: str
-    invited_by: str | None
-    group_ids_json: str
-    role_names_json: str
-    message: str
-    status: str
-    created_at: datetime
-    expires_at: datetime
-    accepted_at: datetime | None
-    accepted_by: str | None
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def email(self) -> str: ...
+
+    @property
+    def invited_by(self) -> str | None: ...
+
+    @property
+    def group_ids_json(self) -> str: ...
+
+    @property
+    def role_names_json(self) -> str: ...
+
+    @property
+    def message(self) -> str: ...
+
+    @property
+    def status(self) -> str: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def accepted_at(self) -> datetime | None: ...
+
+    @property
+    def accepted_by(self) -> str | None: ...
 
 
-class InvitationRepository(Protocol):
-    """Repository protocol for invitations."""
+class InvitationRepository[I: Invitation](Protocol):
+    """Repository protocol for invitations, of the store's own model `I`."""
 
-    async def create(self, **data: Any) -> Invitation: ...
+    async def create(self, **data: Any) -> I: ...
 
-    async def get_by_id(self, invitation_id: str) -> Invitation | None: ...
+    async def get_by_id(self, invitation_id: str) -> I | None: ...
 
-    async def get_by_hash(self, token_hash: str) -> Invitation | None: ...
+    async def get_by_hash(self, token_hash: str) -> I | None: ...
 
-    async def list_pending_for_email(self, email: str) -> list[Invitation]: ...
+    async def list_pending_for_email(self, email: str) -> list[I]: ...
 
-    async def list_pending(self) -> list[Invitation]: ...
+    async def list_pending(self) -> list[I]: ...
 
-    async def update_obj(self, obj: Invitation, **data: Any) -> Invitation: ...
+    async def update_obj(self, obj: I, **data: Any) -> I: ...
 
-    async def claim(self, obj: Invitation, field: str, value: Any) -> bool: ...
+    async def claim(self, obj: I, field: str, value: Any) -> bool: ...
 
-    async def delete(self, obj: Invitation) -> None: ...
+    async def delete(self, obj: I) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -125,7 +147,7 @@ class InvitationAlreadyUsedError(InvitationError):
     """Raised when an invitation has already been accepted/declined."""
 
 
-class InvitationService:
+class InvitationService[I: Invitation]:
     """Service for invitation lifecycle.
 
     Handles:
@@ -164,7 +186,7 @@ class InvitationService:
     def __init__(
         self,
         config: InvitationConfig,
-        repository: InvitationRepository,
+        repository: InvitationRepository[I],
         token_hash_key: str,
     ) -> None:
         self.config = config
@@ -183,7 +205,7 @@ class InvitationService:
         group_ids: list[str] | None = None,
         role_names: list[str] | None = None,
         message: str = "",
-    ) -> tuple[Invitation, str]:
+    ) -> tuple[I, str]:
         """Create a new invitation.
 
         Returns the invitation record and the plain-text token to send
@@ -212,7 +234,7 @@ class InvitationService:
 
         return invitation, token
 
-    async def get_invitation_by_token(self, token: str) -> Invitation:
+    async def get_invitation_by_token(self, token: str) -> I:
         """Look up an invitation by its plain-text token."""
         token_hash = get_token_hash(token, self.token_hash_key)
         invitation = await self.repository.get_by_hash(token_hash)
@@ -221,7 +243,7 @@ class InvitationService:
             raise InvitationNotFoundError(msg)
         return invitation
 
-    async def validate_token(self, token: str) -> Invitation:
+    async def validate_token(self, token: str) -> I:
         """Check that an invitation token is valid and pending."""
         invitation = await self.get_invitation_by_token(token)
 
@@ -293,10 +315,10 @@ class InvitationService:
             invitation, status=InvitationStatus.REVOKED.value
         )
 
-    async def list_pending_for_email(self, email: str) -> list[Invitation]:
+    async def list_pending_for_email(self, email: str) -> list[I]:
         return await self.repository.list_pending_for_email(email.lower())
 
-    async def list_pending(self) -> list[Invitation]:
+    async def list_pending(self) -> list[I]:
         return await self.repository.list_pending()
 
 

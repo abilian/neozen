@@ -11,10 +11,15 @@ A role the admin console assigns to a group is not checked by `has_permission` o
 
 ```python
 from neozen.core.groups import GroupService, GroupRole
+from neozen.storage.sqlalchemy.repositories import (
+    GroupMembershipRepository,
+    GroupRepository,
+)
 
+# On the request's session: commit when the request succeeds.
 service = GroupService(
-    group_repository=group_repo,
-    membership_repository=membership_repo,
+    group_repository=GroupRepository(session=session),
+    membership_repository=GroupMembershipRepository(session=session),
 )
 
 # Create a group with the creator as owner
@@ -71,12 +76,13 @@ The invitation system lets admins invite users via email with pre-assigned group
 
 ```python
 from neozen.core.groups import InvitationConfig, InvitationService
+from neozen.storage.sqlalchemy.repositories import InvitationRepository
 
 service = InvitationService(
     config=InvitationConfig(
         accept_url_template="https://app.example.com/invite?token={token}",
     ),
-    repository=invitation_repo,
+    repository=InvitationRepository(session=session),
     token_hash_key="secret",
 )
 

@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from neozen.core.crypto import get_token_hash
 from neozen.core.email.templates import email_otp_email
 from neozen.core.factors.magic_link import SubjectEmailLookup
-from neozen.core.models import NeoZenModel
 
 if TYPE_CHECKING:
     from neozen.core.email.base import EmailSenderProtocol
@@ -50,17 +49,32 @@ class EmailOTPConfig:
     app_name: str = "NeoZen"
 
 
-class EmailOTPCode(NeoZenModel):
+class EmailOTPCode(Protocol):
     """Model for stored email OTP codes."""
 
-    id: str
-    subject_id: str
-    code_hash: str
-    email: str
-    created_at: datetime
-    expires_at: datetime
-    used_at: datetime | None
-    attempts: int
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def code_hash(self) -> str: ...
+
+    @property
+    def email(self) -> str: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def used_at(self) -> datetime | None: ...
+
+    @property
+    def attempts(self) -> int: ...
 
 
 class EmailOTPCodeRepository(Protocol):

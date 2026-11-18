@@ -34,7 +34,7 @@ class InsufficientPermissionsError(GroupError):
     """Raised when an actor lacks permissions for an operation."""
 
 
-class GroupService:
+class GroupService[G: Group, M: GroupMembership]:
     """Service for group management.
 
     Handles:
@@ -60,8 +60,8 @@ class GroupService:
 
     def __init__(
         self,
-        group_repository: GroupRepository,
-        membership_repository: GroupMembershipRepository,
+        group_repository: GroupRepository[G],
+        membership_repository: GroupMembershipRepository[M],
     ) -> None:
         self.group_repository = group_repository
         self.membership_repository = membership_repository
@@ -78,7 +78,7 @@ class GroupService:
         *,
         description: str = "",
         owner_id: str | None = None,
-    ) -> Group:
+    ) -> G:
         """Create a new group.
 
         If `owner_id` is given, the creator is added as the OWNER.
@@ -108,17 +108,17 @@ class GroupService:
 
         return group
 
-    async def get_group(self, group_id: str) -> Group:
+    async def get_group(self, group_id: str) -> G:
         group = await self.group_repository.get_by_id(group_id)
         if group is None:
             msg = f"Group not found: {group_id}"
             raise GroupNotFoundError(msg)
         return group
 
-    async def get_group_by_name(self, name: str) -> Group | None:
+    async def get_group_by_name(self, name: str) -> G | None:
         return await self.group_repository.get_by_name(name)
 
-    async def list_groups(self) -> list[Group]:
+    async def list_groups(self) -> list[G]:
         return await self.group_repository.list_all()
 
     async def update_group(
@@ -127,7 +127,7 @@ class GroupService:
         *,
         name: str | None = None,
         description: str | None = None,
-    ) -> Group:
+    ) -> G:
         group = await self.get_group(group_id)
         updates: dict[str, str] = {}
         if name is not None:
@@ -159,7 +159,7 @@ class GroupService:
         *,
         role: GroupRole = GroupRole.MEMBER,
         actor_id: str | None,
-    ) -> GroupMembership:
+    ) -> M:
         """Add a subject to a group.
 
         The actor must be an admin or owner, and only an owner grants
@@ -172,7 +172,7 @@ class GroupService:
             if role == GroupRole.OWNER:
                 await self._require_owner(group_id, actor_id)
 
-        existing = await self.membership_repository.get(group_id, subject_id)
+        existing = await self.membership_repository.get_membership(group_id, subject_id)
         if existing is not None:
             return existing
 
@@ -201,7 +201,9 @@ class GroupService:
         if other_actor is not None:
             await self._require_admin(group_id, other_actor)
 
-        membership = await self.membership_repository.get(group_id, subject_id)
+        membership = await self.membership_repository.get_membership(
+            group_id, subject_id
+        )
         if membership is None:
             msg = f"Subject {subject_id} is not a member of {group_id}"
             raise NotAMemberError(msg)
@@ -224,14 +226,16 @@ class GroupService:
         new_role: GroupRole,
         *,
         actor_id: str | None,
-    ) -> GroupMembership:
+    ) -> M:
         """Change a member's role within a group.
 
         Only owners can change roles to/from OWNER. Admins can change
         roles among ADMIN and MEMBER. The last owner keeps the role.
         `actor_id=None` means the application itself, not a user.
         """
-        membership = await self.membership_repository.get(group_id, subject_id)
+        membership = await self.membership_repository.get_membership(
+            group_id, subject_id
+        )
         if membership is None:
             msg = f"Subject {subject_id} is not a member of {group_id}"
             raise NotAMemberError(msg)
@@ -254,19 +258,23 @@ class GroupService:
             membership, role=new_role.value
         )
 
-    async def list_members(self, group_id: str) -> list[GroupMembership]:
+    async def list_members(self, group_id: str) -> list[M]:
         await self.get_group(group_id)
         return await self.membership_repository.list_for_group(group_id)
 
-    async def list_groups_for_subject(self, subject_id: str) -> list[GroupMembership]:
+    async def list_groups_for_subject(self, subject_id: str) -> list[M]:
         return await self.membership_repository.list_for_subject(subject_id)
 
     async def is_member(self, group_id: str, subject_id: str) -> bool:
-        membership = await self.membership_repository.get(group_id, subject_id)
+        membership = await self.membership_repository.get_membership(
+            group_id, subject_id
+        )
         return membership is not None
 
     async def get_member_role(self, group_id: str, subject_id: str) -> GroupRole | None:
-        membership = await self.membership_repository.get(group_id, subject_id)
+        membership = await self.membership_repository.get_membership(
+            group_id, subject_id
+        )
         if membership is None:
             return None
         return GroupRole(membership.role)

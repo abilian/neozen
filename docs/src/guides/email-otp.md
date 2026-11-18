@@ -6,7 +6,11 @@
 
 ```python
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
+from neozen.storage.sqlalchemy.security_repositories import (
+    SQLAlchemyEmailOTPCodeRepository,
+)
 
+otp_repo = SQLAlchemyEmailOTPCodeRepository(session_factory)
 factor = EmailOTPFactor(
     config=EmailOTPConfig(
         code_length=6,
@@ -21,6 +25,8 @@ factor = EmailOTPFactor(
     code_hash_key="secret",
 )
 ```
+
+`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
 
 ## Flow
 

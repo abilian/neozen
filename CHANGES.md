@@ -8,6 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Added
 
+- SQL stores for groups, invitations and email OTP codes: `GroupRepository` and `GroupMembershipRepository` implement the core protocols, and `InvitationRepository` (an `invitations` table) and `SQLAlchemyEmailOTPCodeRepository` (an `email_otp_codes` table) are new; `groups` gains `created_by`. Run `neozen db upgrade`
 - `OAuthClientService.revoke_grant(client_id, subject_id)` withdraws a user's consent to a client, with the codes and tokens it gave; the client's next request asks for consent again
 - `report_login` in the Flask and Litestar adapters: the login handler tells the sign-in rate limit how the attempt went
 - `SignInAttempt` in `neozen.web.rate_limit`: the sign-in limit the three adapters and the admin console share, for a login handler limiting per account too. `check` counts the attempt against the account before the password is checked, `record` the outcome
@@ -45,6 +46,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen subject create` no longer takes `--password`/`-p`, which put the password in the shell history and `ps`: it asks for the password, or reads it from standard input with `--password-stdin`. The password must meet the default `PasswordPolicy`, as reset, recovery and the console's own password change require
 - `social_accounts` is unique per provider identity (`provider_id`, `provider_user_id`) and `group_memberships` per member (`group_id`, `subject_id`): run `neozen db upgrade`. It stops and lists the duplicates if there are any; remove the extra rows, then run it again
 - The admin console's scripts and styles (Tailwind, htmx, Alpine.js, Chart.js, Pico) are bundled in the package and served from `/static`, no longer loaded from CDNs, and its `Content-Security-Policy` runs only those scripts. Templates of your own (`templates_dir`) can't use inline scripts or `on…` attributes: use `data-confirm` on a form and `data-autosubmit` on a field, or a script under `/static`
+- The group membership protocol's `get(group_id, subject_id)` is renamed `get_membership`: it clashed with the SQL repositories' `get(id)`. `Group`, `GroupMembership`, `Invitation` and `EmailOTPCode` are protocols with read-only attributes, and `GroupService` and `InvitationService` are generic over the store's models, so NeoZen's SQL models and an application's own satisfy them
 
 ### Fixed
 

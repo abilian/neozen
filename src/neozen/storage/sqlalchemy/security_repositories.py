@@ -15,6 +15,7 @@ from neozen.storage.sqlalchemy.repositories import NeoZenRepository
 from neozen.storage.sqlalchemy.security_models import (
     AccountLockout,
     AuditLog,
+    EmailOTPCode,
     LoginAttempt,
     MagicLinkToken,
     PasswordResetToken,
@@ -25,10 +26,17 @@ if typing.TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
 
     from neozen.core import factors, verification
+    from neozen.core.factors.email_otp import (
+        EmailOTPCodeRepository as EmailOTPCodeRepositoryProtocol,
+    )
+    from neozen.core.groups import GroupService, InvitationConfig, InvitationService
     from neozen.core.recovery import password_reset
     from neozen.storage.sqlalchemy.models import EmailVerificationToken
     from neozen.storage.sqlalchemy.repositories import (
         EmailVerificationTokenRepository,
+        GroupMembershipRepository,
+        GroupRepository,
+        InvitationRepository,
     )
 
 
@@ -166,31 +174,68 @@ class SQLAlchemyRateLimitStore:
 
 
 # =============================================================================
-# Single-use token repositories (password reset, magic link)
+# Single-use secrets: password reset and magic link tokens, email OTP codes
 # =============================================================================
 
 
-class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)]:
-    """SQL store for single-use tokens, each in its own session.
+class _SingleUseRepository[Secret: (PasswordResetToken, MagicLinkToken, EmailOTPCode)]:
+    """SQL store for single-use secrets, each call in its own session.
 
-    A subclass names the token's model and its `NeoZenRepository`.
+    A subclass names the secret's model and its `NeoZenRepository`.
     """
 
-    _model: type[Token]
-    _repository: type[NeoZenRepository[Token]]
+    _model: type[Secret]
+    _repository: type[NeoZenRepository[Secret]]
 
     def __init__(self, session_factory: typing.Callable[[], AsyncSession]) -> None:
         """Initialize with session factory."""
         self._session_factory = session_factory
 
-    async def create(self, **kwargs: typing.Any) -> Token:
-        """Create a new token."""
+    async def create(self, **kwargs: typing.Any) -> Secret:
+        """Create a new one."""
         async with self._session_factory() as session:
-            token = self._model(id=str(uuid.uuid4()), **kwargs)
-            session.add(token)
+            secret = self._model(id=str(uuid.uuid4()), **kwargs)
+            session.add(secret)
             await session.commit()
-            await session.refresh(token)
-            return token
+            await session.refresh(secret)
+            return secret
+
+    async def _claim_used(self, secret_id: str, used_at: datetime) -> bool:
+        """Mark it used; False if it already was."""
+        async with self._session_factory() as session:
+            secret = await session.get(self._model, secret_id)
+            claimed = secret is not None and await self._repository(
+                session=session
+            ).claim(secret, "used_at", used_at)
+            await session.commit()
+            return claimed
+
+    async def invalidate_all(self, subject_id: str) -> int:
+        """Mark all of the subject's unused ones used."""
+        async with self._session_factory() as session:
+            stmt = (
+                update(self._model)
+                .where(
+                    self._model.subject_id == subject_id,
+                    self._model.used_at.is_(None),
+                )
+                .values(used_at=datetime.now(UTC))
+            )
+            result = typing.cast(
+                "CursorResult[typing.Any]", await session.execute(stmt)
+            )
+            await session.commit()
+            return result.rowcount
+
+
+class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)](
+    _SingleUseRepository[Token]
+):
+    """Tokens sent in a link, found again by their hash."""
+
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was."""
+        return await self._claim_used(token_id, used_at)
 
     async def get_by_hash(self, token_hash: str) -> Token | None:
         """Get token by hash."""
@@ -198,16 +243,6 @@ class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)]:
             stmt = select(self._model).where(self._model.token_hash == token_hash)
             result = await session.execute(stmt)
             return result.scalar_one_or_none()
-
-    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
-        """Mark token as used; False if it already was."""
-        async with self._session_factory() as session:
-            token = await session.get(self._model, token_id)
-            claimed = token is not None and await self._repository(
-                session=session
-            ).claim(token, "used_at", used_at)
-            await session.commit()
-            return claimed
 
     async def count_pending(
         self,
@@ -225,23 +260,6 @@ class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)]:
             )
             result = await session.execute(stmt)
             return result.scalar() or 0
-
-    async def invalidate_all(self, subject_id: str) -> int:
-        """Invalidate all pending tokens for subject."""
-        async with self._session_factory() as session:
-            stmt = (
-                update(self._model)
-                .where(
-                    self._model.subject_id == subject_id,
-                    self._model.used_at.is_(None),
-                )
-                .values(used_at=datetime.now(UTC))
-            )
-            result = typing.cast(
-                "CursorResult[typing.Any]", await session.execute(stmt)
-            )
-            await session.commit()
-            return result.rowcount
 
 
 class SQLAlchemyPasswordResetTokenRepository(
@@ -266,6 +284,72 @@ class SQLAlchemyMagicLinkTokenRepository(_SingleUseTokenRepository[MagicLinkToke
     _repository = MagicLinkTokenRepository
 
 
+class EmailOTPCodeRepository(NeoZenRepository[EmailOTPCode]):
+    """Repository for EmailOTPCode model."""
+
+    model_type = EmailOTPCode
+
+
+class SQLAlchemyEmailOTPCodeRepository(_SingleUseRepository[EmailOTPCode]):
+    """SQLAlchemy-backed email OTP code repository.
+
+    Implements the EmailOTPCodeRepository protocol.
+    """
+
+    _model = EmailOTPCode
+    _repository = EmailOTPCodeRepository
+
+    async def mark_used(self, code_id: str, used_at: datetime) -> bool:
+        """Mark code as used; False if it already was."""
+        return await self._claim_used(code_id, used_at)
+
+    async def get_latest_pending(
+        self, subject_id: str, now: datetime
+    ) -> EmailOTPCode | None:
+        """The subject's newest unused, unexpired code."""
+        async with self._session_factory() as session:
+            stmt = (
+                select(EmailOTPCode)
+                .where(
+                    EmailOTPCode.subject_id == subject_id,
+                    EmailOTPCode.used_at.is_(None),
+                    EmailOTPCode.expires_at > now,
+                )
+                .order_by(EmailOTPCode.created_at.desc())
+                .limit(1)
+            )
+            return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def increment_attempts(self, code_id: str) -> int:
+        """Count one guess in the database, not in Python: none is lost."""
+        async with self._session_factory() as session:
+            await session.execute(
+                update(EmailOTPCode)
+                .where(EmailOTPCode.id == code_id)
+                .values(attempts=EmailOTPCode.attempts + 1)
+            )
+            # Read in the same transaction, which holds the row's lock.
+            attempts = await session.scalar(
+                select(EmailOTPCode.attempts).where(EmailOTPCode.id == code_id)
+            )
+            await session.commit()
+            return attempts or 0
+
+    async def count_pending(self, subject_id: str, since: datetime) -> int:
+        """The subject's unused codes created since `since`, expired or not.
+
+        Expired ones count: otherwise each expiry would make room for a
+        new code, and `max_attempts` more guesses.
+        """
+        async with self._session_factory() as session:
+            stmt = select(func.count(EmailOTPCode.id)).where(
+                EmailOTPCode.subject_id == subject_id,
+                EmailOTPCode.created_at >= since,
+                EmailOTPCode.used_at.is_(None),
+            )
+            return await session.scalar(stmt) or 0
+
+
 if typing.TYPE_CHECKING:
 
     def _stores_satisfy_the_core(
@@ -282,18 +366,29 @@ if typing.TYPE_CHECKING:
         magic_link: factors.MagicLinkTokenRepository = (
             SQLAlchemyMagicLinkTokenRepository(session_factory)
         )
+        otp_codes: EmailOTPCodeRepositoryProtocol = SQLAlchemyEmailOTPCodeRepository(
+            session_factory
+        )
         verification.EmailVerificationService[EmailVerificationToken](
             EmailVerificationTokenRepository(session=session), "key"
         )
-        del reset, magic_link
+        GroupService(
+            GroupRepository(session=session), GroupMembershipRepository(session=session)
+        )
+        InvitationService(
+            InvitationConfig(), InvitationRepository(session=session), "key"
+        )
+        del reset, magic_link, otp_codes
 
 
 __all__ = [
     "AccountLockoutRepository",
     "AuditLogRepository",
+    "EmailOTPCodeRepository",
     "LoginAttemptRepository",
     "MagicLinkTokenRepository",
     "PasswordResetTokenRepository",
+    "SQLAlchemyEmailOTPCodeRepository",
     "SQLAlchemyMagicLinkTokenRepository",
     "SQLAlchemyPasswordResetTokenRepository",
     "SQLAlchemyRateLimitStore",

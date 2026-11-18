@@ -91,7 +91,9 @@ class MockMembershipRepository:
         self._members.append(m)
         return m  # type: ignore[return-value]
 
-    async def get(self, group_id: str, subject_id: str) -> GroupMembership | None:
+    async def get_membership(
+        self, group_id: str, subject_id: str
+    ) -> GroupMembership | None:
         for m in self._members:
             if m.group_id == group_id and m.subject_id == subject_id:
                 return m  # type: ignore[return-value]

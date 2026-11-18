@@ -229,9 +229,48 @@ class MagicLinkToken(Base):
         return f"<MagicLinkToken id={self.id} subject_id={self.subject_id}>"
 
 
+class EmailOTPCode(Base):
+    """Codes sent by email for a second factor (`EmailOTPFactor`).
+
+    Hashes, not codes; `attempts` counts the guesses at each.
+    """
+
+    __tablename__ = "email_otp_codes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # Not unique: two subjects may well be sent the same six digits.
+    code_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer(), default=0, nullable=False)
+
+    __table_args__ = (
+        Index("ix_email_otp_codes_subject_created", "subject_id", "created_at"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<EmailOTPCode id={self.id} subject_id={self.subject_id}>"
+
+
 __all__ = [
     "AccountLockout",
     "AuditLog",
+    "EmailOTPCode",
     "LoginAttempt",
     "MagicLinkToken",
     "PasswordResetToken",

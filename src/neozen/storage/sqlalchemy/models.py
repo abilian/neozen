@@ -30,7 +30,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, synonym
 from sqlalchemy.types import TypeDecorator
 
 from neozen.core.authz.models import ScopeType
@@ -458,6 +458,14 @@ class Group(AuditColumns, Base):
         index=True,
     )
     is_active: Mapped[bool] = mapped_column(Boolean(), default=True, nullable=False)
+    created_by: Mapped[str | None] = mapped_column(
+        String(64),
+        # Named: the migration that adds it can drop it.
+        ForeignKey(
+            "subjects.id", ondelete="SET NULL", name="fk_groups_created_by_subjects"
+        ),
+        nullable=True,
+    )
 
     def __repr__(self) -> str:
         return f"<Group id={self.id} name={self.name}>"
@@ -501,8 +509,53 @@ class GroupMembership(Base):
         nullable=True,
     )
 
+    # The core's name for it (`neozen.core.groups.GroupMembership`).
+    joined_at: Mapped[datetime] = synonym("added_at")
+
     def __repr__(self) -> str:
         return f"<GroupMembership group={self.group_id} subject={self.subject_id}>"
+
+
+class Invitation(Base):
+    """Invitations to join, with the groups and roles they come with.
+
+    The token's hash, not the token; `InvitationService` decides what
+    accepting one does.
+    """
+
+    __tablename__ = "invitations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(256), nullable=False, unique=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    invited_by: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    group_ids_json: Mapped[str] = mapped_column(Text(), nullable=False, default="[]")
+    role_names_json: Mapped[str] = mapped_column(Text(), nullable=False, default="[]")
+    message: Mapped[str] = mapped_column(Text(), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    accepted_by: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    def __repr__(self) -> str:
+        return f"<Invitation id={self.id} email={self.email} status={self.status}>"
 
 
 class GroupRoleAssignment(Base):
@@ -574,6 +627,7 @@ __all__ = [
     "Group",
     "GroupMembership",
     "GroupRoleAssignment",
+    "Invitation",
     "OAuthState",
     "Organization",
     "PasswordHistory",

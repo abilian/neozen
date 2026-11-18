@@ -2327,7 +2327,11 @@ Source: https://neozen.lab.abilian.com/guides/email-otp/
 
 ```python
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
+from neozen.storage.sqlalchemy.security_repositories import (
+    SQLAlchemyEmailOTPCodeRepository,
+)
 
+otp_repo = SQLAlchemyEmailOTPCodeRepository(session_factory)
 factor = EmailOTPFactor(
     config=EmailOTPConfig(
         code_length=6,
@@ -2342,6 +2346,8 @@ factor = EmailOTPFactor(
     code_hash_key="secret",
 )
 ```
+
+`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
 
 ## Flow
 
@@ -2543,10 +2549,15 @@ A role the admin console assigns to a group is not checked by `has_permission` o
 
 ```python
 from neozen.core.groups import GroupService, GroupRole
+from neozen.storage.sqlalchemy.repositories import (
+    GroupMembershipRepository,
+    GroupRepository,
+)
 
+# On the request's session: commit when the request succeeds.
 service = GroupService(
-    group_repository=group_repo,
-    membership_repository=membership_repo,
+    group_repository=GroupRepository(session=session),
+    membership_repository=GroupMembershipRepository(session=session),
 )
 
 # Create a group with the creator as owner
@@ -2603,12 +2614,13 @@ The invitation system lets admins invite users via email with pre-assigned group
 
 ```python
 from neozen.core.groups import InvitationConfig, InvitationService
+from neozen.storage.sqlalchemy.repositories import InvitationRepository
 
 service = InvitationService(
     config=InvitationConfig(
         accept_url_template="https://app.example.com/invite?token={token}",
     ),
-    repository=invitation_repo,
+    repository=InvitationRepository(session=session),
     token_hash_key="secret",
 )
 

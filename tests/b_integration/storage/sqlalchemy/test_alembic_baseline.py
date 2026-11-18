@@ -390,3 +390,31 @@ def test_upgrade_stops_on_duplicate_social_accounts(
     with pytest.raises(RuntimeError, match="github 1234"):
         command.upgrade(alembic_cfg, "head")
     assert _revision(alembic_db_url) == "0_10_oauth_code_used_at"
+
+
+def test_upgrade_adds_the_group_invitation_and_otp_stores(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """A database from before them: the baseline would create them."""
+    command.upgrade(alembic_cfg, "head")
+    with _engine(alembic_db_url).begin() as conn:
+        conn.exec_driver_sql("DROP TABLE email_otp_codes")
+        conn.exec_driver_sql("DROP TABLE invitations")
+        with Operations(MigrationContext.configure(conn)).batch_alter_table(
+            "groups"
+        ) as batch:
+            batch.drop_constraint("fk_groups_created_by_subjects", type_="foreignkey")
+            batch.drop_column("created_by")
+    command.stamp(alembic_cfg, "0_10_unique_links")
+
+    command.upgrade(alembic_cfg, "head")
+
+    engine = _engine(alembic_db_url)
+    assert {"invitations", "email_otp_codes"} <= set(inspect(engine).get_table_names())
+    assert "created_by" in {c["name"] for c in inspect(engine).get_columns("groups")}
+
+    command.downgrade(alembic_cfg, "0_10_unique_links")
+
+    inspector = inspect(_engine(alembic_db_url))
+    assert not {"invitations", "email_otp_codes"} & set(inspector.get_table_names())
+    assert "created_by" not in {c["name"] for c in inspector.get_columns("groups")}

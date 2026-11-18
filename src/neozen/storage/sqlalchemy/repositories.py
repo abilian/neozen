@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
+from neozen.core.groups.invitations import InvitationStatus
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
     BackupCode,
@@ -20,6 +21,7 @@ from neozen.storage.sqlalchemy.models import (
     Group,
     GroupMembership,
     GroupRoleAssignment,
+    Invitation,
     OAuthState,
     Organization,
     PasswordHistory,
@@ -284,15 +286,55 @@ def get_webauthn_challenge_repository(
 
 
 class GroupRepository(NeoZenRepository[Group]):
-    """Repository for Group model."""
+    """Groups; implements `neozen.core.groups.GroupRepository`."""
 
     model_type = Group
 
+    async def get_by_id(self, group_id: str) -> Group | None:
+        return await self.get_one_or_none(id=group_id)
+
+    async def get_by_name(self, name: str) -> Group | None:
+        """The first group of that name (the console allows several)."""
+        found = await self.get_many_by(name=name, limit=1)
+        return found[0] if found else None
+
+    async def list_all(self) -> list[Group]:
+        return await self.get_many_by()
+
 
 class GroupMembershipRepository(NeoZenRepository[GroupMembership]):
-    """Repository for GroupMembership model."""
+    """Memberships; implements `neozen.core.groups.GroupMembershipRepository`."""
 
     model_type = GroupMembership
+
+    async def get_membership(
+        self, group_id: str, subject_id: str
+    ) -> GroupMembership | None:
+        return await self.get_one_or_none(group_id=group_id, subject_id=subject_id)
+
+    async def list_for_group(self, group_id: str) -> list[GroupMembership]:
+        return await self.get_many_by(group_id=group_id)
+
+    async def list_for_subject(self, subject_id: str) -> list[GroupMembership]:
+        return await self.get_many_by(subject_id=subject_id)
+
+
+class InvitationRepository(NeoZenRepository[Invitation]):
+    """Invitations; implements `neozen.core.groups.InvitationRepository`."""
+
+    model_type = Invitation
+
+    async def get_by_id(self, invitation_id: str) -> Invitation | None:
+        return await self.get_one_or_none(id=invitation_id)
+
+    async def get_by_hash(self, token_hash: str) -> Invitation | None:
+        return await self.get_one_or_none(token_hash=token_hash)
+
+    async def list_pending_for_email(self, email: str) -> list[Invitation]:
+        return await self.get_many_by(email=email, status=InvitationStatus.PENDING)
+
+    async def list_pending(self) -> list[Invitation]:
+        return await self.get_many_by(status=InvitationStatus.PENDING)
 
 
 class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
@@ -337,6 +379,7 @@ __all__ = [
     "GroupMembershipRepository",
     "GroupRepository",
     "GroupRoleAssignmentRepository",
+    "InvitationRepository",
     "NeoZenRepository",
     "OAuthStateRepository",
     "OrganizationRepository",

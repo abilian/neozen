@@ -6,8 +6,6 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
-from neozen.core.models import NeoZenModel
-
 
 class GroupRole(StrEnum):
     """Membership role within a group.
@@ -22,7 +20,7 @@ class GroupRole(StrEnum):
     MEMBER = "member"
 
 
-class Group(NeoZenModel):
+class Group(Protocol):
     """A named collection of subjects.
 
     Attributes:
@@ -33,14 +31,23 @@ class Group(NeoZenModel):
         created_by: Subject ID of the creator (optional)
     """
 
-    id: str
-    name: str
-    description: str
-    created_at: datetime
-    created_by: str | None
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def description(self) -> str: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def created_by(self) -> str | None: ...
 
 
-class GroupMembership(NeoZenModel):
+class GroupMembership(Protocol):
     """A subject's membership in a group.
 
     Attributes:
@@ -51,45 +58,52 @@ class GroupMembership(NeoZenModel):
         joined_at: When the subject joined
     """
 
-    id: str
-    group_id: str
-    subject_id: str
-    role: str  # GroupRole value
-    joined_at: datetime
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def group_id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def role(self) -> str: ...  # GroupRole value
+
+    @property
+    def joined_at(self) -> datetime: ...
 
 
-class GroupRepository(Protocol):
-    """Repository protocol for groups."""
+class GroupRepository[G: Group](Protocol):
+    """Repository protocol for groups, of the store's own model `G`."""
 
-    async def create(self, **data: Any) -> Group: ...
+    async def create(self, **data: Any) -> G: ...
 
-    async def get_by_id(self, group_id: str) -> Group | None: ...
+    async def get_by_id(self, group_id: str) -> G | None: ...
 
-    async def get_by_name(self, name: str) -> Group | None: ...
+    async def get_by_name(self, name: str) -> G | None: ...
 
-    async def list_all(self) -> list[Group]: ...
+    async def list_all(self) -> list[G]: ...
 
-    async def update_obj(self, obj: Group, **data: Any) -> Group: ...
+    async def update_obj(self, obj: G, **data: Any) -> G: ...
 
-    async def delete(self, obj: Group) -> None: ...
+    async def delete(self, obj: G) -> None: ...
 
 
-class GroupMembershipRepository(Protocol):
-    """Repository protocol for group memberships."""
+class GroupMembershipRepository[M: GroupMembership](Protocol):
+    """Repository protocol for group memberships, of the store's model `M`."""
 
-    async def create(self, **data: Any) -> GroupMembership: ...
+    async def create(self, **data: Any) -> M: ...
 
-    async def get(self, group_id: str, subject_id: str) -> GroupMembership | None: ...
+    async def get_membership(self, group_id: str, subject_id: str) -> M | None: ...
 
-    async def list_for_group(self, group_id: str) -> list[GroupMembership]: ...
+    async def list_for_group(self, group_id: str) -> list[M]: ...
 
-    async def list_for_subject(self, subject_id: str) -> list[GroupMembership]: ...
+    async def list_for_subject(self, subject_id: str) -> list[M]: ...
 
-    async def update_obj(
-        self, obj: GroupMembership, **data: Any
-    ) -> GroupMembership: ...
+    async def update_obj(self, obj: M, **data: Any) -> M: ...
 
-    async def delete(self, obj: GroupMembership) -> None: ...
+    async def delete(self, obj: M) -> None: ...
 
 
 __all__ = [
