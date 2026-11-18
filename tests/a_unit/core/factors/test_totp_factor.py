@@ -17,6 +17,7 @@ from neozen.core.factors.totp import (
     TOTPConfig,
     TOTPError,
     TOTPFactor,
+    TOTPLockedError,
     TOTPNotEnabledError,
     TOTPSubjectModel,
 )
@@ -278,6 +279,26 @@ class TestAuthenticate:
 
         with pytest.raises(InvalidTOTPCodeError):
             await totp_factor.authenticate(confirmed, code)
+
+    async def test_too_many_wrong_codes_lock_out_even_the_right_one(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        totp_factor: TOTPFactor[MockTOTPSubject],
+    ) -> None:
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+        for _ in range(5):
+            with pytest.raises(InvalidTOTPCodeError):
+                await totp_factor.authenticate(subject, "000000x")
+
+        with pytest.raises(TOTPLockedError):
+            await totp_factor.authenticate(subject, pyotp.TOTP(secret).now())
 
     async def test_authenticate_invalid_code(
         self,

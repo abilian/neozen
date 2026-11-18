@@ -19,6 +19,8 @@ from anyio import to_thread
 
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import PasswordHasherProtocol
+from neozen.core.security.lockout import LockoutConfig, LockoutManager
+from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.utils import hex_id
 
 # Error messages
@@ -49,6 +51,13 @@ class InvalidBackupCodeError(TOTPError):
 
     def __init__(self) -> None:
         super().__init__("Invalid or already used backup code")
+
+
+class TOTPLockedError(TOTPError):
+    """Raised when too many wrong codes locked the subject's second factor."""
+
+    def __init__(self) -> None:
+        super().__init__("Too many invalid codes; try again later")
 
 
 class TOTPAlreadyEnabledError(TOTPError):
@@ -183,6 +192,14 @@ class TOTPFactor[S: TOTPSubjectModel]:
     backup_code_repository: BackupCodeRepositoryProtocol[typing.Any] | None = None
     hasher: PasswordHasherProtocol | None = None
     id_generator: typing.Callable[[], str] = hex_id
+    # Counts wrong TOTP and backup codes per subject; a 6-digit code falls to
+    # brute force without it. Pass one on a shared store when several
+    # processes serve logins: the default only counts within this process.
+    lockout: LockoutManager = field(
+        default_factory=lambda: LockoutManager(
+            LockoutConfig(), InMemoryRateLimitStore()
+        )
+    )
     _pyotp: typing.Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
@@ -371,13 +388,26 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if not subject.totp_enabled or subject.totp_secret is None:
             raise TOTPNotEnabledError
 
-        counter = self._accepted_counter(
-            subject.totp_secret, code, subject.totp_last_counter
-        )
+        key = await self._check_lockout(subject)
+        try:
+            counter = self._accepted_counter(
+                subject.totp_secret, code, subject.totp_last_counter
+            )
+        except InvalidTOTPCodeError:
+            await self.lockout.record_failed_attempt(key)
+            raise
         # ponytail: two simultaneous requests with one code can both pass;
         # a conditional update if a concurrent replay ever matters here.
         await self.subject_repository.update_obj(subject, totp_last_counter=counter)
+        await self.lockout.record_success(key)
         return True
+
+    async def _check_lockout(self, subject: S) -> str:
+        """The subject's lockout key; raises TOTPLockedError if locked."""
+        key = f"totp:{subject.id}"
+        if (await self.lockout.is_locked(key)).is_locked:
+            raise TOTPLockedError
+        return key
 
     def _accepted_counter(self, secret: str, code: str, last: int | None) -> int:
         """The time step `code` belongs to, if it is valid and new.
@@ -421,6 +451,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if not subject.totp_enabled:
             raise TOTPNotEnabledError
 
+        key = await self._check_lockout(subject)
         if self.backup_code_repository is None or self.hasher is None:
             raise InvalidBackupCodeError
 
@@ -441,9 +472,11 @@ class TOTPFactor[S: TOTPSubjectModel]:
                 if await self.backup_code_repository.claim(
                     backup_code, "used_at", datetime.now(UTC)
                 ):
+                    await self.lockout.record_success(key)
                     return True
                 break
 
+        await self.lockout.record_failed_attempt(key)
         raise InvalidBackupCodeError
 
     async def disable(self, subject: S) -> S:
