@@ -3,7 +3,7 @@
 Runs the integration tests (`tests/b_integration`) against PostgreSQL or MariaDB, with both the database and the tests in containers. Nothing to install but Docker.
 
 ```bash
-make test-postgresql-docker
+make test-postgres-docker
 make test-mariadb-docker
 ```
 
@@ -12,8 +12,8 @@ The code is copied into the image (not bind-mounted), so it also works with a re
 To run a subset of the tests (use `tests-mariadb` for MariaDB):
 
 ```bash
-docker compose -f tests/docker/compose.yaml run --rm --build tests-postgresql pytest tests/b_integration/storage
-docker compose -f tests/docker/compose.yaml down
+docker-compose -f tests/docker/compose.yaml run --rm --build tests-postgres pytest tests/b_integration/storage
+docker-compose -f tests/docker/compose.yaml down
 ```
 
 Without Docker, point `NEOZEN_TEST_DATABASE_URL` at an empty database you can drop tables in, with an async driver:

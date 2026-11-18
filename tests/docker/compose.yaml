@@ -39,7 +39,7 @@ services:
       interval: 2s
       retries: 30
 
-  tests-postgresql:
+  tests-postgres:
     <<: *tests
     environment:
       NEOZEN_TEST_DATABASE_URL: postgresql+asyncpg://neozen:neozen@postgresql/neozen_test

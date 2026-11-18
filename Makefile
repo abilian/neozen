@@ -1,4 +1,4 @@
-.PHONY: all test test-postgresql-docker test-mariadb-docker build format check lint clean
+.PHONY: all test test-postgres-docker test-mariadb-docker build format check lint clean
 
 all: test lint
 
@@ -19,12 +19,15 @@ format:
 test:
 	uv run pytest
 
-DOCKER_TESTS = docker compose -f tests/docker/compose.yaml $(DOCKER_TESTS_EXTRA)
+# A project name per run, so that several runs on one Docker host don't
+# share a database. CI adds compose files through DOCKER_TESTS_EXTRA.
+DOCKER_TESTS = docker-compose -p neozen-tests-$$$$ \
+	-f tests/docker/compose.yaml $(DOCKER_TESTS_EXTRA)
 
 ## Run the integration tests against PostgreSQL or MariaDB, all in Docker
-test-postgresql-docker test-mariadb-docker: test-%-docker:
+test-postgres-docker test-mariadb-docker: test-%-docker:
 	$(DOCKER_TESTS) run --rm --build tests-$*; status=$$?; \
-	$(DOCKER_TESTS) down; exit $$status
+	$(DOCKER_TESTS) down -v; exit $$status
 
 test-cov:
 	uv run pytest --cov=neozen --cov-report=html --cov-report=term tests

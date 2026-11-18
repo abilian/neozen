@@ -14,6 +14,7 @@ RUN uv sync --frozen --no-group playwright --no-install-project
 COPY src src
 COPY demos demos
 COPY tests tests
+COPY alembic.ini ./
 RUN uv sync --frozen --no-group playwright
 
 # Only the integration tests use the database server; the others run on
