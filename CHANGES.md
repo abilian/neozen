@@ -43,6 +43,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The admin console's CSV import granted the roles in its `roles` column without checking that the admin may grant them: a plain admin could import a `superuser`. Imported roles now record who granted them
 - The CSV import stored a `hashed_password` that wasn't a hash, plaintext included; it now refuses one that isn't an Argon2, bcrypt or Flask-Security hash
 - A team-scoped permission check without a team id counted the subject's roles in every team
+- `neozen config show` printed the database URL's password, the SendGrid and Postmark API keys and the provider settings outside the known keys (an Apple `private_key`). It now masks every key ending in `secret`, `password`, `api_key` or `private_key`, every extra provider setting and URL passwords
 - A role assigned twice couldn't be revoked: `revoke_role` failed on the two assignments, and the subject kept the role. It now removes every copy
 - `prepare_schema` (the admin console, `neozen serve`) stamped a database made by NeoZen 0.9.0, which stamped nothing, as current without adding the columns added since; every query on subjects then failed. It now runs the migrations on it. A 0.9.0 stamp is also adopted without 0.9.1's `rate_limit_locks` table
 - A group admin could remove an owner of the group

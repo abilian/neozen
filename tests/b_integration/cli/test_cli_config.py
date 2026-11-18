@@ -83,3 +83,30 @@ def test_an_invalid_value_is_reported(
 
     assert main(["config", "validate", "-c", str(config), "--skip-secret"]) == 1
     assert "cookie_samesite" in capsys.readouterr().err
+
+
+def test_show_masks_every_kind_of_secret(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "neozen.toml"
+    config.write_text(
+        '[database]\nurl = "postgresql+asyncpg://nz:db-pass@db/nz"\n'
+        '[email]\nsendgrid_api_key = "SG.key"\npostmark_api_key = "pm-key"\n'
+        '[email.smtp]\npassword = "smtp-pass"\n'
+        '[oauth.providers.apple]\nclient_secret = "apple-secret"\n'
+        'private_key = "apple-private-key"\n'
+    )
+
+    main(["config", "show", "-c", str(config)])
+    out = capsys.readouterr().out
+
+    for secret in (
+        "db-pass",
+        "SG.key",
+        "pm-key",
+        "smtp-pass",
+        "apple-secret",
+        "apple-private-key",
+    ):
+        assert secret not in out
+    assert "postgresql+asyncpg://nz:***MASKED***@db/nz" in out

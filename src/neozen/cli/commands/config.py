@@ -9,6 +9,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from neozen.config import (
     ConfigError,
@@ -34,20 +35,35 @@ def _json_serializer(obj: Any) -> Any:
     raise TypeError(msg)
 
 
-def _mask_secrets(data: dict[str, Any]) -> dict[str, Any]:
-    """Mask sensitive values in config data."""
-    result: dict[str, Any] = {}
-    secret_keys = {"secret_key", "password", "client_secret", "api_key"}
+MASK = "***MASKED***"
+# Keys whose values are secrets, wherever they are.
+_SECRET_SUFFIXES = ("secret", "secret_key", "password", "api_key", "private_key")
 
+
+def _mask_secrets(data: dict[str, Any], *, everything: bool = False) -> dict[str, Any]:
+    """Mask secrets: by key, every provider's `extra` key, URL passwords."""
+    result: dict[str, Any] = {}
     for key, value in data.items():
         if isinstance(value, dict):
-            result[key] = _mask_secrets(value)
-        elif key in secret_keys and value:
-            result[key] = "***MASKED***"
+            # A provider's `extra` keys are its own: some are secrets.
+            result[key] = _mask_secrets(value, everything=everything or key == "extra")
+        elif value and (everything or key.endswith(_SECRET_SUFFIXES)):
+            result[key] = MASK
+        elif isinstance(value, str):
+            result[key] = _mask_url_password(value)
         else:
             result[key] = value
-
     return result
+
+
+def _mask_url_password(value: str) -> str:
+    """`scheme://user:***@host/...` for a URL with a password."""
+    parts = urlsplit(value)
+    if not parts.password:
+        return value
+    user, _, host = parts.netloc.rpartition("@")
+    name = user.partition(":")[0]
+    return urlunsplit(parts._replace(netloc=f"{name}:{MASK}@{host}"))
 
 
 def validate_command(args: argparse.Namespace) -> int:
