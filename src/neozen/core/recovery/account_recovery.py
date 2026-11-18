@@ -9,7 +9,7 @@ import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.recovery.password_reset import (
@@ -18,6 +18,7 @@ from neozen.core.recovery.password_reset import (
     RecoverableSubject,
     SessionRevoker,
     SubjectLookup as EmailSubjectLookup,
+    remember_password,
 )
 from neozen.core.recovery.types import RecoveryMethod, RecoveryOption
 from neozen.core.utils import ensure_utc
@@ -42,6 +43,7 @@ class RecoverySessionModel(Protocol):
     created_at: datetime
     expires_at: datetime
     verified_at: datetime | None
+    code_tried_at: datetime | None  # the emailed code allows one try
     completed_at: datetime | None
     ip_address: str | None
 
@@ -89,12 +91,24 @@ class RecoverySessionRepository(Protocol):
         """Update recovery session."""
         ...
 
+    async def claim(
+        self,
+        session_id: str,
+        field: Literal["code_tried_at", "completed_at"],
+        at: datetime,
+    ) -> bool:
+        """Set ``field`` to ``at`` if it is still None; False if it was not.
+
+        Decided in the database: of two concurrent calls, one gets True.
+        """
+        ...
+
 
 class SubjectLookup(EmailSubjectLookup, Protocol):
     """Protocol for looking up subjects, by email or by ID."""
 
     async def get_by_id(self, subject_id: str) -> RecoverableSubject | None:
-        """Get subject by ID."""
+        """An active subject by ID; None if unknown or disabled."""
         ...
 
 
@@ -146,7 +160,6 @@ class RecoveryInitiation:
     session_id: str
     method: RecoveryMethod
     expires_at: datetime
-    verification_required: bool
     hint: str | None = None
 
 
@@ -346,7 +359,6 @@ class AccountRecoveryService:
                 session_id=secrets.token_urlsafe(32),
                 method=method,
                 expires_at=datetime.now(UTC) + self.config.session_lifetime,
-                verification_required=True,
             )
 
         subject_id = subject.id
@@ -361,12 +373,11 @@ class AccountRecoveryService:
             created_at=now,
             expires_at=expires_at,
             verified_at=None,
+            code_tried_at=None,
             completed_at=None,
             ip_address=ip_address,
         )
 
-        # Handle method-specific logic
-        verification_required = True
         hint = None
 
         if method == RecoveryMethod.EMAIL:
@@ -392,7 +403,6 @@ class AccountRecoveryService:
             session_id=session.id,
             method=method,
             expires_at=expires_at,
-            verification_required=verification_required,
             hint=hint,
         )
 
@@ -451,12 +461,14 @@ class AccountRecoveryService:
         """Whether ``code`` proves the session's recovery method."""
         match RecoveryMethod(session.method):
             case RecoveryMethod.EMAIL:
+                # One guess per code, even for guesses sent at once: a short
+                # code can't be brute-forced.
+                if not await self.session_repository.claim(
+                    session.id, "code_tried_at", now
+                ):
+                    return False
                 expected = self._email_code(session.id)
-                if hmac.compare_digest(code.encode(), expected.encode()):
-                    return True
-                # One guess per code: a short code can't be brute-forced.
-                await self.session_repository.update(session.id, expires_at=now)
-                return False
+                return hmac.compare_digest(code.encode(), expected.encode())
             case RecoveryMethod.BACKUP_CODES:
                 if self.backup_code_checker is None:
                     return False
@@ -483,7 +495,8 @@ class AccountRecoveryService:
             new_password: The new password.
 
         Returns:
-            True if recovery completed successfully.
+            True if recovery completed successfully. A session completes
+            once, even if the password change then fails.
 
         Raises:
             PasswordPolicyViolation: If the new password breaks the rules;
@@ -507,13 +520,24 @@ class AccountRecoveryService:
             return False
 
         await self.password_validator.validate(new_password, session.subject_id)
+
+        # An account disabled since the recovery began.
+        if await self.subject_lookup.get_by_id(session.subject_id) is None:
+            return False
+
+        # Claim the session first: of two concurrent requests, one gets through.
+        if not await self.session_repository.claim(session_id, "completed_at", now):
+            return False
+
         changed = await self.password_changer.change_password(
             session.subject_id,
             new_password,
         )
 
         if changed:
-            await self.session_repository.update(session_id, completed_at=now)
+            await remember_password(
+                self.password_validator, session.subject_id, new_password
+            )
             await self.sessions.revoke_all_sessions(session.subject_id)
 
         return changed

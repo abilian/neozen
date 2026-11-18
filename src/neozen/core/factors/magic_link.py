@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.email.base import EmailMessage, EmailSenderProtocol
-from neozen.core.utils import ensure_utc
+from neozen.core.single_use import TokenState, token_state
 
 
 @dataclass(frozen=True)
@@ -302,21 +302,10 @@ class MagicLinkFactor:
 
         token_hash = get_token_hash(token, self.token_hash_key)
         token_record = await self.token_repository.get_by_hash(token_hash)
-
-        if token_record is None:
+        if token_record is None or token_record.subject_id != subject_id:
             return False
-
-        # Verify subject matches
-        if token_record.subject_id != subject_id:
-            return False
-
-        # Check if already used
-        if token_record.used_at is not None:
-            return False
-
-        # Check if expired
         now = datetime.now(UTC)
-        if ensure_utc(token_record.expires_at) <= now:
+        if token_state(token_record, now) is not TokenState.USABLE:
             return False
 
         # An account disabled since the email was sent.

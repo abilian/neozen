@@ -6,8 +6,11 @@ import dataclasses
 import sys
 from datetime import UTC, datetime, timedelta
 
+import anyio
+import anyio.lowlevel
 import pyotp
 import pytest
+from pwdlib import PasswordHash
 
 from neozen.core.factors.totp import (
     BackupCodeModel,
@@ -20,6 +23,11 @@ from neozen.core.factors.totp import (
     TOTPLockedError,
     TOTPNotEnabledError,
     TOTPSubjectModel,
+)
+from neozen.core.security.lockout import LockoutConfig, LockoutManager
+from neozen.core.security.rate_limit_store import (
+    InMemoryRateLimitStore,
+    RateLimitEntry,
 )
 from tests.conftest import MockStorage
 
@@ -55,6 +63,22 @@ class MockHasher:
 
     def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
         return password if isinstance(password, str) else password.decode()
+
+
+class AdvancingStorage(MockStorage[MockTOTPSubject]):
+    """A subject store whose `advance` decides on its own copy, as a database."""
+
+    def __init__(self, model: type[MockTOTPSubject], data: list) -> None:
+        super().__init__(model, data)
+        self.stored: dict[str, int] = {}
+
+    async def advance(self, obj: MockTOTPSubject, field: str, value: int) -> bool:
+        current = self.stored.get(obj.id)
+        if current is not None and current >= value:
+            return False
+        self.stored[obj.id] = value
+        setattr(obj, field, value)
+        return True
 
 
 @pytest.fixture
@@ -262,6 +286,36 @@ class TestAuthenticate:
         later = totp.at(datetime.now(UTC) + timedelta(seconds=30))
         assert await totp_factor.authenticate(subject, later) is True
 
+    async def test_one_code_sent_twice_at_once_passes_once(
+        self,
+        backup_code_storage: MockStorage[MockBackupCode],
+        hasher: MockHasher,
+        totp_config: TOTPConfig,
+    ) -> None:
+        """With a repository that can advance the counter in the database."""
+        storage = AdvancingStorage(MockTOTPSubject, [])
+        factor = TOTPFactor(
+            config=totp_config,
+            subject_repository=storage,
+            backup_code_repository=backup_code_storage,
+            hasher=hasher,
+        )
+        secret = pyotp.random_base32()
+        subject = await storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=secret,
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+        # Both requests loaded the subject before either wrote.
+        first, second = dataclasses.replace(subject), dataclasses.replace(subject)
+        code = pyotp.TOTP(secret).now()
+
+        assert await factor.authenticate(first, code) is True
+        with pytest.raises(InvalidTOTPCodeError):
+            await factor.authenticate(second, code)
+
     async def test_the_code_that_confirmed_enrollment_is_spent(
         self,
         subject_storage: MockStorage[MockTOTPSubject],
@@ -299,6 +353,71 @@ class TestAuthenticate:
 
         with pytest.raises(TOTPLockedError):
             await totp_factor.authenticate(subject, pyotp.TOTP(secret).now())
+
+    async def test_concurrent_wrong_codes_stop_at_the_limit(
+        self, subject_storage: MockStorage[MockTOTPSubject]
+    ) -> None:
+        """Every guess is counted before its code is checked, so a burst of
+        guesses can't all get past a lock none of them has set yet."""
+
+        class SlowStore(InMemoryRateLimitStore):
+            """A shared store: every call gives the other requests a turn."""
+
+            async def get(self, key: str) -> RateLimitEntry | None:
+                await anyio.lowlevel.checkpoint()
+                return await super().get(key)
+
+            async def increment(self, key: str) -> RateLimitEntry:
+                await anyio.lowlevel.checkpoint()
+                return await super().increment(key)
+
+        lockout = LockoutManager(LockoutConfig(max_failed_attempts=5), SlowStore())
+        factor = TOTPFactor(
+            config=TOTPConfig(), subject_repository=subject_storage, lockout=lockout
+        )
+        subject = await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=pyotp.random_base32(),
+            totp_enabled=True,
+        )
+        checked: list[str] = []
+
+        async def guess() -> None:
+            try:
+                await factor.authenticate(subject, "000000x")
+            except InvalidTOTPCodeError:
+                checked.append("wrong")
+            except TOTPLockedError:
+                pass
+
+        async with anyio.create_task_group() as tg:
+            for _ in range(20):
+                tg.start_soon(guess)
+
+        assert len(checked) == 5
+
+    async def test_a_right_code_resets_the_count(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        totp_factor: TOTPFactor[MockTOTPSubject],
+    ) -> None:
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id="user1", email="user@example.com", totp_secret=secret, totp_enabled=True
+        )
+        for _ in range(4):
+            with pytest.raises(InvalidTOTPCodeError):
+                await totp_factor.authenticate(subject, "000000x")
+        assert await totp_factor.authenticate(subject, pyotp.TOTP(secret).now())
+
+        for _ in range(4):  # four more wrong codes: not locked
+            with pytest.raises(InvalidTOTPCodeError):
+                await totp_factor.authenticate(subject, "000000x")
+        with pytest.raises(InvalidTOTPCodeError):  # the fifth locks
+            await totp_factor.authenticate(subject, "000000x")
+        with pytest.raises(TOTPLockedError):
+            await totp_factor.authenticate(subject, "000000x")
 
     async def test_authenticate_invalid_code(
         self,
@@ -446,6 +565,31 @@ class TestBackupCodes:
 
         with pytest.raises(InvalidBackupCodeError):
             await totp_factor.use_backup_code(subject, "INVALID")
+
+    async def test_a_code_hash_no_hasher_reads_matches_nothing(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        backup_code_storage: MockStorage[MockBackupCode],
+    ) -> None:
+        factor = TOTPFactor(
+            config=TOTPConfig(),
+            subject_repository=subject_storage,
+            backup_code_repository=backup_code_storage,
+            hasher=PasswordHash.recommended(),
+        )
+        subject = await subject_storage.create(
+            id="user1", email="user@example.com", totp_enabled=True
+        )
+        await backup_code_storage.create(
+            id="code1",
+            subject_id="user1",
+            code_hash="ab12$cd34",
+            used_at=None,
+            created_at=datetime.now(UTC),
+        )
+
+        with pytest.raises(InvalidBackupCodeError):
+            await factor.use_backup_code(subject, "ABCD1234")
 
     async def test_regenerate_backup_codes(
         self,

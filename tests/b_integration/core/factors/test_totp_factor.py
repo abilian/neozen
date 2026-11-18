@@ -212,6 +212,45 @@ class TestTOTPAuthentication:
         authenticated = await totp_factor.authenticate(enabled_subject, new_code)
         assert authenticated is True
 
+    async def test_one_code_from_two_requests_passes_once(
+        self,
+        async_engine,
+        totp_factor: TOTPFactor,
+        subject: Subject,
+        subject_repo: SubjectRepository,
+        session: AsyncSession,
+        totp_config: TOTPConfig,
+        hasher: PasswordHash,
+    ) -> None:
+        """Each request in its own session, both loading before either writes."""
+        result = await totp_factor.begin_enrollment(subject)
+        enrolled = await subject_repo.get_one_by(id=subject.id)
+        await totp_factor.confirm_enrollment(
+            enrolled, get_current_totp_code(result.secret)
+        )
+        await session.commit()
+        code = pyotp.TOTP(result.secret).at(datetime.now(UTC) + timedelta(seconds=30))
+
+        sessions = async_sessionmaker(async_engine, expire_on_commit=False)
+        async with sessions() as first, sessions() as second:
+            factors, subjects = [], []
+            for request in (first, second):
+                repository = SubjectRepository(session=request)
+                factors.append(
+                    TOTPFactor(
+                        config=totp_config,
+                        subject_repository=repository,
+                        backup_code_repository=BackupCodeRepository(session=request),
+                        hasher=hasher,
+                    )
+                )
+                subjects.append(await repository.get_one_by(id=subject.id))
+
+            assert await factors[0].authenticate(subjects[0], code) is True
+            await first.commit()
+            with pytest.raises(InvalidTOTPCodeError):
+                await factors[1].authenticate(subjects[1], code)
+
     async def test_authenticate_with_invalid_code_raises(
         self,
         totp_factor: TOTPFactor,

@@ -161,176 +161,104 @@ class SQLAlchemyRateLimitStore:
 
 
 # =============================================================================
-# Password Reset Token Repository (Enhanced)
+# Single-use token repositories (password reset, magic link)
 # =============================================================================
 
 
-class SQLAlchemyPasswordResetTokenRepository:
+class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)]:
+    """SQL store for single-use tokens, each in its own session.
+
+    A subclass names the token's model and its `NeoZenRepository`.
+    """
+
+    _model: type[Token]
+    _repository: type[NeoZenRepository[Token]]
+
+    def __init__(self, session_factory: typing.Callable[[], AsyncSession]) -> None:
+        """Initialize with session factory."""
+        self._session_factory = session_factory
+
+    async def create(self, **kwargs: typing.Any) -> Token:
+        """Create a new token."""
+        async with self._session_factory() as session:
+            token = self._model(id=str(uuid.uuid4()), **kwargs)
+            session.add(token)
+            await session.commit()
+            await session.refresh(token)
+            return token
+
+    async def get_by_hash(self, token_hash: str) -> Token | None:
+        """Get token by hash."""
+        async with self._session_factory() as session:
+            stmt = select(self._model).where(self._model.token_hash == token_hash)
+            result = await session.execute(stmt)
+            return result.scalar_one_or_none()
+
+    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
+        """Mark token as used; False if it already was."""
+        async with self._session_factory() as session:
+            token = await session.get(self._model, token_id)
+            claimed = token is not None and await self._repository(
+                session=session
+            ).claim(token, "used_at", used_at)
+            await session.commit()
+            return claimed
+
+    async def count_pending(
+        self,
+        subject_id: str,
+        since: datetime,
+    ) -> int:
+        """Count pending (unused, unexpired) tokens for subject since time."""
+        async with self._session_factory() as session:
+            now = datetime.now(UTC)
+            stmt = select(func.count(self._model.id)).where(
+                self._model.subject_id == subject_id,
+                self._model.created_at >= since,
+                self._model.used_at.is_(None),
+                self._model.expires_at > now,
+            )
+            result = await session.execute(stmt)
+            return result.scalar() or 0
+
+    async def invalidate_all(self, subject_id: str) -> int:
+        """Invalidate all pending tokens for subject."""
+        async with self._session_factory() as session:
+            stmt = (
+                update(self._model)
+                .where(
+                    self._model.subject_id == subject_id,
+                    self._model.used_at.is_(None),
+                )
+                .values(used_at=datetime.now(UTC))
+            )
+            result = typing.cast(
+                "CursorResult[typing.Any]", await session.execute(stmt)
+            )
+            await session.commit()
+            return result.rowcount
+
+
+class SQLAlchemyPasswordResetTokenRepository(
+    _SingleUseTokenRepository[PasswordResetToken]
+):
     """SQLAlchemy-backed password reset token repository.
 
     Implements the PasswordResetTokenRepository protocol.
     """
 
-    def __init__(self, session_factory: typing.Callable[[], AsyncSession]) -> None:
-        """Initialize with session factory."""
-        self._session_factory = session_factory
-
-    async def create(self, **kwargs: typing.Any) -> PasswordResetToken:
-        """Create a new reset token."""
-        async with self._session_factory() as session:
-            token = PasswordResetToken(
-                id=str(uuid.uuid4()),
-                **kwargs,
-            )
-            session.add(token)
-            await session.commit()
-            await session.refresh(token)
-            return token
-
-    async def get_by_hash(self, token_hash: str) -> PasswordResetToken | None:
-        """Get token by hash."""
-        async with self._session_factory() as session:
-            stmt = select(PasswordResetToken).where(
-                PasswordResetToken.token_hash == token_hash
-            )
-            result = await session.execute(stmt)
-            return result.scalar_one_or_none()
-
-    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
-        """Mark token as used; False if it already was."""
-        async with self._session_factory() as session:
-            stmt = (
-                update(PasswordResetToken)
-                .where(
-                    PasswordResetToken.id == token_id,
-                    PasswordResetToken.used_at.is_(None),
-                )
-                .values(used_at=used_at)
-            )
-            # The row count: MariaDB has no UPDATE ... RETURNING.
-            result = typing.cast(
-                "CursorResult[typing.Any]", await session.execute(stmt)
-            )
-            claimed = result.rowcount == 1
-            await session.commit()
-            return claimed
-
-    async def count_pending(
-        self,
-        subject_id: str,
-        since: datetime,
-    ) -> int:
-        """Count pending (unused, unexpired) tokens for subject since time."""
-        async with self._session_factory() as session:
-            now = datetime.now(UTC)
-            stmt = select(func.count(PasswordResetToken.id)).where(
-                PasswordResetToken.subject_id == subject_id,
-                PasswordResetToken.created_at >= since,
-                PasswordResetToken.used_at.is_(None),
-                PasswordResetToken.expires_at > now,
-            )
-            result = await session.execute(stmt)
-            return result.scalar() or 0
-
-    async def invalidate_all(self, subject_id: str) -> int:
-        """Invalidate all pending tokens for subject."""
-        async with self._session_factory() as session:
-            now = datetime.now(UTC)
-            stmt = (
-                update(PasswordResetToken)
-                .where(
-                    PasswordResetToken.subject_id == subject_id,
-                    PasswordResetToken.used_at.is_(None),
-                )
-                .values(used_at=now)
-            )
-            result = await session.execute(stmt)
-            await session.commit()
-            return result.rowcount or 0  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute]
+    _model = PasswordResetToken
+    _repository = PasswordResetTokenRepository
 
 
-# =============================================================================
-# Magic Link Token Repository (Enhanced)
-# =============================================================================
-
-
-class SQLAlchemyMagicLinkTokenRepository:
+class SQLAlchemyMagicLinkTokenRepository(_SingleUseTokenRepository[MagicLinkToken]):
     """SQLAlchemy-backed magic link token repository.
 
     Implements the MagicLinkTokenRepository protocol.
     """
 
-    def __init__(self, session_factory: typing.Callable[[], AsyncSession]) -> None:
-        """Initialize with session factory."""
-        self._session_factory = session_factory
-
-    async def create(self, **kwargs: typing.Any) -> MagicLinkToken:
-        """Create a new magic link token."""
-        async with self._session_factory() as session:
-            token = MagicLinkToken(
-                id=str(uuid.uuid4()),
-                **kwargs,
-            )
-            session.add(token)
-            await session.commit()
-            await session.refresh(token)
-            return token
-
-    async def get_by_hash(self, token_hash: str) -> MagicLinkToken | None:
-        """Get token by hash."""
-        async with self._session_factory() as session:
-            stmt = select(MagicLinkToken).where(MagicLinkToken.token_hash == token_hash)
-            result = await session.execute(stmt)
-            return result.scalar_one_or_none()
-
-    async def mark_used(self, token_id: str, used_at: datetime) -> bool:
-        """Mark token as used; False if it already was."""
-        async with self._session_factory() as session:
-            stmt = (
-                update(MagicLinkToken)
-                .where(MagicLinkToken.id == token_id, MagicLinkToken.used_at.is_(None))
-                .values(used_at=used_at)
-            )
-            # The row count: MariaDB has no UPDATE ... RETURNING.
-            result = typing.cast(
-                "CursorResult[typing.Any]", await session.execute(stmt)
-            )
-            claimed = result.rowcount == 1
-            await session.commit()
-            return claimed
-
-    async def count_pending(
-        self,
-        subject_id: str,
-        since: datetime,
-    ) -> int:
-        """Count pending (unused, unexpired) tokens for subject since time."""
-        async with self._session_factory() as session:
-            now = datetime.now(UTC)
-            stmt = select(func.count(MagicLinkToken.id)).where(
-                MagicLinkToken.subject_id == subject_id,
-                MagicLinkToken.created_at >= since,
-                MagicLinkToken.used_at.is_(None),
-                MagicLinkToken.expires_at > now,
-            )
-            result = await session.execute(stmt)
-            return result.scalar() or 0
-
-    async def invalidate_all(self, subject_id: str) -> int:
-        """Invalidate all pending tokens for subject."""
-        async with self._session_factory() as session:
-            now = datetime.now(UTC)
-            stmt = (
-                update(MagicLinkToken)
-                .where(
-                    MagicLinkToken.subject_id == subject_id,
-                    MagicLinkToken.used_at.is_(None),
-                )
-                .values(used_at=now)
-            )
-            result = await session.execute(stmt)
-            await session.commit()
-            return result.rowcount or 0  # type: ignore[attr-defined]  # ty: ignore[unresolved-attribute]
+    _model = MagicLinkToken
+    _repository = MagicLinkTokenRepository
 
 
 if typing.TYPE_CHECKING:

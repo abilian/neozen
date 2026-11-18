@@ -178,6 +178,21 @@ class TestHIBPCheck:
         # Should not check HIBP when disabled
         await validator.validate("Password123")
 
+    async def test_hibp_disabled_never_calls_the_checker(self) -> None:
+        calls: list[str] = []
+
+        class RecordingChecker:
+            async def is_compromised(self, password: str) -> bool:
+                calls.append(password)
+                return True
+
+        validator = PasswordPolicyValidator(
+            PasswordPolicy(check_hibp=False), hibp_checker=RecordingChecker()
+        )
+
+        await validator.validate("Password123")
+        assert calls == []
+
     async def test_hibp_compromised_password(self) -> None:
         policy = PasswordPolicy(
             check_hibp=True,
@@ -282,6 +297,24 @@ class TestPasswordHistory:
 
         # Should not check history without subject_id
         await validator.validate("AnyPassword123")
+
+    async def test_a_row_no_hasher_reads_matches_nothing(
+        self, history_storage: MockStorage[MockPasswordHistory]
+    ) -> None:
+        """A row from a dropped scheme doesn't block every later change."""
+        validator = PasswordPolicyValidator(
+            PasswordPolicy(password_history_count=3),
+            hasher=PasswordHash.recommended(),
+            history_repository=history_storage,
+        )
+        await history_storage.create(
+            id="1",
+            subject_id="user1",
+            hashed_password="ab12$cd34",
+            created_at=datetime.now(UTC),
+        )
+
+        await validator.validate("NewPassword123", subject_id="user1")
 
 
 _hasher = PasswordHash.recommended()

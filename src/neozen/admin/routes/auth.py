@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import anyio.to_thread
 from litestar import Request, Response, get, post
 from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 
 from neozen.admin.auth import (
     ADMIN_SESSION_KEY,
@@ -27,6 +28,7 @@ from neozen.admin.web import (
     redirect,
     render_template,
 )
+from neozen.core.factors.password import verify_hash
 from neozen.core.factors.password_policy import (
     PasswordPolicy,
     PasswordPolicyValidator,
@@ -41,7 +43,20 @@ from neozen.storage import DoesNotExist
 # -----------------------------------------------------------------------------
 
 
-_password_hash = PasswordHash.recommended()
+def _console_hasher() -> PasswordHash:
+    """Argon2id, reading bcrypt too (with `neozen[password]`) for imported users.
+
+    Flask-Security hashes need the application's salt: they verify through
+    the password factor, not here.
+    """
+    try:
+        from pwdlib.hashers.bcrypt import BcryptHasher  # noqa: PLC0415
+    except ImportError:
+        return PasswordHash((Argon2Hasher(),))
+    return PasswordHash((Argon2Hasher(), BcryptHasher()))
+
+
+_password_hash = _console_hasher()
 # Applied when an admin changes their own password.
 ADMIN_PASSWORD_POLICY = PasswordPolicy()
 # Checked when the email is unknown, so every failed login costs one hash
@@ -50,10 +65,8 @@ _DUMMY_HASH = _password_hash.hash("not a real password")
 
 
 async def _password_matches(password: str, hashed: str | None) -> bool:
-    """Argon2 check, off the event loop: it takes tens of milliseconds."""
-    matches = await anyio.to_thread.run_sync(
-        _password_hash.verify, password, hashed or _DUMMY_HASH
-    )
+    """Whether `password` matches; a hash no hasher reads matches nothing."""
+    matches, _ = await verify_hash(_password_hash, password, hashed or _DUMMY_HASH)
     return matches and hashed is not None
 
 

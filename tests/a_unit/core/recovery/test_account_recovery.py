@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio
+import anyio.lowlevel
 import pytest
 
 from neozen.core.factors.password_policy import (
@@ -19,6 +22,11 @@ from neozen.core.recovery import (
     RecoveryMethod,
     RecoveryOption,
 )
+from tests.a_unit.core.factors.test_password_policy import (
+    MockHasher,
+    MockPasswordHistory,
+)
+from tests.conftest import MockStorage
 
 
 @dataclass
@@ -28,6 +36,7 @@ class FakeSubject:
     id: str
     email: str
     totp_enabled: bool = False
+    active: bool = True
 
 
 @dataclass
@@ -51,6 +60,7 @@ class FakeRecoverySession:
     created_at: datetime
     expires_at: datetime
     verified_at: datetime | None = None
+    code_tried_at: datetime | None = None
     completed_at: datetime | None = None
     ip_address: str | None = None
 
@@ -69,7 +79,7 @@ class FakeSubjectLookup:
 
     async def get_by_id(self, subject_id: str) -> FakeSubject | None:
         for subject in self.subjects.values():
-            if subject.id == subject_id:
+            if subject.id == subject_id and subject.active:
                 return subject
         return None
 
@@ -134,7 +144,18 @@ class FakeRecoverySessionRepository:
         return session
 
     async def get_by_id(self, session_id: str) -> FakeRecoverySession | None:
-        return self.sessions.get(session_id)
+        # A copy, as a database hands out; then a chance for others to run.
+        session = self.sessions.get(session_id)
+        copy = dataclasses.replace(session) if session else None
+        await anyio.lowlevel.checkpoint()
+        return copy
+
+    async def claim(self, session_id: str, field: str, at: datetime) -> bool:
+        session = self.sessions.get(session_id)
+        if session is None or getattr(session, field) is not None:
+            return False
+        setattr(session, field, at)
+        return True
 
     async def update(self, session_id: str, **kwargs: Any) -> None:
         if session_id in self.sessions:
@@ -362,7 +383,6 @@ class TestInitiateRecovery:
         assert result.session_id is not None
         assert result.method == RecoveryMethod.EMAIL
         assert result.expires_at > datetime.now(UTC)
-        assert result.verification_required is True
 
     @pytest.mark.anyio
     async def test_initiate_backup_code_recovery(
@@ -534,6 +554,66 @@ class TestCompleteRecovery:
         assert await recovery_service.complete_recovery(session.id, "long_enough")
 
     @pytest.mark.anyio
+    async def test_a_session_completes_once(
+        self,
+        recovery_service: AccountRecoveryService,
+        session_repository: FakeRecoverySessionRepository,
+    ) -> None:
+        """A second completion, racing the first, changes nothing."""
+        session = await _verified_session(session_repository)
+        changer = ReentrantChanger(recovery_service, session.id)
+        recovery_service.password_changer = changer
+
+        assert await recovery_service.complete_recovery(session.id, "first-password")
+
+        assert changer.changed == ["first-password"]
+        assert changer.nested_result is False
+
+    @pytest.mark.anyio
+    async def test_a_disabled_subject_cannot_complete(
+        self,
+        recovery_service: AccountRecoveryService,
+        subject_lookup: FakeSubjectLookup,
+        password_changer: FakePasswordChanger,
+    ) -> None:
+        """Disabled after the recovery key was checked: no new password."""
+        key = await recovery_service.generate_recovery_key("user-1")
+        initiation = await recovery_service.initiate_recovery(
+            identifier="user@example.com", method=RecoveryMethod.RECOVERY_KEY
+        )
+        assert (
+            await recovery_service.verify_recovery(initiation.session_id, key)
+        ).verified
+        subject_lookup.subjects["user@example.com"].active = False
+
+        result = await recovery_service.complete_recovery(
+            initiation.session_id, "new-password"
+        )
+
+        assert result is False
+        assert "user-1" not in password_changer.passwords
+
+    @pytest.mark.anyio
+    async def test_a_reused_password_is_refused(
+        self,
+        recovery_service: AccountRecoveryService,
+        session_repository: FakeRecoverySessionRepository,
+    ) -> None:
+        recovery_service.password_validator = PasswordPolicyValidator(
+            PasswordPolicy(
+                require_uppercase=False, require_digit=False, password_history_count=3
+            ),
+            hasher=MockHasher(),
+            history_repository=MockStorage(MockPasswordHistory, []),
+        )
+        first = await _verified_session(session_repository)
+        assert await recovery_service.complete_recovery(first.id, "same-password")
+
+        second = await _verified_session(session_repository)
+        with pytest.raises(PasswordPolicyViolation, match="used recently"):
+            await recovery_service.complete_recovery(second.id, "same-password")
+
+    @pytest.mark.anyio
     async def test_complete_recovery_unverified(
         self,
         recovery_service: AccountRecoveryService,
@@ -571,6 +651,38 @@ class TestCompleteRecovery:
         )
 
         assert result is False
+
+
+async def _verified_session(
+    repository: FakeRecoverySessionRepository,
+) -> FakeRecoverySession:
+    now = datetime.now(UTC)
+    return await repository.create(
+        subject_id="user-1",
+        method=RecoveryMethod.EMAIL.value,
+        created_at=now,
+        expires_at=now + timedelta(hours=1),
+        verified_at=now,
+    )
+
+
+class ReentrantChanger:
+    """Completes the same session again while changing the password."""
+
+    def __init__(self, service: AccountRecoveryService, session_id: str) -> None:
+        self.service = service
+        self.session_id = session_id
+        self.changed: list[str] = []
+        self.nested_result: bool | None = None
+
+    async def change_password(self, subject_id: str, new_password: str) -> bool:
+        self.changed.append(new_password)
+        if self.nested_result is None:
+            self.nested_result = False  # not re-entered past this point
+            self.nested_result = await self.service.complete_recovery(
+                self.session_id, "second-password"
+            )
+        return True
 
 
 class TestGenerateRecoveryKey:
@@ -681,6 +793,25 @@ class TestEmailRecoveryCode:
         result = await service.verify_recovery(session_id, wrong)
 
         assert not result.verified
+        assert not await service.complete_recovery(session_id, "new-password-1")
+
+    async def test_concurrent_guesses_get_one_try(
+        self, service: AccountRecoveryService, sender: CapturingRecoverySender
+    ) -> None:
+        """Guesses sent at once share the one try a code allows."""
+        session_id = await self._initiate(service)
+        right = sender.codes[-1]
+        wrong = "000000" if right != "000000" else "111111"
+        results = {}
+
+        async def guess(code: str) -> None:
+            results[code] = await service.verify_recovery(session_id, code)
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(guess, wrong)
+            tg.start_soon(guess, right)
+
+        assert not results[right].verified
         assert not await service.complete_recovery(session_id, "new-password-1")
 
     async def test_a_wrong_code_ends_the_session(

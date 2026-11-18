@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,11 @@ from neozen.core.recovery.password_reset import (
     PasswordResetConfig,
     PasswordResetService,
 )
+from tests.a_unit.core.factors.test_password_policy import (
+    MockHasher,
+    MockPasswordHistory,
+)
+from tests.conftest import MockStorage
 
 
 @dataclass
@@ -24,6 +30,7 @@ class MockSubject:
 
     id: str
     email: str
+    is_active: bool = True
 
 
 @dataclass
@@ -293,6 +300,27 @@ class TestPasswordResetService:
         assert len(email_sender.sent_emails) == 0
 
     @pytest.mark.anyio
+    async def test_a_disabled_account_gets_no_link(
+        self,
+        service: PasswordResetService,
+        subject_lookup: MockSubjectLookup,
+        token_repo: MockTokenRepository,
+        email_sender: MockEmailSender,
+    ) -> None:
+        """Answered as for an unknown address, and nothing is sent."""
+        subject_lookup.add_subject(
+            MockSubject(id="off", email="off@example.com", is_active=False)
+        )
+
+        result = await service.request_reset("off@example.com")
+
+        assert result == await service.request_reset("nobody@example.com")
+        assert email_sender.sent_emails == []
+        assert (
+            await token_repo.count_pending("off", datetime.min.replace(tzinfo=UTC)) == 0
+        )
+
+    @pytest.mark.anyio
     async def test_request_reset_rate_limit(
         self,
         service: PasswordResetService,
@@ -360,6 +388,32 @@ class TestPasswordResetService:
         assert refused.error_code == "weak_password"
         assert "user1" not in password_changer.passwords
         assert (await service.reset_password(token, "long_enough")).success
+
+    @pytest.mark.anyio
+    async def test_a_reused_password_is_refused(
+        self,
+        service: PasswordResetService,
+        email_sender: MockEmailSender,
+    ) -> None:
+        service.password_validator = PasswordPolicyValidator(
+            dataclasses.replace(LENGTH_ONLY, password_history_count=3),
+            hasher=MockHasher(),
+            history_repository=MockStorage(MockPasswordHistory, []),
+        )
+        await service.request_reset("user@example.com")
+        assert (
+            await service.reset_password(
+                email_sender.sent_emails[0]["token"], "password-1"
+            )
+        ).success
+
+        await service.request_reset("user@example.com")
+        again = await service.reset_password(
+            email_sender.sent_emails[1]["token"], "password-1"
+        )
+
+        assert again.error_code == "weak_password"
+        assert "used recently" in again.message
 
     @pytest.mark.anyio
     async def test_reset_password_signs_the_subject_out(

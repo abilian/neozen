@@ -204,8 +204,14 @@ class LockoutManager:
         key = self._make_key(subject_id)
         entry = await self.store.get(key)
         if entry and entry.locked_until:
-            if entry.locked_until > now:  # already locked: nothing to count
-                return await self.is_locked(subject_id)
+            if entry.locked_until > now:  # counted, but the lock isn't extended
+                counted = await self.store.increment(key)
+                return LockoutStatus(
+                    is_locked=True,
+                    failed_attempts=counted.attempts,
+                    locked_until=entry.locked_until,
+                    remaining_lockout=entry.locked_until - now,
+                )
             await self.store.delete(key)  # the lock ended: count afresh
 
         entry = await self.store.increment(key)

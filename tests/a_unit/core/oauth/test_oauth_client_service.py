@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from pwdlib import PasswordHash
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import (
@@ -446,3 +447,16 @@ class TestClientManagement:
 
         with pytest.raises(ClientAuthenticationError):
             await client_service.rotate_secret("test")
+
+
+@pytest.mark.anyio
+async def test_a_secret_hash_no_hasher_reads_is_a_wrong_secret(
+    client_storage: MockStorage[MockOAuthClient],
+) -> None:
+    service = OAuthClientService(client_storage, PasswordHash.recommended())
+    await client_storage.create(
+        client_id="test", client_name="Test", client_secret_hash="ab12$cd34"
+    )
+
+    with pytest.raises(ClientAuthenticationError):
+        await service.authenticate_client("test", "secret")

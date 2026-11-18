@@ -15,10 +15,8 @@ import typing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from anyio import to_thread
-
 from neozen.core.exceptions import NeoZenException
-from neozen.core.factors.password import PasswordHasherProtocol
+from neozen.core.factors.password import PasswordHasherProtocol, verify_hash
 from neozen.core.utils import hex_id
 
 _log = logging.getLogger(__name__)
@@ -206,26 +204,28 @@ class PasswordPolicyValidator[S]:
 
     async def _check_hibp(self, password: str) -> str | None:
         """Check password against HIBP database."""
-        if not self.hibp_checker:
+        if not self.policy.check_hibp:
             return None
+        assert self.hibp_checker  # the constructor requires one with check_hibp
         if await self.hibp_checker.is_compromised(password):
             return "Password has been found in a data breach and cannot be used"
         return None
 
     async def _check_history(self, password: str, subject_id: str | None) -> str | None:
         """Check password against history."""
-        if self.policy.password_history_count <= 0:
-            return None
-        if not subject_id or not self.history_repository or not self.hasher:
-            return None  # nobody to compare with yet: a new account
+        if self.policy.password_history_count <= 0 or not subject_id:
+            return None  # off, or no subject whose history to compare with
+        # The constructor requires both when password_history_count > 0.
+        assert self.history_repository
+        assert self.hasher
 
         history = await self.history_repository.get_many_by(
             subject_id=subject_id,
             limit=self.policy.password_history_count,
         )
         for record in history:
-            is_match, _ = await to_thread.run_sync(
-                self.hasher.verify_and_update, password, record.hashed_password
+            is_match, _ = await verify_hash(
+                self.hasher, password, record.hashed_password
             )
             if is_match:
                 return f"Password was used recently (last {self.policy.password_history_count} passwords)"

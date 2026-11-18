@@ -85,7 +85,7 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
         return await self.update(obj)
 
     async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
-        """Set `field` if it is still NULL; see `RepositoryProtocol.claim`."""
+        """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
         column = getattr(self.model_type, field)
         statement = (
             sqlalchemy
@@ -95,6 +95,27 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
             .execution_options(synchronize_session=False)
         )
         # The row count, not RETURNING: MariaDB has no UPDATE ... RETURNING.
+        result = typing.cast(
+            "CursorResult[typing.Any]", await self.session.execute(statement)
+        )
+        if result.rowcount != 1:
+            return False
+        set_committed_value(obj, field, value)
+        return True
+
+    async def advance(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if NULL or lower; see `AdvancingRepositoryProtocol`."""
+        column = getattr(self.model_type, field)
+        statement = (
+            sqlalchemy
+            .update(self.model_type)
+            .where(
+                *self._primary_key_is(obj),
+                sqlalchemy.or_(column.is_(None), column < value),
+            )
+            .values({field: value})
+            .execution_options(synchronize_session=False)
+        )
         result = typing.cast(
             "CursorResult[typing.Any]", await self.session.execute(statement)
         )

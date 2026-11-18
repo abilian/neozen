@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from anyio import to_thread
 
-from neozen.core.factors.password import PasswordHasherProtocol
+from neozen.core.factors.password import PasswordHasherProtocol, verify_hash
 from neozen.core.oauth.exceptions import (
     ClientAuthenticationError,
     ClientInactiveError,
@@ -234,8 +234,8 @@ class OAuthClientService[OC: OAuthClientModel]:
             msg = "Client has no secret configured."
             raise ClientAuthenticationError(msg)
 
-        is_valid, _ = await to_thread.run_sync(
-            self.hasher.verify_and_update, client_secret, client.client_secret_hash
+        is_valid, _ = await verify_hash(
+            self.hasher, client_secret, client.client_secret_hash
         )
         if not is_valid:
             msg = "Invalid client secret."

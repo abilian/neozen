@@ -18,7 +18,8 @@ from datetime import UTC, datetime, timedelta
 from anyio import to_thread
 
 from neozen.core.exceptions import NeoZenException
-from neozen.core.factors.password import PasswordHasherProtocol
+from neozen.core.factors.password import PasswordHasherProtocol, verify_hash
+from neozen.core.repository import AdvancingRepositoryProtocol
 from neozen.core.security.lockout import LockoutConfig, LockoutManager
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.utils import hex_id
@@ -388,24 +389,44 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if not subject.totp_enabled or subject.totp_secret is None:
             raise TOTPNotEnabledError
 
-        key = await self._check_lockout(subject)
-        try:
-            counter = self._accepted_counter(
-                subject.totp_secret, code, subject.totp_last_counter
-            )
-        except InvalidTOTPCodeError:
-            await self.lockout.record_failed_attempt(key)
-            raise
-        # ponytail: two simultaneous requests with one code can both pass;
-        # a conditional update if a concurrent replay ever matters here.
-        await self.subject_repository.update_obj(subject, totp_last_counter=counter)
+        key = await self._count_attempt(subject)
+        counter = self._accepted_counter(
+            subject.totp_secret, code, subject.totp_last_counter
+        )
+        await self._spend(subject, counter)
         await self.lockout.record_success(key)
         return True
 
-    async def _check_lockout(self, subject: S) -> str:
-        """The subject's lockout key; raises TOTPLockedError if locked."""
+    async def _spend(self, subject: S, counter: int) -> None:
+        """Record `counter` as the last accepted step.
+
+        Decided in the database when the repository can: of two requests
+        with one code at the same moment, one gets through.
+
+        Raises:
+            InvalidTOTPCodeError: Another request just spent this step.
+        """
+        repository = self.subject_repository
+        if not isinstance(repository, AdvancingRepositoryProtocol):
+            await repository.update_obj(subject, totp_last_counter=counter)
+            return
+        if not await repository.advance(subject, "totp_last_counter", counter):
+            raise InvalidTOTPCodeError
+
+    async def _count_attempt(self, subject: S) -> str:
+        """Count an attempt as failed before its code is checked; its key.
+
+        Counted first, so that concurrent guesses can't all pass a check
+        none of them is counted in yet; a right code then clears the count.
+
+        Raises:
+            TOTPLockedError: If locked, or this attempt is past the limit.
+        """
         key = f"totp:{subject.id}"
         if (await self.lockout.is_locked(key)).is_locked:
+            raise TOTPLockedError
+        status = await self.lockout.record_failed_attempt(key)
+        if status.failed_attempts > self.lockout.config.max_failed_attempts:
             raise TOTPLockedError
         return key
 
@@ -451,7 +472,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if not subject.totp_enabled:
             raise TOTPNotEnabledError
 
-        key = await self._check_lockout(subject)
+        key = await self._count_attempt(subject)
         if self.backup_code_repository is None or self.hasher is None:
             raise InvalidBackupCodeError
 
@@ -464,8 +485,8 @@ class TOTPFactor[S: TOTPSubjectModel]:
         )
 
         for backup_code in backup_codes:
-            is_match, _ = await to_thread.run_sync(
-                self.hasher.verify_and_update, normalized, backup_code.code_hash
+            is_match, _ = await verify_hash(
+                self.hasher, normalized, backup_code.code_hash
             )
             if is_match:
                 # Of two concurrent uses, one gets through.
@@ -476,7 +497,6 @@ class TOTPFactor[S: TOTPSubjectModel]:
                     return True
                 break
 
-        await self.lockout.record_failed_attempt(key)
         raise InvalidBackupCodeError
 
     async def disable(self, subject: S) -> S:

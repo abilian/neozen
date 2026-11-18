@@ -44,6 +44,21 @@ class PasswordHasherProtocol(typing.Protocol):
         ...  # pragma: no cover
 
 
+async def verify_hash(
+    hasher: PasswordHasherProtocol, secret: str, hashed: str
+) -> tuple[bool, str | None]:
+    """`hasher.verify_and_update`, off the event loop: hashing is slow on purpose.
+
+    A hash no hasher reads (a scheme dropped since it was stored) matches
+    nothing, after a hash all the same, so it takes as long as a wrong secret.
+    """
+    try:
+        return await to_thread.run_sync(hasher.verify_and_update, secret, hashed)
+    except UnknownHashError:
+        await to_thread.run_sync(hasher.hash, secret)
+        return False, None
+
+
 class PasswordSubjectModel(Subject):
     """Subject model with hashed password field."""
 
@@ -133,16 +148,9 @@ class PasswordFactor[S: PasswordSubjectModel]:
             await to_thread.run_sync(self.hasher.hash, request.password)
             raise InvalidCredentialsError
 
-        # Off the event loop: hashing is slow on purpose.
-        try:
-            is_valid, updated_hash = await to_thread.run_sync(
-                self.hasher.verify_and_update, request.password, subject.hashed_password
-            )
-        except UnknownHashError:
-            # A hash no hasher reads (a scheme dropped since it was stored)
-            # matches no password: refused as a wrong one, after as long.
-            await to_thread.run_sync(self.hasher.hash, request.password)
-            raise InvalidCredentialsError from None
+        is_valid, updated_hash = await verify_hash(
+            self.hasher, request.password, subject.hashed_password
+        )
 
         # Checked after the hash, so that an inactive subject costs the
         # same as a wrong password.
@@ -185,17 +193,28 @@ class PasswordFactor[S: PasswordSubjectModel]:
         return subject
 
     def _is_active(self, subject: S) -> bool:
-        if self.active_attribute is None:
-            return True
-        try:
-            return bool(getattr(subject, self.active_attribute))
-        except AttributeError as e:
-            msg = (
-                f"PasswordFactor: subject {type(subject).__name__} has no "
-                f"{self.active_attribute!r} attribute; pass "
-                "active_attribute=<name> (or None to skip the check)"
-            )
-            raise AttributeError(msg) from e
+        return subject_is_active(subject, self.active_attribute, "PasswordFactor")
+
+
+def subject_is_active(
+    subject: object, active_attribute: str | None, owner: str
+) -> bool:
+    """Whether `subject` is enabled, read from its `active_attribute`.
+
+    `None` skips the check. A subject without the attribute is a wiring
+    error, reported in the name of `owner`, the class asking.
+    """
+    if active_attribute is None:
+        return True
+    try:
+        return bool(getattr(subject, active_attribute))
+    except AttributeError as e:
+        msg = (
+            f"{owner}: subject {type(subject).__name__} has no "
+            f"{active_attribute!r} attribute; pass "
+            "active_attribute=<name> (or None to skip the check)"
+        )
+        raise AttributeError(msg) from e
 
 
 def create_password_factor(
@@ -234,4 +253,6 @@ __all__ = [
     "PasswordHasherProtocol",
     "PasswordSubjectModel",
     "create_password_factor",
+    "subject_is_active",
+    "verify_hash",
 ]

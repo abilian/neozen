@@ -9,9 +9,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
+from anyio import to_thread
+
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.factors.password_policy import PasswordPolicyViolation
-from neozen.core.utils import ensure_utc
+from neozen.core.factors.password import subject_is_active
+from neozen.core.factors.password_policy import (
+    PasswordPolicyValidator,
+    PasswordPolicyViolation,
+)
+from neozen.core.single_use import TokenState, token_state
 
 
 @dataclass(frozen=True)
@@ -46,6 +52,25 @@ class PasswordResetResult:
     message: str
     token_sent: bool = False
     error_code: str | None = None
+
+
+_UNKNOWN_TOKEN = PasswordResetResult(
+    success=False,
+    message="Invalid or expired reset link.",
+    error_code="invalid_token",
+)
+_REFUSED_TOKEN = {
+    TokenState.USED: PasswordResetResult(
+        success=False,
+        message="This reset link has already been used.",
+        error_code="token_used",
+    ),
+    TokenState.EXPIRED: PasswordResetResult(
+        success=False,
+        message="This reset link has expired.",
+        error_code="token_expired",
+    ),
+}
 
 
 class PasswordResetToken(Protocol):
@@ -163,6 +188,21 @@ class SessionRevoker(Protocol):
         ...
 
 
+async def remember_password(
+    validator: PasswordValidator, subject_id: str, password: str
+) -> None:
+    """Add a new password to the validator's history, if it keeps one.
+
+    Without it, the history the validator checks against stays empty.
+    """
+    if not isinstance(validator, PasswordPolicyValidator):
+        return
+    if validator.hasher is None or validator.policy.password_history_count <= 0:
+        return
+    hashed = await to_thread.run_sync(validator.hasher.hash, password)
+    await validator.record_password(subject_id, hashed)
+
+
 class EmailSender(Protocol):
     """Protocol for sending password reset emails."""
 
@@ -217,6 +257,7 @@ class PasswordResetService:
         sessions: SessionRevoker,
         password_validator: PasswordValidator,
         email_sender: EmailSender | None = None,
+        active_attribute: str | None = "is_active",
     ) -> None:
         """Initialize password reset service.
 
@@ -229,6 +270,10 @@ class PasswordResetService:
             sessions: Sessions to revoke once the password is reset.
             password_validator: The rules a new password must meet.
             email_sender: Optional email sender for reset emails.
+            active_attribute: The subject's "account enabled" attribute, as
+                for `PasswordFactor`: a disabled account gets no link, and
+                the answer is the one an unknown address gets. `None` skips
+                the check.
         """
         self.config = config
         self.token_repository = token_repository
@@ -237,6 +282,7 @@ class PasswordResetService:
         self.token_hash_key = token_hash_key
         self.sessions = sessions
         self.password_validator = password_validator
+        self.active_attribute = active_attribute
         self.email_sender = email_sender
 
     async def request_reset(
@@ -266,7 +312,9 @@ class PasswordResetService:
 
         # Look up subject
         subject = await self.subject_lookup.get_by_email(email)
-        if subject is None:
+        if subject is None or not subject_is_active(
+            subject, self.active_attribute, "PasswordResetService"
+        ):
             return success_result
 
         subject_id = subject.id
@@ -315,17 +363,9 @@ class PasswordResetService:
         """
         token_hash = get_token_hash(token, self.token_hash_key)
         token_record = await self.token_repository.get_by_hash(token_hash)
-
         if token_record is None:
             return False
-
-        # Check if already used
-        if token_record.used_at is not None:
-            return False
-
-        # Check if expired
-        now = datetime.now(UTC)
-        return ensure_utc(token_record.expires_at) > now
+        return token_state(token_record, datetime.now(UTC)) is TokenState.USABLE
 
     async def reset_password(
         self,
@@ -343,30 +383,12 @@ class PasswordResetService:
         """
         token_hash = get_token_hash(token, self.token_hash_key)
         token_record = await self.token_repository.get_by_hash(token_hash)
-
         if token_record is None:
-            return PasswordResetResult(
-                success=False,
-                message="Invalid or expired reset link.",
-                error_code="invalid_token",
-            )
-
-        # Check if already used
-        if token_record.used_at is not None:
-            return PasswordResetResult(
-                success=False,
-                message="This reset link has already been used.",
-                error_code="token_used",
-            )
-
-        # Check if expired
+            return _UNKNOWN_TOKEN
         now = datetime.now(UTC)
-        if ensure_utc(token_record.expires_at) <= now:
-            return PasswordResetResult(
-                success=False,
-                message="This reset link has expired.",
-                error_code="token_expired",
-            )
+        state = token_state(token_record, now)
+        if state is not TokenState.USABLE:
+            return _REFUSED_TOKEN[state]
 
         # Before the claim: a refused password must not spend the link.
         try:
@@ -380,11 +402,7 @@ class PasswordResetService:
 
         # Claim the token first: of two concurrent requests, one gets through.
         if not await self.token_repository.mark_used(token_record.id, now):
-            return PasswordResetResult(
-                success=False,
-                message="This reset link has already been used.",
-                error_code="token_used",
-            )
+            return _REFUSED_TOKEN[TokenState.USED]
 
         # Change password
         changed = await self.password_changer.change_password(
@@ -398,6 +416,10 @@ class PasswordResetService:
                 message="Failed to change password.",
                 error_code="change_failed",
             )
+
+        await remember_password(
+            self.password_validator, token_record.subject_id, new_password
+        )
 
         # Invalidate all other pending tokens for this subject
         await self.token_repository.invalidate_all(token_record.subject_id)

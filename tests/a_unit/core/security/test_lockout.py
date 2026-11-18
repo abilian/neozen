@@ -290,13 +290,15 @@ class TestLockoutLifecycle:
         assert await _lock(manager) == timedelta(minutes=30)
 
     @pytest.mark.anyio
-    async def test_a_failure_during_a_lock_does_not_extend_it(
+    async def test_a_failure_during_a_lock_is_counted_without_extending_it(
         self, manager: LockoutManager
     ) -> None:
+        """Counted, so a guess that raced the lock sees it is past the limit."""
         await _lock(manager)
         before = await manager.is_locked("u")
 
         status = await manager.record_failed_attempt("u")
 
+        assert status.is_locked
         assert status.locked_until == before.locked_until
-        assert status.failed_attempts == before.failed_attempts
+        assert status.failed_attempts == before.failed_attempts + 1
