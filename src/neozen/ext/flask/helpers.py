@@ -6,7 +6,7 @@ import contextlib
 import typing
 from datetime import timedelta
 
-from flask import g, has_request_context, request
+from flask import current_app, g, has_request_context, request
 from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
@@ -15,8 +15,11 @@ from neozen.core.sync import run_sync
 
 from .extension import _get_neozen
 from .mixins import AnonymousUser
+from .signals import user_logged_in, user_logged_out
 
 if typing.TYPE_CHECKING:
+    from flask import Flask
+
     from neozen.core.authz.models import Role
     from neozen.core.subject import Subject
 
@@ -36,6 +39,11 @@ def _get_current_user() -> Subject | AnonymousUser:
 # LocalProxy for accessing current user
 # This allows `current_user` to work like Flask-Login's current_user
 current_user: Subject | AnonymousUser = LocalProxy(_get_current_user)  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+
+
+def _app() -> Flask:
+    """The application itself, as the sender of the signals (not its proxy)."""
+    return typing.cast("LocalProxy[Flask]", current_app)._get_current_object()
 
 
 def login_user(
@@ -94,6 +102,12 @@ def login_user(
     g._neozen_user = subject
     g._neozen_user_loaded = True
 
+    user_logged_in.send(
+        _app(),
+        user=subject,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )
     return True
 
 
@@ -128,6 +142,13 @@ def logout_user() -> bool:
         if token:
             with contextlib.suppress(SessionError):
                 run_sync(state.session_service.revoke_session_by_token(token))
+
+    user_logged_out.send(
+        _app(),
+        user=_get_current_user(),
+        ip_address=request.remote_addr,
+        user_agent=request.headers.get("User-Agent"),
+    )
 
     # Clear user from request context
     g._neozen_user = None

@@ -12,6 +12,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Added
 
+- The Flask adapter sends the blinker signals `user_logged_in` and `user_logged_out` from `login_user` and `logout_user`, in the request and after the session is created or revoked, with the user, IP address and user agent
 - `FileKeyManager`: the OIDC signing key persisted as a 0600 PEM file, with a stable `kid` (RFC 7638 thumbprint) and a rotation that keeps the previous public key in the JWKS for a retention period. It refuses a key file readable by others, and one readable by its group unless `group_readable=True`
 - The provider services work without session middleware: `AuthorizationEndpoint.handle_authorization_request` and `handle_consent` accept the subject id as a string (the host signs the user in), and Litestar's `create_oauth_router` takes `login_redirect`, `id_token_generator` and `claims_provider`
 - `OAuthTokenService(subject_status=...)`: a `SubjectStatusProtocol` (`async is_active(subject_id, *, client_id) -> bool`) asked at each code exchange and refresh, so a disabled account, or one the host no longer lets into that client, gets `invalid_grant`

@@ -1655,6 +1655,22 @@ def logout():
     return redirect(url_for("index"))
 ```
 
+## Running Code at Sign-in and Sign-out
+
+`login_user` and `logout_user` send the blinker signals `user_logged_in` and `user_logged_out`, as Flask-Login does, with the application as sender. They are sent in the request, so a receiver can use `flask.session`, and after the session is created or revoked. Receivers get `user`, `ip_address` and `user_agent` as keyword arguments:
+
+```python
+from flask import session
+from neozen.ext.flask import user_logged_in
+
+@user_logged_in.connect_via(app)
+def on_login(sender, *, user, ip_address, **extra):
+    session.pop("cart", None)  # keys that belonged to the previous user
+    record_login(user, ip_address)  # last_login_at, login_count: the application's
+```
+
+NeoZen doesn't keep login statistics on the subject: a receiver like this one does, in the application's own user table.
+
 ## Changing a Password
 
 After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:

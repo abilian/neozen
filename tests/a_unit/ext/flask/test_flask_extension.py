@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from flask import Flask, g, jsonify
+from flask import Flask, g, jsonify, session as flask_session
 
 from neozen.core.authz.models import Role
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
@@ -22,8 +22,12 @@ from neozen.ext.flask import (
     fresh_login_required,
     has_role,
     login_required,
+    login_user,
+    logout_user,
     permissions_required,
     roles_required,
+    user_logged_in,
+    user_logged_out,
 )
 from neozen.ext.flask.rate_limit import rate_limit
 from neozen.web.auth.responses import unauthorized_body
@@ -443,3 +447,51 @@ def test_a_failing_subject_loader_is_not_signed_out() -> None:
 
 def test_current_user_outside_a_request_is_anonymous() -> None:
     assert not current_user
+
+
+class _SessionsToCreate(_OneSession):
+    async def create_session(self, **kwargs: Any) -> str:
+        return "the-token"
+
+    async def revoke_session_by_token(self, token: str) -> None:
+        pass
+
+
+def test_sign_in_and_out_signals_run_in_the_request() -> None:
+    app = _app()
+    neozen = NeoZen(app, session_service=_SessionsToCreate())
+
+    @neozen.subject_loader
+    def load_user(user_id: str):
+        return _User(user_id)
+
+    seen: list[tuple[str, str | None]] = []
+
+    def on_login(sender: Flask, *, user: _User, ip_address: str | None, **_: Any):
+        assert sender is app
+        seen.append(("in", user.id))
+        flask_session["cart"] = None  # what aipress24 does: per-user keys
+
+    def on_logout(sender: Flask, *, user: _User, **_: Any):
+        seen.append(("out", user.id))
+        flask_session.pop("cart", None)
+
+    @app.route("/login")
+    def login():
+        flask_session["cart"] = "someone else's"
+        login_user(_User("123"))
+        return ""
+
+    @app.route("/logout")
+    def logout():
+        logout_user()
+        return "kept" if "cart" in flask_session else "cleared"
+
+    with user_logged_in.connected_to(on_login), user_logged_out.connected_to(on_logout):
+        client = app.test_client()
+        client.get("/login")
+        with client.session_transaction() as stored:
+            assert stored["cart"] is None
+        assert client.get("/logout").text == "cleared"
+
+    assert seen == [("in", "123"), ("out", "123")]
