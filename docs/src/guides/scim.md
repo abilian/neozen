@@ -17,6 +17,7 @@ from neozen.web.scim import (
     DiscoveryEndpoints,
 )
 
+
 # Implement adapters that bridge your User/Group models to SCIM
 class MyUserAdapter:
     async def create(self, user): ...
@@ -25,6 +26,7 @@ class MyUserAdapter:
     async def update(self, user_id, user): ...
     async def delete(self, user_id): ...
     async def list_all(self): ...
+
 
 # Wire it up
 user_service = SCIMUserService(
@@ -121,9 +123,22 @@ try:
     user = await users_endpoint.get("missing")
 except SCIMNotFoundError as e:
     body = e.to_response()  # SCIM error JSON
-    status = e.status        # 404
+    status = e.status  # 404
 ```
 
 ## Authentication
 
-SCIM endpoints should be protected with OAuth 2.0 bearer token authentication. Use `OAuthTokenService.introspect_access_token` to verify tokens before passing requests to the SCIM endpoints.
+The endpoints don't check who calls them: your route does, before calling one. SCIM creates, replaces and deletes accounts, so only your identity provider's provisioning client may call it. Checking that the bearer token is active is not enough: so is any signed-in user's token, from any client.
+
+Introspect the token, then pass the result to `may_provision`, with the client ids of the identity providers that provision accounts. It requires the token to be active, issued to one of them, and to carry the `scim` scope:
+
+```python
+from neozen.core.scim import may_provision
+
+token = await token_service.introspect_access_token(bearer_token)
+if not may_provision(token, client_ids={"okta-provisioning"}):
+    return Response(status_code=403)
+result = await users_endpoint.create(payload)
+```
+
+Register the provisioning client with the `scim` scope in its allowed scopes, and keep it off any client that users sign in to.

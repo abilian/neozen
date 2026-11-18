@@ -7,6 +7,7 @@ own User/Group models to the SCIM resource format.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -25,6 +26,31 @@ from neozen.core.scim.models import (
     Meta,
     User,
 )
+
+# The scope a provisioning client's token must carry.
+SCIM_SCOPE = "scim"
+
+
+def may_provision(
+    token: Mapping[str, Any] | None,
+    *,
+    client_ids: Collection[str],
+    scope: str = SCIM_SCOPE,
+) -> bool:
+    """Whether an introspected access token may call the SCIM endpoints.
+
+    `token` is what `OAuthTokenService.introspect_access_token` returns.
+    Being active is not enough: any user's token is. It must also have
+    been issued to one of `client_ids`, the identity providers that
+    provision accounts, with `scope`.
+    """
+    return (
+        token is not None
+        and token.get("active") is True
+        and token.get("client_id") in client_ids
+        and scope in str(token.get("scope", "")).split()
+    )
+
 
 # The most resources one list response returns, advertised as
 # filter.maxResults in /ServiceProviderConfig.
@@ -340,8 +366,10 @@ def _matches_filter(expr: FilterExpression, item: Any) -> bool:
 
 
 __all__ = [
+    "SCIM_SCOPE",
     "GroupAdapter",
     "SCIMGroupService",
     "SCIMUserService",
     "SubjectAdapter",
+    "may_provision",
 ]

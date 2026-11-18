@@ -33,6 +33,7 @@ from neozen.core.scim.service import (
     MAX_RESULTS,
     SCIMGroupService,
     SCIMUserService,
+    may_provision,
 )
 
 # =============================================================================
@@ -656,3 +657,27 @@ class TestSCIMGroupService:
             filter_expr='displayName eq "Engineers"'
         )
         assert result.total_results == 1
+
+
+# --- Who may provision ---------------------------------------------------
+
+_PROVISIONER = {"active": True, "client_id": "idp", "scope": "openid scim"}
+
+
+def test_the_provisioning_client_with_the_scope_may_provision() -> None:
+    assert may_provision(_PROVISIONER, client_ids={"idp"})
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        None,  # unknown token
+        {"active": False},
+        {**_PROVISIONER, "client_id": "someone-elses-app"},
+        {**_PROVISIONER, "scope": "openid profile"},
+        {**_PROVISIONER, "scope": "scimx"},
+    ],
+)
+def test_any_other_token_may_not(token: dict[str, object] | None) -> None:
+    """An active token alone proves only that someone signed in somewhere."""
+    assert not may_provision(token, client_ids={"idp"})

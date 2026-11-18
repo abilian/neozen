@@ -43,13 +43,16 @@ from neozen.core.scim.models import (
     User,
 )
 from neozen.core.scim.service import (
+    SCIM_SCOPE,
     GroupAdapter,
     SCIMGroupService,
     SCIMUserService,
     SubjectAdapter,
+    may_provision,
 )
 
 __all__ = [
+    "SCIM_SCOPE",
     "Conjunction",
     "Email",
     "FilterExpression",
@@ -73,5 +76,6 @@ __all__ = [
     "SimpleExpression",
     "SubjectAdapter",
     "User",
+    "may_provision",
     "parse_filter",
 ]

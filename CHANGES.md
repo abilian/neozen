@@ -18,6 +18,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `create_engine` exported from `neozen.storage.sqlalchemy`: an async engine with SQLite's foreign keys turned on
 - `AdvancingRepositoryProtocol` in `neozen.core.repository`, implemented by `NeoZenRepository.advance`: moves a counter forward only if it is still lower, decided in the database
 - `neozen.core.single_use.token_state`: whether a single-use token's record is used, expired or usable, shared by magic links and password reset
+- `may_provision(token, client_ids=...)` in `neozen.core.scim`: whether an introspected access token may call the SCIM endpoints (active, issued to a provisioning client, with the `scim` scope). The SCIM guide said an active token was enough
 
 ### Changed
 
