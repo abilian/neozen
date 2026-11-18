@@ -10,7 +10,7 @@ from __future__ import annotations
 import typing
 from dataclasses import dataclass
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import (
@@ -38,7 +38,7 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
-from neozen.web.oauth.utils import authenticate_client
+from neozen.web.oauth.utils import authenticate_client, parse_request
 
 if typing.TYPE_CHECKING:
     from neozen.core.oidc.claims import ClaimsProvider
@@ -402,15 +402,7 @@ class TokenEndpoint[
         self, payload: dict[str, typing.Any]
     ) -> ClientCredentialsTokenRequest:
         """Parse and validate client_credentials request."""
-        try:
-            return ClientCredentialsTokenRequest.model_validate(payload)
-        except ValidationError as e:
-            errors = e.errors()
-            if errors:
-                msg = f"Invalid parameter: {errors[0]['loc'][0]}"
-                raise TokenInvalidRequestError(msg) from e
-            msg = "Invalid request"
-            raise TokenInvalidRequestError(msg) from e
+        return parse_request(ClientCredentialsTokenRequest, payload)
 
     async def _maybe_generate_id_token(
         self,
@@ -457,29 +449,13 @@ class TokenEndpoint[
         self, payload: dict[str, typing.Any]
     ) -> AuthorizationCodeTokenRequest:
         """Parse and validate authorization code request."""
-        try:
-            return AuthorizationCodeTokenRequest.model_validate(payload)
-        except ValidationError as e:
-            errors = e.errors()
-            if errors:
-                msg = f"Invalid parameter: {errors[0]['loc'][0]}"
-                raise TokenInvalidRequestError(msg) from e
-            msg = "Invalid request"
-            raise TokenInvalidRequestError(msg) from e
+        return parse_request(AuthorizationCodeTokenRequest, payload)
 
     def _parse_refresh_token_request(
         self, payload: dict[str, typing.Any]
     ) -> RefreshTokenRequest:
         """Parse and validate refresh token request."""
-        try:
-            return RefreshTokenRequest.model_validate(payload)
-        except ValidationError as e:
-            errors = e.errors()
-            if errors:
-                msg = f"Invalid parameter: {errors[0]['loc'][0]}"
-                raise TokenInvalidRequestError(msg) from e
-            msg = "Invalid request"
-            raise TokenInvalidRequestError(msg) from e
+        return parse_request(RefreshTokenRequest, payload)
 
     def _resolve_client_id(
         self, request_client_id: str | None, auth_client_id: str | None

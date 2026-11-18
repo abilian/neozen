@@ -7,19 +7,16 @@ from __future__ import annotations
 
 import typing
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from neozen.core.oauth.client_service import OAuthClientService
-from neozen.core.oauth.exceptions import (
-    TokenInvalidRequestError,
-)
 from neozen.core.oauth.models import (
     OAuthAccessTokenModel,
     OAuthClientModel,
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
-from neozen.web.oauth.utils import authenticate_client
+from neozen.web.oauth.utils import authenticate_client, parse_request
 
 
 class RevocationRequest(BaseModel):
@@ -98,15 +95,7 @@ class RevocationEndpoint[
         )
 
         # Parse request
-        try:
-            request = RevocationRequest.model_validate(payload)
-        except ValidationError as e:
-            errors = e.errors()
-            if errors:
-                msg = f"Invalid parameter: {errors[0]['loc'][0]}"
-            else:
-                msg = "Invalid request"
-            raise TokenInvalidRequestError(msg) from e
+        request = parse_request(RevocationRequest, payload)
 
         # Revoke based on type hint. Only the caller's own tokens are revoked
         # (RFC 7009 §2.1); anyone else's are treated as unknown.

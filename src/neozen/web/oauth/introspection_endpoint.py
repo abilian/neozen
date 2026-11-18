@@ -9,12 +9,11 @@ import typing
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import (
     TokenInvalidClientError,
-    TokenInvalidRequestError,
 )
 from neozen.core.oauth.models import (
     OAuthAccessTokenModel,
@@ -22,7 +21,7 @@ from neozen.core.oauth.models import (
     OAuthRefreshTokenModel,
 )
 from neozen.core.oauth.services import OAuthTokenService
-from neozen.web.oauth.utils import authenticate_client
+from neozen.web.oauth.utils import authenticate_client, parse_request
 
 
 class IntrospectionRequest(BaseModel):
@@ -166,15 +165,7 @@ class IntrospectionEndpoint[
 
     def _parse_request(self, payload: dict[str, typing.Any]) -> IntrospectionRequest:
         """Parse and validate the request payload."""
-        try:
-            return IntrospectionRequest.model_validate(payload)
-        except ValidationError as e:
-            errors = e.errors()
-            if errors:
-                msg = f"Invalid parameter: {errors[0]['loc'][0]}"
-            else:
-                msg = "Invalid request"
-            raise TokenInvalidRequestError(msg) from e
+        return parse_request(IntrospectionRequest, payload)
 
     async def _introspect_token(
         self, request: IntrospectionRequest

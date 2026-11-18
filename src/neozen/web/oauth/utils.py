@@ -6,15 +6,19 @@ Common utilities used by framework-specific OAuth implementations.
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_plus
+
+from pydantic import BaseModel, ValidationError
 
 from neozen.core.oauth.exceptions import (
     ClientAuthenticationError,
     ClientInactiveError,
     ClientNotFoundError,
     TokenInvalidClientError,
+    TokenInvalidRequestError,
 )
 
 if TYPE_CHECKING:
@@ -39,6 +43,20 @@ def token_error_headers(error: str) -> dict[str, str]:
 def token_error_status(error: str) -> int:
     """HTTP status for a token endpoint error code (RFC 6749 §5.2)."""
     return 401 if error == "invalid_client" else 400
+
+
+def invalid_parameter(e: ValidationError) -> str:
+    """The `error_description` for a request that didn't validate."""
+    errors = e.errors()
+    return f"Invalid parameter: {errors[0]['loc'][0]}" if errors else "Invalid request"
+
+
+def parse_request[R: BaseModel](model: type[R], payload: Mapping[str, Any]) -> R:
+    """`payload` as `model`, else `invalid_request` naming the bad parameter."""
+    try:
+        return model.model_validate(payload)
+    except ValidationError as e:
+        raise TokenInvalidRequestError(invalid_parameter(e)) from e
 
 
 async def authenticate_client[OC: OAuthClientModel](
@@ -130,5 +148,7 @@ class OAuthErrorResponse:
 __all__ = [
     "ClientCredentials",
     "OAuthErrorResponse",
+    "invalid_parameter",
     "parse_basic_auth",
+    "parse_request",
 ]

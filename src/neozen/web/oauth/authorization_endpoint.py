@@ -35,6 +35,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.types import CodeChallengeMethod
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 from neozen.core.subject import Subject
+from neozen.web.oauth.utils import invalid_parameter
 
 # =============================================================================
 # Request Models
@@ -270,7 +271,7 @@ class AuthorizationEndpoint[
         except ValidationError as e:
             return AuthorizationResponse(
                 error="invalid_request",
-                error_description=self._format_validation_error(e),
+                error_description=invalid_parameter(e),
             )
 
         resolved = await self._validate_client_and_redirect(request)
@@ -522,7 +523,7 @@ class AuthorizationEndpoint[
         except ValidationError as e:
             return AuthorizationResponse(
                 error="invalid_request",
-                error_description=self._format_validation_error(e),
+                error_description=invalid_parameter(e),
             )
 
         resolved = await self._validate_client_and_redirect(request)
@@ -637,15 +638,6 @@ class AuthorizationEndpoint[
             error=error,
             error_description=error_description,
         )
-
-    def _format_validation_error(self, e: ValidationError) -> str:
-        """Format a Pydantic validation error for OAuth response."""
-        errors = e.errors()
-        if errors:
-            first = errors[0]
-            field = first.get("loc", ("unknown",))[0]
-            return f"Invalid parameter: {field}"
-        return "Invalid request"
 
 
 def _subject_id(subject: Subject | str) -> typing.Any:
