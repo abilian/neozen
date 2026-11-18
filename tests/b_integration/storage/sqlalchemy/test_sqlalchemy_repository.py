@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import String
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from neozen.core.repository import DoesNotExist
-from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.repositories import NeoZenRepository
 
 
-class SampleModel(Base):
+class SampleBase(DeclarativeBase):
+    """An application's own base: NeoZen's would add a table to its schema."""
+
+
+class SampleModel(SampleBase):
     """Sample SQLAlchemy model for testing."""
 
     __tablename__ = "sample_entity"
@@ -33,8 +36,10 @@ class SampleRepository(NeoZenRepository[SampleModel]):
 
 
 @pytest.fixture
-async def db_session(session_factory):
-    """A session on an empty database."""
+async def db_session(async_engine: AsyncEngine, session_factory):
+    """A session on an empty database, with the sample table."""
+    async with async_engine.begin() as conn:
+        await conn.run_sync(SampleBase.metadata.create_all)
     async with session_factory() as session:
         yield session
 

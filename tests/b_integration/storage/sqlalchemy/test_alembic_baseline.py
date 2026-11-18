@@ -19,6 +19,7 @@ from pathlib import Path
 import anyio
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -87,18 +88,21 @@ class TestBaselineUpgrade:
         assert "subjects" in tables
         assert "sessions" in tables
 
-    def test_baseline_matches_create_all(
+    def test_the_migrations_build_the_models_schema(
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
+        """A model changed without a migration fails here."""
         command.upgrade(alembic_cfg, "head")
-        alembic_tables = set(inspect(_engine(alembic_db_url)).get_table_names())
-        alembic_tables.discard(VERSION_TABLE)
-        create_all_tables = set(Base.metadata.tables)
 
-        assert alembic_tables == create_all_tables, (
-            f"only in alembic: {alembic_tables - create_all_tables}, "
-            f"only in create_all: {create_all_tables - alembic_tables}"
-        )
+        with _engine(alembic_db_url).connect() as conn:
+            context = MigrationContext.configure(
+                conn,
+                opts={
+                    "compare_type": True,
+                    "include_name": lambda name, *_: name != VERSION_TABLE,
+                },
+            )
+            assert compare_metadata(context, Base.metadata) == []
 
     def test_upgrade_is_idempotent(
         self, alembic_db_url: str, alembic_cfg: Config
