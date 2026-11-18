@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from neozen.admin.app import create_admin_app
 from neozen.admin.config import AdminConfig
 from neozen.config.runtime import ensure_sqlite_directory
+from neozen.config.validation import require_secret_key
 from neozen.serve.bootstrap import bootstrap_admin_if_needed, format_bootstrap_notice
 from neozen.serve.config import ServeConfig
 from neozen.serve.healthcheck import healthz, readyz
@@ -45,7 +46,7 @@ def build_serve_app(config: ServeConfig | None = None) -> Litestar:
     if config is None:
         config = ServeConfig.from_env()
 
-    config.check_secret_key()
+    require_secret_key(config.secret_key)  # before creating any directory
     # Operators see the rest at startup; they are not fatal.
     for warning in config.validate():
         logger.warning(warning)

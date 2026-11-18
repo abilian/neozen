@@ -21,7 +21,7 @@ def _service(session: AsyncSession) -> OAuthClientService[Any]:
     )
 
 
-def _describe(client: OAuthClient) -> dict:
+def _describe(client: OAuthClient) -> dict[str, Any]:
     return {
         "client_id": client.client_id,
         "name": client.client_name,
@@ -33,7 +33,7 @@ def _describe(client: OAuthClient) -> dict:
     }
 
 
-def _print_client(client: dict) -> None:
+def _print_client(client: dict[str, Any]) -> None:
     print(f"  Name:           {client['name']}")
     print(f"  Client ID:      {client['client_id']}")
     print(f"  Type:           {client['type']}")
@@ -50,7 +50,7 @@ def create(args: argparse.Namespace) -> int:
     """Create a new OAuth client."""
     client_type = "confidential" if args.confidential else "public"
 
-    async def run(session: AsyncSession) -> int:
+    async def run(session: AsyncSession) -> tuple[dict[str, Any], str | None]:
         client, credentials = await _service(session).create_client(
             args.name,
             args.redirect_uris or [],
@@ -61,16 +61,18 @@ def create(args: argparse.Namespace) -> int:
                 "client_secret_basic" if args.confidential else "none"
             ),
         )
-        print("OAuth client created successfully!")
-        print()
-        _print_client(_describe(client))
-        if credentials.client_secret:
-            print(f"  Client Secret:  {credentials.client_secret}")
-            print()
-            print("  IMPORTANT: Save the client secret now - it cannot be recovered!")
-        return 0
+        return _describe(client), credentials.client_secret
 
-    return in_session(run)
+    # Shown once committed: a secret that was never stored would not work.
+    client, secret = in_session(run)
+    print("OAuth client created successfully!")
+    print()
+    _print_client(client)
+    if secret:
+        print(f"  Client Secret:  {secret}")
+        print()
+        print("  IMPORTANT: Save the client secret now - it cannot be recovered!")
+    return 0
 
 
 def list_clients(args: argparse.Namespace) -> int:
@@ -111,17 +113,17 @@ def show(args: argparse.Namespace) -> int:
 def rotate_secret(args: argparse.Namespace) -> int:
     """Rotate a confidential client's secret."""
 
-    async def run(session: AsyncSession) -> int:
-        secret = await _service(session).rotate_secret(args.client_id)
-        print(f"Rotated secret for client: {args.client_id}")
-        print()
-        print(f"  New Secret: {secret}")
-        print()
-        print("  IMPORTANT: Save the new secret now - it cannot be recovered!")
-        print("  The old secret no longer works.")
-        return 0
+    async def run(session: AsyncSession) -> str:
+        return await _service(session).rotate_secret(args.client_id)
 
-    return in_session(run)
+    secret = in_session(run)  # shown once committed, as in `create`
+    print(f"Rotated secret for client: {args.client_id}")
+    print()
+    print(f"  New Secret: {secret}")
+    print()
+    print("  IMPORTANT: Save the new secret now - it cannot be recovered!")
+    print("  The old secret no longer works.")
+    return 0
 
 
 def deactivate(args: argparse.Namespace) -> int:

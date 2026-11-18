@@ -18,17 +18,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from neozen.config.exceptions import ConfigError
-from neozen.config.runtime import DEFAULT_DATABASE_URL, env_or_file, file_config
-from neozen.config.validation import MIN_SECRET_KEY_LENGTH
+from neozen.config.runtime import (
+    DEFAULT_DATABASE_URL,
+    database_url,
+    env_or_file,
+    file_config,
+    secret_key,
+)
 
 DEFAULT_BIND_HOST = "0.0.0.0"  # noqa: S104 — intentional for container default
 DEFAULT_BIND_PORT = 8000
 DEFAULT_WORKERS = 1
 DEFAULT_LOG_LEVEL = "INFO"
-DEFAULT_DB_URL = DEFAULT_DATABASE_URL
-# Not keys: the empty default, and what the deployment files used to ship.
-_PLACEHOLDER_SECRET_KEYS = {"", "change-me-in-production"}
 # Next to the default database, not in a world-writable place.
 DEFAULT_SESSION_DIR = str(Path("data") / "sessions")
 
@@ -54,7 +55,7 @@ class ServeConfig:
           sign-in sessions are kept, shared by the workers.
     """
 
-    db_url: str = DEFAULT_DB_URL
+    db_url: str = DEFAULT_DATABASE_URL
     secret_key: str = ""
     bind_host: str = DEFAULT_BIND_HOST
     bind_port: int = DEFAULT_BIND_PORT
@@ -78,12 +79,8 @@ class ServeConfig:
         toml = file_config() if env is None else None
 
         return cls(
-            db_url=_str_env(
-                e, "NEOZEN_DATABASE_URL", toml.database.url if toml else DEFAULT_DB_URL
-            ),
-            secret_key=_str_env(
-                e, "NEOZEN_SECRET_KEY", toml.security.secret_key or "" if toml else ""
-            ),
+            db_url=database_url(env),
+            secret_key=secret_key(env),
             bind_host=_str_env(e, "NEOZEN_BIND_HOST", DEFAULT_BIND_HOST),
             bind_port=int(_str_env(e, "NEOZEN_BIND_PORT", str(DEFAULT_BIND_PORT))),
             workers=int(_str_env(e, "NEOZEN_WORKERS", str(DEFAULT_WORKERS))),
@@ -100,32 +97,14 @@ class ServeConfig:
             session_dir=_str_env(e, "NEOZEN_SESSION_DIR", DEFAULT_SESSION_DIR),
         )
 
-    def check_secret_key(self) -> None:
-        """Refuse to run without a real secret key.
-
-        Raises:
-            ConfigError: It is unset, or a placeholder anyone can read.
-        """
-        if self.secret_key in _PLACEHOLDER_SECRET_KEYS:
-            msg = (
-                "NEOZEN_SECRET_KEY is not set. Generate one with "
-                "`openssl rand -hex 32` and set NEOZEN_SECRET_KEY, "
-                "NEOZEN_SECRET_KEY_FILE or security.secret_key in neozen.toml."
-            )
-            raise ConfigError(msg)
-
     def validate(self) -> list[str]:
         """Return a list of warning messages. Empty list means OK.
 
         Warnings are surfaced at startup but do not prevent the server
-        from booting.
+        from booting. The secret key is not among them: the console
+        refuses to start without a real one (`require_secret_key`).
         """
         warnings: list[str] = []
-        if len(self.secret_key) < MIN_SECRET_KEY_LENGTH:
-            warnings.append(
-                f"NEOZEN_SECRET_KEY is shorter than {MIN_SECRET_KEY_LENGTH} "
-                "characters; `openssl rand -hex 32` generates a good one."
-            )
         if self.bind_port < 1 or self.bind_port > 65535:
             warnings.append(
                 f"NEOZEN_BIND_PORT={self.bind_port} is outside the valid "

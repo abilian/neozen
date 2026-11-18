@@ -29,6 +29,7 @@ from neozen.admin.web import (
     commit_audited,
     describe_error,
     flash,
+    record_audited,
     redirect,
     render_template,
 )
@@ -186,8 +187,10 @@ async def delete_user(
     """Delete a user."""
     await require_power_over(service, get_current_admin(request), user_id)
     try:
+        # Audited first: the entry can't point at a subject already gone.
+        await record_audited(request, service)
         await service.delete_subject(user_id)
-        await commit_audited(request, service)
+        await service.commit()
         flash(request, "User deleted successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error deleting user: {describe_error(e)}", "error")
@@ -301,8 +304,9 @@ async def import_users(request: Request, service: AdminService) -> Response:
     csv_file = form_data.get("csv_file")
     action = (form_data.get("action") or "dry_run").strip()
     update_existing = bool(form_data.get("update_existing"))
+    admin = get_current_admin(request)
     if update_existing:  # it could deactivate a superadmin's account
-        require_superadmin(get_current_admin(request))
+        require_superadmin(admin)
 
     if not csv_file or not hasattr(csv_file, "read"):
         flash(request, "Please upload a CSV file.", "error")
@@ -320,6 +324,7 @@ async def import_users(request: Request, service: AdminService) -> Response:
         content,
         dry_run=dry_run,
         update_existing=update_existing,
+        admin=admin,
     )
     if not dry_run:
         await commit_audited(request, service)

@@ -22,9 +22,6 @@ from neozen.config.runtime import database_url, ensure_sqlite_directory
 from neozen.storage.sqlalchemy import Base
 from neozen.storage.sqlalchemy.base import create_engine
 
-# Default database location (relative to current working directory)
-DEFAULT_DB_PATH = Path("data") / "neozen.db"
-
 
 def get_database_url(db_path: Path | str | None = None) -> str:
     """Get the database URL.
@@ -101,14 +98,17 @@ class DatabaseContext:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        if self.session:
-            if exc_type is None:
-                await self.session.commit()
-            else:
-                await self.session.rollback()
-            await self.session.close()
-        if self.engine:
-            await self.engine.dispose()
+        try:
+            if self.session:
+                if exc_type is None:
+                    await self.session.commit()
+                else:
+                    await self.session.rollback()
+        finally:  # a failed commit must not leak the connection
+            if self.session:
+                await self.session.close()
+            if self.engine:
+                await self.engine.dispose()
 
 
 def in_session[R](work: Callable[[AsyncSession], Awaitable[R]]) -> R:
@@ -137,7 +137,6 @@ async def list_all(session: AsyncSession, model: type) -> list:
 
 
 __all__ = [
-    "DEFAULT_DB_PATH",
     "DatabaseContext",
     "get_database_url",
     "get_session",

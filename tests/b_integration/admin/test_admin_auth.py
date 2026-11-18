@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pytest
@@ -15,10 +16,16 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from neozen.admin.app import LOGIN_LIMITS, ROUTE_HANDLERS, create_admin_app
 from neozen.admin.auth import AdminRole, admin_role_for
 from neozen.admin.config import AdminConfig
+from neozen.admin.routes import security as security_routes
 from neozen.admin.services import AdminService
+from neozen.config import ConfigError
+from neozen.core.factors.password_policy import PasswordPolicy
+from neozen.core.security import RateLimitConfig
 from neozen.serve import ServeConfig, build_serve_app
 
-from .conftest import BASE_URL, send_csrf_token, superadmin_client
+from .conftest import BASE_URL, SECRET_KEY, send_csrf_token, superadmin_client
+
+MEMORY_DB = "sqlite+aiosqlite:///:memory:"
 
 
 def _db_url(tmp_path: Path) -> str:
@@ -62,11 +69,37 @@ class TestAdminRoleFor:
         assert admin_role_for({"user"}, "admin") is None
 
 
+class TestSecretKey:
+    @pytest.mark.parametrize("key", ["change-me-in-production", "s" * 31])
+    def test_a_placeholder_or_short_key_is_refused(
+        self, key: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY"):
+            create_admin_app(AdminConfig(db_url=MEMORY_DB, secret_key=key))
+        monkeypatch.setenv("NEOZEN_DATABASE_URL", MEMORY_DB)
+        monkeypatch.setenv("NEOZEN_SECRET_KEY", key)
+        with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY"):
+            create_admin_app()
+
+    def test_the_key_can_come_from_neozen_toml(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "neozen.toml").write_text(
+            f'[database]\nurl = "{MEMORY_DB}"\n'
+            f'[security]\nsecret_key = "{SECRET_KEY}"\n'
+        )
+        monkeypatch.chdir(tmp_path)
+        for name in ("NEOZEN_CONFIG", "NEOZEN_DATABASE_URL", "NEOZEN_SECRET_KEY"):
+            monkeypatch.delenv(name, raising=False)
+
+        assert create_admin_app().state.config.secret_key == SECRET_KEY
+
+
 class TestAnonymousAccess:
     @pytest.mark.parametrize("path", ["/", "/users", "/users/export", "/audit"])
     def test_admin_routes_redirect_to_login(self, path: str) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with TestClient(app=app, base_url=BASE_URL) as client:
             response = client.get(path, follow_redirects=False)
@@ -75,7 +108,7 @@ class TestAnonymousAccess:
 
     def test_mutating_route_is_refused(self) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with TestClient(app=app, base_url=BASE_URL) as client:
             response = client.post("/users/some-id/delete", follow_redirects=False)
@@ -84,7 +117,7 @@ class TestAnonymousAccess:
 
     def test_login_page_is_public(self) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with TestClient(app=app, base_url=BASE_URL) as client:
             response = client.get("/login")
@@ -95,7 +128,7 @@ class TestAnonymousAccess:
         app = build_serve_app(
             ServeConfig(
                 db_url="sqlite+aiosqlite:///:memory:",
-                secret_key="test-secret-not-default",
+                secret_key=SECRET_KEY,
                 bootstrap_admin=False,
             )
         )
@@ -113,7 +146,7 @@ class TestLogin:
         app = build_serve_app(
             ServeConfig(
                 db_url=_db_url(tmp_path),
-                secret_key="test-secret-not-default",
+                secret_key=SECRET_KEY,
                 bootstrap_admin=True,
                 bootstrap_admin_email="ops@example.com",
             )
@@ -127,7 +160,7 @@ class TestLogin:
 
     def test_old_demo_credentials_are_rejected(self) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _login(client, "admin@admin.local", "admin123")
@@ -135,7 +168,9 @@ class TestLogin:
         assert response.status_code == 303
 
     def test_wrong_password_is_rejected(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "right", "admin")
             _login(client, "a@example.com", "wrong")
@@ -143,7 +178,9 @@ class TestLogin:
         assert response.status_code == 303
 
     def test_subject_without_admin_role_is_rejected(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "u@example.com", "secret", "user")
             _login(client, "u@example.com", "secret")
@@ -151,7 +188,9 @@ class TestLogin:
         assert response.status_code == 303
 
     def test_subject_with_admin_role_logs_in(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
             _login(client, "a@example.com", "secret")
@@ -163,7 +202,7 @@ class TestPermissionToggleEscaping:
     def test_client_values_are_escaped(self) -> None:
         payload = """x' onmouseover='alert(1)' "><script>alert(1)</script>"""
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with superadmin_client(app) as client:
             client.post(
@@ -181,7 +220,7 @@ class TestPermissionToggleEscaping:
 
     def test_unknown_role_shows_generic_message(self) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with superadmin_client(app) as client:
             response = client.post(
@@ -208,7 +247,9 @@ def _deactivate(db_url: str, email: str) -> None:
 class TestSessionLifecycle:
     def test_login_issues_a_new_session_id(self, tmp_path: Path) -> None:
         """An ID planted before login must not become an admin session."""
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
             _login(client, "a@example.com", "wrong")  # creates a session (flash)
@@ -222,7 +263,9 @@ class TestSessionLifecycle:
         assert response.status_code == 303
 
     def test_deactivated_admin_loses_access_at_once(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
             _login(client, "a@example.com", "secret")
@@ -252,7 +295,9 @@ def _change_password(
 
 class TestChangePassword:
     def test_new_password_ends_the_other_sessions(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with (
             TestClient(app=app, base_url=BASE_URL) as client,
             TestClient(app=app, base_url=BASE_URL) as other,
@@ -288,7 +333,9 @@ class TestChangePassword:
         confirm: str | None,
         message: str,
     ) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
             _login(client, "a@example.com", "secret")
@@ -304,7 +351,9 @@ class TestChangePassword:
 
 class TestLoginLimits:
     def test_repeated_failures_pause_sign_in(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _create_subject(_db_url(tmp_path), "a@example.com", "secret", "admin")
             for _ in range(LOGIN_LIMITS.max_attempts):
@@ -315,7 +364,9 @@ class TestLoginLimits:
         assert response.status_code == 303
 
     def test_unknown_email_is_refused(self, tmp_path: Path) -> None:
-        app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key="k"))
+        app = create_admin_app(
+            AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY)
+        )
         with TestClient(app=app, base_url=BASE_URL) as client:
             _login(client, "nobody@example.com", "secret")
             response = client.get("/users", follow_redirects=False)
@@ -325,7 +376,7 @@ class TestLoginLimits:
 class TestCSRF:
     def _app(self) -> Litestar:
         return create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
 
     def test_post_without_token_is_refused(self) -> None:
@@ -349,7 +400,7 @@ class TestCSRF:
 class TestErrorMessages:
     def test_duplicate_user_gets_a_plain_message(self) -> None:
         app = create_admin_app(
-            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+            AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
         )
         with superadmin_client(app) as client:
             form = {"email": "dup@example.com"}
@@ -363,7 +414,7 @@ class TestErrorMessages:
         app = build_serve_app(
             ServeConfig(
                 db_url="sqlite+aiosqlite:///:memory:",
-                secret_key="test-secret-not-default",
+                secret_key=SECRET_KEY,
                 bootstrap_admin=False,
             )
         )
@@ -389,7 +440,7 @@ def _static_get_paths() -> list[str]:
 def test_every_admin_page_renders(path: str) -> None:
     """Catches broken templates (a missing macro import broke four pages)."""
     app = create_admin_app(
-        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
     )
     with superadmin_client(app) as client:
         response = client.get(path, follow_redirects=False)
@@ -398,7 +449,7 @@ def test_every_admin_page_renders(path: str) -> None:
 
 def test_detail_pages_render() -> None:
     app = create_admin_app(
-        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
     )
     admin = superadmin_client(app)
     with admin as client:
@@ -413,7 +464,7 @@ def test_workers_share_sign_ins_through_the_session_dir(tmp_path: Path) -> None:
         return create_admin_app(
             AdminConfig(
                 db_url=_db_url(tmp_path),
-                secret_key="k",
+                secret_key=SECRET_KEY,
                 session_dir=tmp_path / "sessions",
             )
         )
@@ -431,7 +482,7 @@ def test_settings_pages_show_the_configuration_read_only() -> None:
     app = create_admin_app(
         AdminConfig(
             db_url="sqlite+aiosqlite:///:memory:",
-            secret_key="k",
+            secret_key=SECRET_KEY,
             require_role="staff",
         )
     )
@@ -444,3 +495,46 @@ def test_settings_pages_show_the_configuration_read_only() -> None:
     for page in (settings, policies):
         assert "Save" not in page
         assert 'type="number"' not in page
+
+
+def _policy_rows(page: str) -> dict[str, str]:
+    """The policies page's rows: label to value."""
+    rows = re.findall(r"<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>", page, re.DOTALL)
+    return {label.strip(): value.strip() for label, value in rows}
+
+
+@pytest.mark.parametrize(
+    ("policy", "limits", "expected"),
+    [
+        (
+            PasswordPolicy(),
+            LOGIN_LIMITS,
+            {
+                "Breached password check": "Not done",
+                "Password history": "Not checked",
+                "Counted per": "client address and email",
+            },
+        ),
+        (
+            PasswordPolicy(check_hibp=True, password_history_count=5),
+            RateLimitConfig(by_subject=False),
+            {
+                "Breached password check": "Done",
+                "Password history": "Last 5 passwords refused",
+                "Counted per": "client address",
+            },
+        ),
+    ],
+)
+def test_policies_page_shows_the_policies_in_force(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: PasswordPolicy,
+    limits: RateLimitConfig,
+    expected: dict[str, str],
+) -> None:
+    app = create_admin_app(AdminConfig(db_url=MEMORY_DB, secret_key=SECRET_KEY))
+    monkeypatch.setattr(security_routes, "ADMIN_PASSWORD_POLICY", policy)
+    app.state.login_limiter = SimpleNamespace(config=limits)  # all the page reads
+    with superadmin_client(app) as client:
+        rows = _policy_rows(client.get("/security/policies").text)
+    assert {label: rows[label] for label in expected} == expected

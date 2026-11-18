@@ -36,8 +36,8 @@
                 {{ row("Lowercase letter required", yes_no(password.require_lowercase)) }}
                 {{ row("Digit required", yes_no(password.require_digit)) }}
                 {{ row("Special character required", yes_no(password.require_special)) }}
-                {{ row("Breached password check", "Not done") }}
-                {{ row("Password history", "Not checked") }}
+                {{ row("Breached password check", "Done" if password.check_hibp else "Not done") }}
+                {{ row("Password history", ("Last " ~ password.password_history_count ~ " passwords refused") if password.password_history_count else "Not checked") }}
                 {{ row("Other sessions on change", "Signed out") }}
             </dl>
         </div>
@@ -50,8 +50,9 @@
                 {{ row("Failed attempts allowed", login_limits.max_attempts) }}
                 {{ row("Counted over", login_limits.window) }}
                 {{ row("Pause once over the limit", login_limits.lockout_duration) }}
-                {{ row("Counted per", "client address and email") }}
-                {{ row("Account lockout", "Not applied: the pause covers the address and email, the account is not locked") }}
+                {% set counted_per = (["client address"] if login_limits.by_ip else []) + (["email"] if login_limits.by_subject else []) %}
+                {{ row("Counted per", counted_per | join(" and ") or "Nothing: no limit applies") }}
+                {{ row("Account lockout", "Not applied: only the pause above, the account is not locked") }}
             </dl>
         </div>
     </div>

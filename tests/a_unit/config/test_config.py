@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,7 @@ from neozen.config import (
     NeoZenFactory,
     OAuthConfig,
     OAuthProviderConfig,
+    OAuthServerConfig,
     PasswordConfig,
     SecurityConfig,
     SessionConfig,
@@ -30,6 +32,9 @@ from neozen.config.loader import (
     find_config_file,
     parse_duration,
 )
+from neozen.config.validation import require_secret_key
+from tests.a_unit.core.oauth.stubs import MockOAuthClient
+from tests.conftest import MockStorage
 
 
 def _assert_google_provider_loaded(toml_path: str) -> None:
@@ -238,6 +243,41 @@ scopes = ["openid", "email"]
                 Path(f.name).unlink()
 
 
+class TestSections:
+    """Nested tables load, and errors name the section as it is written."""
+
+    def _load(self, tmp_path: Path, toml: str) -> NeoZenConfig:
+        path = tmp_path / "neozen.toml"
+        path.write_text(toml)
+        return load_config(path)
+
+    def test_email_provider_tables_load(self, tmp_path: Path) -> None:
+        config = self._load(
+            tmp_path,
+            '[email.smtp]\nhost = "mail.example"\n'
+            '[email.sendgrid]\napi_key = "sg"\n'
+            '[email.postmark]\napi_key = "pm"\n',
+        )
+        assert config.email.smtp.host == "mail.example"
+        assert config.email.sendgrid_api_key == "sg"
+        assert config.email.postmark_api_key == "pm"
+
+    @pytest.mark.parametrize(
+        ("toml", "section"),
+        [
+            ("[oauth_server]\ntypo = 1\n", "[oauth_server]"),
+            ("[email.smtp]\ntypo = 1\n", "[email.smtp]"),
+            ("[oauth.providers.google]\nenabled = 'yes'\n", "[oauth.providers.google]"),
+        ],
+    )
+    def test_errors_name_the_toml_section(
+        self, tmp_path: Path, toml: str, section: str
+    ) -> None:
+        with pytest.raises(ConfigError) as exc_info:
+            self._load(tmp_path, toml)
+        assert section in str(exc_info.value)
+
+
 class TestFindConfigFile:
     """Tests for configuration file discovery."""
 
@@ -342,6 +382,33 @@ class TestValidateConfig:
             validate_config(config, require_secret_key=False)
         errors = exc_info.value.errors
         assert len(errors) >= 2
+
+
+class TestSecretKey:
+    """One rule for every entry point: set, and not short (placeholders are)."""
+
+    @pytest.mark.parametrize("key", ["", "change-me-in-production", "s" * 31])
+    def test_refused(self, key: str) -> None:
+        with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY"):
+            require_secret_key(key)
+
+    def test_accepted(self) -> None:
+        require_secret_key("s" * 32)
+
+    @pytest.mark.parametrize("key", ["change-me-in-production", "s" * 31])
+    def test_the_factory_refuses_it_with_the_same_message(self, key: str) -> None:
+        storage: Any = MockStorage(MockOAuthClient)
+        factory = NeoZenFactory(
+            NeoZenConfig(
+                security=SecurityConfig(secret_key=key),
+                oauth_server=OAuthServerConfig(enabled=True),
+            )
+        )
+        with pytest.raises(ConfigError) as from_factory:
+            factory.create_authorization_endpoint(storage, storage, storage)
+        with pytest.raises(ConfigError) as from_rule:
+            require_secret_key(key)
+        assert str(from_factory.value) == str(from_rule.value)
 
 
 class TestNeoZenFactory:

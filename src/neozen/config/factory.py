@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from .exceptions import ConfigError
 from .types import NeoZenConfig, OAuthServerConfig
-from .validation import MIN_SECRET_KEY_LENGTH
+from .validation import require_secret_key
 
 if TYPE_CHECKING:
     from datetime import timedelta
@@ -196,13 +196,8 @@ class NeoZenFactory:
         `load_config` doesn't validate, and with an empty key anyone could
         compute both.
         """
-        key = self.config.security.secret_key or ""
-        if len(key) < MIN_SECRET_KEY_LENGTH:
-            msg = (
-                "security.secret_key must be at least "
-                f"{MIN_SECRET_KEY_LENGTH} characters"
-            )
-            raise ConfigError(msg)
+        key = self.config.security.secret_key
+        require_secret_key(key)
         return key
 
     def _issuer(self) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.commands.client import _service
@@ -128,3 +129,27 @@ def test_the_table(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert client_id in out
     assert "Total: 1 client(s)" in out
+
+
+async def _failing_commit(self: AsyncSession) -> None:
+    raise OperationalError(statement="COMMIT", params=None, orig=OSError(28))
+
+
+@pytest.mark.parametrize(
+    "command", [["client", "create", "-n", "app", "-c"], ["client", "rotate-secret"]]
+)
+def test_no_secret_is_shown_unless_it_was_stored(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    client_id, _ = _create(capsys, "-c")
+    if command[1] == "rotate-secret":
+        command = [*command, client_id]
+    monkeypatch.setattr(AsyncSession, "commit", _failing_commit)
+
+    assert main(command) == 1
+
+    out = capsys.readouterr().out
+    assert "Secret" not in out
+    assert "no longer works" not in out

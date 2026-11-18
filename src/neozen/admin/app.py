@@ -6,7 +6,6 @@ The routes live in `neozen.admin.routes`.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from typing import Any
@@ -105,8 +104,8 @@ from neozen.admin.routes.users import (
 )
 from neozen.admin.services import AdminService
 from neozen.admin.web import get_admin_service, get_templates
-from neozen.config.exceptions import ConfigError
-from neozen.config.runtime import database_url, env_or_file
+from neozen.config.runtime import database_url, secret_key
+from neozen.config.validation import require_secret_key
 from neozen.core.security import RateLimitConfig, RateLimiter
 from neozen.storage.sqlalchemy.base import create_engine
 from neozen.storage.sqlalchemy.schema import prepare_schema
@@ -251,7 +250,8 @@ def create_admin_app(
     """Create the admin Litestar application.
 
     Args:
-        config: Admin configuration. If not provided, uses environment variables.
+        config: Admin configuration. If not provided, the database and the
+            secret key come from the environment, then `neozen.toml`.
         extra_handlers: More routes, mounted beside the console's.
         on_ready: Run at startup, once the schema and built-in roles exist.
 
@@ -259,11 +259,8 @@ def create_admin_app(
         Configured Litestar application
     """
     if config is None:
-        secret_key = env_or_file(os.environ, "NEOZEN_SECRET_KEY")
-        if not secret_key:
-            msg = "Set NEOZEN_SECRET_KEY, or pass an AdminConfig."
-            raise ConfigError(msg)
-        config = AdminConfig(db_url=database_url(), secret_key=secret_key)
+        config = AdminConfig(db_url=database_url(), secret_key=secret_key())
+    require_secret_key(config.secret_key)
 
     engine = create_engine(config.db_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -274,8 +271,8 @@ def create_admin_app(
         await prepare_schema(engine)
         # ponytail: at startup only; on a timer if a long-lived server's
         # expired sign-in sessions ever fill a disk.
-        if config.session_dir is not None and store is not None:
-            config.session_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if store is not None:
+            await store.path.mkdir(mode=0o700, parents=True, exist_ok=True)
             await store.delete_expired()
         async with session_factory() as session:
             await AdminService(session).ensure_builtin_roles()

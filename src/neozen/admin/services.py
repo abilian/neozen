@@ -16,6 +16,7 @@ from neozen.core.audit.types import AuditLogEntry, AuditOutcome
 from neozen.core.authz.models import Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.utils import generate_id
+from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
     Group,
     GroupMembership,
@@ -1499,12 +1500,7 @@ class AdminService:
         """
         today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         start = today - timedelta(days=days - 1)
-        # The UTC day: PostgreSQL's date() would take the server's time zone.
-        day = func.date(
-            func.timezone("UTC", AuditLog.timestamp)
-            if self.session.get_bind().dialect.name == "postgresql"
-            else AuditLog.timestamp
-        )
+        day = utc_date(AuditLog.timestamp)
         succeeded = (AuditLog.action == "login") & (AuditLog.outcome == "success")
         stmt = (
             select(day, succeeded, func.count())
@@ -1540,8 +1536,8 @@ class AdminService:
     ) -> None:
         """Write an audit entry for an admin action (on a subject, if any).
 
-        An entry can't point at a subject this action just deleted (a foreign
-        key forbids it, so the deletion would fail); `details` keeps the id.
+        To audit a deletion, write the entry first: the foreign keys then
+        clear its subject and actor, and `details` keeps the ids.
         """
         await self.audit_log_repo.create(
             id=generate_id(),
@@ -1549,8 +1545,8 @@ class AdminService:
             event_type="admin",
             action=action,
             outcome=AuditOutcome.SUCCESS,
-            subject_id=await self._if_still_there(subject_id),
-            actor_id=await self._if_still_there(actor_id),
+            subject_id=subject_id,
+            actor_id=actor_id,
             ip_address=ip_address,
             details=json.dumps(details) if details else None,
         )
@@ -1570,11 +1566,6 @@ class AdminService:
             ip_address=ip_address,
             details=json.dumps({"email": email}),
         )
-
-    async def _if_still_there(self, subject_id: str | None) -> str | None:
-        if subject_id and await self.subject_repo.exists(id=subject_id):
-            return subject_id
-        return None
 
     async def commit(self) -> None:
         """Commit the request's changes."""

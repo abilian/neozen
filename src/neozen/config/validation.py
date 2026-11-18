@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import typing
 
-from .exceptions import ConfigValidationError
+from .exceptions import ConfigError, ConfigValidationError
 from .types import NeoZenConfig
 
 # Below these, a setting is a mistake rather than a choice.
@@ -100,18 +100,33 @@ def _minimum_errors(config: NeoZenConfig) -> list[str]:
     ]
 
 
-def _secret_key_errors(config: NeoZenConfig, *, required: bool) -> list[str]:
-    key = config.security.secret_key
-    if not required:
-        return []
-    if not key:
-        return ["security.secret_key is required"]
-    if len(key) < MIN_SECRET_KEY_LENGTH:
-        message = (
-            f"security.secret_key must be at least {MIN_SECRET_KEY_LENGTH} "
-            f"characters, got {len(key)}"
+def require_secret_key(key: str) -> None:
+    """Refuse a missing or short secret key, placeholders included.
+
+    Raises:
+        ConfigError: Naming the problem and where the key is set.
+    """
+    if problem := _secret_key_problem(key):
+        msg = (
+            f"security.secret_key {problem}. Generate one with "
+            "`openssl rand -hex 32` and set NEOZEN_SECRET_KEY, "
+            "NEOZEN_SECRET_KEY_FILE or security.secret_key in neozen.toml."
         )
-        return [message]
+        raise ConfigError(msg)
+
+
+def _secret_key_problem(key: str) -> str | None:
+    # Placeholders such as ``change-me-in-production`` are all short.
+    if not key:
+        return "is required"
+    if len(key) < MIN_SECRET_KEY_LENGTH:
+        return f"must be at least {MIN_SECRET_KEY_LENGTH} characters, got {len(key)}"
+    return None
+
+
+def _secret_key_errors(config: NeoZenConfig, *, required: bool) -> list[str]:
+    if required and (problem := _secret_key_problem(config.security.secret_key)):
+        return [f"security.secret_key {problem}"]
     return []
 
 
@@ -157,4 +172,4 @@ def _oauth_errors(config: NeoZenConfig) -> list[str]:
     return errors
 
 
-__all__ = ["validate_config"]
+__all__ = ["require_secret_key", "validate_config"]

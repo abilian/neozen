@@ -10,13 +10,16 @@ from datetime import timedelta
 from typing import Any, Literal
 
 from neozen.core.oidc.keys import SigningAlgorithm
+from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
+
+DEFAULT_DATABASE_URL = "sqlite+aiosqlite:///data/neozen.db"
 
 
 @dataclass(frozen=True)
 class DatabaseConfig:
     """Database connection configuration."""
 
-    url: str = "sqlite+aiosqlite:///data/neozen.db"
+    url: str = DEFAULT_DATABASE_URL
     pool_size: int = 5
     pool_recycle: int = 3600
     echo: bool = False
@@ -34,7 +37,7 @@ class DatabaseConfig:
 class SessionConfig:
     """Session management configuration."""
 
-    lifetime: timedelta = field(default_factory=lambda: timedelta(days=7))
+    lifetime: timedelta = DEFAULT_SESSION_LIFETIME
     sliding_window: timedelta | None = field(default_factory=lambda: timedelta(hours=1))
     cookie_name: str = "neozen_session"
     cookie_secure: bool = True

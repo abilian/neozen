@@ -14,14 +14,14 @@ from litestar.testing import TestClient
 from neozen.admin.app import create_admin_app
 from neozen.admin.config import AdminConfig
 
-from .conftest import superadmin_client
+from .conftest import SECRET_KEY, superadmin_client
 
 
 @pytest.fixture
 def admin_client() -> TestClient:
     config = AdminConfig(
         db_url="sqlite+aiosqlite:///:memory:",
-        secret_key="test-secret-key",
+        secret_key=SECRET_KEY,
     )
     return superadmin_client(create_admin_app(config))
 

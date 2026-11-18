@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Collection
+
     from neozen.core.utils import DataclassInstance
 
 from .exceptions import ConfigError
@@ -251,19 +253,25 @@ def load_config(path: Path | str | None = None) -> NeoZenConfig:
 
 
 def _section[C: DataclassInstance](
-    cls: type[C], table: dict[str, Any], **values: Any
+    cls: type[C],
+    name: str,
+    table: dict[str, Any],
+    /,
+    *,
+    tables: Collection[str] = (),
+    **values: Any,
 ) -> C:
-    """Build a config dataclass from its TOML table.
+    """Build a config dataclass from its TOML table, ``[name]``.
 
     Each field the table sets replaces the default: durations are parsed,
-    lists become tuples. ``values`` are fields built by the caller (nested
-    tables).
+    lists become tuples. ``values`` are fields built by the caller, and
+    ``tables`` the nested tables it reads itself.
     """
     hints = typing.get_type_hints(cls)
     known = {f.name for f in dataclasses.fields(cls)}
     # A typo must not silently leave a security setting at its default.
-    if unknown := set(table) - known - set(values):
-        msg = f"Unknown setting in [{_section_name(cls)}]: {', '.join(sorted(unknown))}"
+    if unknown := set(table) - known - set(values) - set(tables):
+        msg = f"Unknown setting in [{name}]: {', '.join(sorted(unknown))}"
         raise ConfigError(msg)
     for f in dataclasses.fields(cls):
         if f.name in values or f.name not in table:
@@ -276,21 +284,18 @@ def _section[C: DataclassInstance](
             value = tuple(value)
         # "false" is truthy: a quoted boolean would turn a setting on.
         elif hint is bool and not isinstance(value, bool):
-            msg = f"{f.name} in [{_section_name(cls)}] must be true or false"
+            msg = f"{f.name} in [{name}] must be true or false"
             raise ConfigError(msg)
         values[f.name] = value
     return cls(**values)
 
 
-def _section_name(cls: type) -> str:
-    return cls.__name__.removesuffix("Config").lower()
-
-
-def _oauth_provider(table: dict[str, Any]) -> OAuthProviderConfig:
+def _oauth_provider(name: str, table: dict[str, Any]) -> OAuthProviderConfig:
     """A provider: its known keys, everything else in `extra`."""
     known = {f.name for f in dataclasses.fields(OAuthProviderConfig)} - {"extra"}
     return _section(
         OAuthProviderConfig,
+        f"oauth.providers.{name}",
         {k: v for k, v in table.items() if k in known},
         extra={k: v for k, v in table.items() if k not in known},
     )
@@ -318,29 +323,34 @@ def _build_config(data: dict[str, Any]) -> NeoZenConfig:
         "logging": LoggingConfig,
     }
     parts: dict[str, Any] = {
-        name: _section(cls, data[name]) for name, cls in simple.items() if name in data
+        name: _section(cls, name, data[name])
+        for name, cls in simple.items()
+        if name in data
     }
 
     if "oauth" in data:
         oauth = data["oauth"]
         parts["oauth"] = _section(
             OAuthConfig,
+            "oauth",
             oauth,
             providers={
-                name: _oauth_provider(table)
+                name: _oauth_provider(name, table)
                 for name, table in oauth.get("providers", {}).items()
             },
         )
 
     if "security" in data:
-        parts["security"] = _section(SecurityConfig, data["security"])
+        parts["security"] = _section(SecurityConfig, "security", data["security"])
 
     if "email" in data:
         email = data["email"]
         parts["email"] = _section(
             EmailConfig,
+            "email",
             email,
-            smtp=_section(EmailSMTPConfig, email.get("smtp", {})),
+            tables={"sendgrid", "postmark"},
+            smtp=_section(EmailSMTPConfig, "email.smtp", email.get("smtp", {})),
             sendgrid_api_key=email.get("sendgrid", {}).get("api_key", ""),
             postmark_api_key=email.get("postmark", {}).get("api_key", ""),
         )

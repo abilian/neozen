@@ -6,18 +6,21 @@ from pathlib import Path
 
 import pytest
 from litestar import Litestar
+from pwdlib.hashers.argon2 import Argon2Hasher
 
 from neozen.admin.app import create_admin_app
 from neozen.admin.auth import SUPERUSER_ROLE
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 
-from .conftest import SuperadminClient, admin_client, superadmin_client
+from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
 
 def _app(tmp_path: Path) -> Litestar:
     return create_admin_app(
-        AdminConfig(db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key="k")
+        AdminConfig(
+            db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key=SECRET_KEY
+        )
     )
 
 
@@ -115,6 +118,53 @@ def test_admin_cannot_update_users_by_import(tmp_path: Path) -> None:
             data={"action": "apply", "update_existing": "on"},
         )
     assert response.status_code == 403
+
+
+_SUPERUSER_ROW = (
+    "email,hashed_password,roles\n"
+    f'boss@example.com,"{Argon2Hasher().hash("chosen")}",{SUPERUSER_ROLE}\n'
+).encode()
+
+
+async def _grants(app: Litestar, email: str) -> dict[str, str | None]:
+    """The roles of the subject with `email`, and who granted each."""
+    async with app.state.session_factory() as session:
+        service = AdminService(session)
+        if not await service.subject_repo.exists(email=email):
+            return {}
+        subject = await service.subject_repo.get_one_by(email=email)
+        assignments = await service.role_assignment_repo.get_many_by(
+            subject_id=subject.id
+        )
+        roles = {r.id: r.name for r in await service.list_roles()}
+        return {roles[a.role_id]: a.granted_by for a in assignments}
+
+
+@pytest.mark.parametrize("action", ["dry_run", "apply"])
+def test_admin_cannot_import_a_superadmin(tmp_path: Path, action: str) -> None:
+    app = _app(tmp_path)
+    with admin_client(app) as client, client.portal() as portal:
+        response = client.post(
+            "/users/import",
+            files={"csv_file": ("u.csv", _SUPERUSER_ROW, "text/csv")},
+            data={"action": action},
+        )
+        grants = portal.call(_grants, app, "boss@example.com")
+    assert response.status_code == 403
+    assert grants == {}
+
+
+def test_superadmin_can_import_a_superadmin(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+    holder = superadmin_client(app)
+    with holder as client, client.portal() as portal:
+        client.post(
+            "/users/import",
+            files={"csv_file": ("u.csv", _SUPERUSER_ROW, "text/csv")},
+            data={"action": "apply"},
+        )
+        grants = portal.call(_grants, app, "boss@example.com")
+    assert grants == {SUPERUSER_ROLE: holder.subject_id}
 
 
 def test_superadmin_keeps_full_access(tmp_path: Path) -> None:

@@ -11,6 +11,8 @@ from neozen.admin.services import AdminService
 
 # HTTPS, so Secure session cookies (the `neozen serve` default) come back.
 BASE_URL = "https://testserver.local"
+# Long enough for `require_secret_key`.
+SECRET_KEY = "test-secret-key-" + "s" * 16
 
 
 def send_csrf_token(client: TestClient) -> None:

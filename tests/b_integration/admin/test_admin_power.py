@@ -9,19 +9,22 @@ from typing import Any
 import pytest
 from litestar import Litestar
 from litestar.testing import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.admin import AdminConfig, create_admin_app
+from neozen.admin.auth import SUPERUSER_ROLE, admin_for_subject
 from neozen.admin.bulk import import_subjects_from_csv
-from neozen.admin.services import AdminService
+from neozen.admin.services import AdminService, LastSuperadminError
+from neozen.core.authz.models import ScopeType
 from neozen.storage.sqlalchemy.models import Session
 
-from .conftest import admin_client, superadmin_client
+from .conftest import SECRET_KEY, admin_client, superadmin_client
 
 
 @pytest.fixture
 def app() -> Litestar:
     return create_admin_app(
-        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key="k")
+        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
     )
 
 
@@ -82,6 +85,44 @@ async def _commit(app: Litestar, work: Callable[[AdminService], Awaitable[Any]])
         result = await work(AdminService(session))
         await session.commit()
         return result
+
+
+# How another superadmin's grant may fall short of opening the console.
+_OTHER_SUPERADMIN: dict[str, tuple[bool, dict[str, Any]]] = {
+    # case: (active, assignment)
+    "live": (True, {}),
+    "inactive": (False, {}),
+    "expired": (True, {"expires_at": datetime.now(UTC) - timedelta(days=1)}),
+    "scoped": (True, {"scope_type": ScopeType.TEAM, "scope_id": "team-a"}),
+}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("case", _OTHER_SUPERADMIN)
+async def test_last_superadmin_rule_counts_who_gets_into_the_console(
+    session_factory: async_sessionmaker[AsyncSession], case: str
+) -> None:
+    """`_keep_a_superadmin` (SQL) and `admin_for_subject` must agree."""
+    active, assignment = _OTHER_SUPERADMIN[case]
+    async with session_factory() as session:
+        service = AdminService(session)
+        await service.ensure_builtin_roles()
+        leaving = await service.create_subject(email="leaving@example.com")
+        await service.assign_role_to_subject(leaving.id, SUPERUSER_ROLE)
+        other = await service.create_subject(
+            email="other@example.com", is_active=active
+        )
+        await service.role_service.assign_role(other.id, SUPERUSER_ROLE, **assignment)
+
+        console = await admin_for_subject(service, other, "admin")
+        try:
+            await service.remove_role_from_subject(leaving.id, SUPERUSER_ROLE)
+            counted = True
+        except LastSuperadminError:
+            counted = False
+
+    assert counted == (console is not None and console.is_superadmin)
+    assert counted == (case == "live")
 
 
 class TestLastSuperadmin:

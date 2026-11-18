@@ -104,6 +104,12 @@ async def commit_audited(request: Request, service: AdminService) -> None:
     The action is the route's name (``admin_delete_user``, say); the
     details are the route's path parameters.
     """
+    await record_audited(request, service)
+    await service.commit()
+
+
+async def record_audited(request: Request, service: AdminService) -> None:
+    """The audit entry of `commit_audited`, without the commit."""
     admin = get_current_admin(request)
     if admin is not None:
         params = {k: str(v) for k, v in request.path_params.items()}
@@ -114,4 +120,3 @@ async def commit_audited(request: Request, service: AdminService) -> None:
             ip_address=get_client_ip(request.scope),
             details=params,
         )
-    await service.commit()

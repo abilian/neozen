@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 
 import pytest
+from pwdlib.hashers.argon2 import Argon2Hasher
+from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -107,6 +109,23 @@ class TestValidateRow:
     def test_invalid_boolean_raises(self) -> None:
         with pytest.raises(ValueError, match="Invalid boolean"):
             validate_row({"email": "a@b.com", "is_active": "maybe"})
+
+    def test_a_plaintext_password_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="not a password hash"):
+            validate_row({"email": "a@b.com", "hashed_password": "hunter2"})
+
+    @pytest.mark.parametrize(
+        "hashed",
+        [
+            Argon2Hasher().hash("pw"),
+            BcryptHasher().hash("pw"),
+            "$fsx$" + BcryptHasher().hash("pw"),
+        ],
+        ids=["argon2", "bcrypt", "flask-security"],
+    )
+    def test_a_password_hash_is_kept(self, hashed: str) -> None:
+        _, fields = validate_row({"email": "a@b.com", "hashed_password": hashed})
+        assert fields["hashed_password"] == hashed
 
 
 # =============================================================================

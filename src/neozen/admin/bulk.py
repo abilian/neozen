@@ -26,9 +26,13 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from advanced_alchemy.exceptions import RepositoryError
+from pwdlib.exceptions import HasherNotAvailable
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.exc import SQLAlchemyError
 
+from neozen.admin.auth import AdminUser, require_power_to_grant
 from neozen.admin.services import AdminService, LastSuperadminError
+from neozen.core.crypto import FlaskSecurityHasher
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Subject
 
@@ -132,9 +136,9 @@ class BulkImportResult:
 # Required columns for import
 REQUIRED_COLUMNS = ("email",)
 # Optional columns recognized on import (others are ignored). A password
-# hash is kept as it is, for a new subject only: the configured hasher must
-# recognize it at sign-in. Roles must exist; separate them with commas or
-# spaces.
+# hash is kept as it is, for a new subject only: it must be one NeoZen can
+# verify (argon2, bcrypt, or a Flask-Security hash). Roles must exist;
+# separate them with commas or spaces.
 OPTIONAL_COLUMNS = (
     "username",
     "is_active",
@@ -158,10 +162,8 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,64}$")
 
 
-def _parse_bool(value: str | bool | None, *, default: bool) -> bool:  # noqa: FBT001
+def _parse_bool(value: str | bool) -> bool:  # noqa: FBT001
     """Parse a CSV cell as a boolean."""
-    if value is None or value == "":
-        return default
     if isinstance(value, bool):
         return value
     lowered = str(value).strip().lower()
@@ -197,17 +199,35 @@ def validate_row(row: Mapping[str, typing.Any]) -> tuple[str, dict[str, typing.A
     # renaming users mustn't reactivate them. New subjects get the model's
     # defaults.
     if row.get("is_active") not in {None, ""}:
-        fields["is_active"] = _parse_bool(row["is_active"], default=True)
+        fields["is_active"] = _parse_bool(row["is_active"])
     if row.get("is_verified") not in {None, ""}:
-        fields["is_verified"] = _parse_bool(row["is_verified"], default=False)
+        fields["is_verified"] = _parse_bool(row["is_verified"])
     if hashed_password := str(row.get("hashed_password") or "").strip():
+        # Stored as it is: a password in plain text would stay one.
+        if not _is_password_hash(hashed_password):
+            msg = "hashed_password is not a password hash NeoZen can verify"
+            raise ValueError(msg)
         fields["hashed_password"] = hashed_password
+    if roles := _role_names(row):
+        fields["roles"] = roles
+    return email, fields
+
+
+def _role_names(row: Mapping[str, typing.Any]) -> list[str]:
     roles = row.get("roles") or ()
     if isinstance(roles, str):
         roles = re.split(r"[,\s]+", roles.strip())
-    if roles := [role for role in roles if role]:
-        fields["roles"] = roles
-    return email, fields
+    return [role for role in roles if role]
+
+
+def _is_password_hash(value: str) -> bool:
+    """Whether a hasher the password factor can use recognizes `value`."""
+    hashers: list[typing.Any] = [Argon2Hasher, FlaskSecurityHasher]
+    with contextlib.suppress(HasherNotAvailable):  # bcrypt: neozen[password]
+        from pwdlib.hashers.bcrypt import BcryptHasher  # noqa: PLC0415
+
+        hashers.append(BcryptHasher)
+    return any(hasher.identify(value) for hasher in hashers)
 
 
 # =============================================================================
@@ -267,6 +287,7 @@ async def import_subjects_from_csv(
     *,
     dry_run: bool = False,
     update_existing: bool = False,
+    admin: AdminUser | None = None,
 ) -> BulkImportResult:
     """Import subjects from CSV.
 
@@ -276,6 +297,7 @@ async def import_subjects_from_csv(
         dry_run: If True, validate everything but don't actually create.
         update_existing: If True, update existing subjects (matched by
             email). If False, existing subjects are reported as SKIPPED.
+        admin: The console admin importing, if any: see `import_subjects`.
 
     Returns:
         A `BulkImportResult` with per-row status and counts.
@@ -303,7 +325,7 @@ async def import_subjects_from_csv(
 
     rows = ({(k or "").strip().lower(): v for k, v in row.items()} for row in reader)
     return await import_subjects(
-        service, rows, dry_run=dry_run, update_existing=update_existing
+        service, rows, dry_run=dry_run, update_existing=update_existing, admin=admin
     )
 
 
@@ -313,6 +335,7 @@ async def import_subjects(
     *,
     dry_run: bool = False,
     update_existing: bool = False,
+    admin: AdminUser | None = None,
 ) -> BulkImportResult:
     """Import subjects from rows with the columns of the CSV import.
 
@@ -325,7 +348,19 @@ async def import_subjects(
     an earlier row's email or key fails. `BulkImportResult.subject_ids`
     maps the keys to the subjects' ids. Nothing is committed: the caller
     commits the session.
+
+    An ``admin`` importing from the console must hold the power to grant
+    every role the rows name (`require_power_to_grant`), checked before
+    any row is written, and is recorded as granting them. Without one,
+    the caller (an application's own migration) may grant any role.
+
+    Raises:
+        PermissionDeniedException: ``admin`` may not grant one of the roles.
     """
+    rows = list(rows)
+    if admin is not None:
+        for role in sorted({role for row in rows for role in _role_names(row)}):
+            await require_power_to_grant(service, admin, role)
     result = BulkImportResult(dry_run=dry_run)
     first_rows: dict[tuple[str, str], int] = {}
     for row_index, row in enumerate(rows, start=1):
@@ -336,6 +371,7 @@ async def import_subjects(
             first_rows,
             update_existing=update_existing,
             dry_run=dry_run,
+            granted_by=admin.id if admin else None,
         )
         result.add(outcome)
     return result
@@ -349,6 +385,7 @@ async def _row_outcome(
     *,
     update_existing: bool,
     dry_run: bool,
+    granted_by: str | None,
 ) -> BulkRowResult:
     key = str(row["key"]) if row.get("key") not in {None, ""} else None
     try:
@@ -391,7 +428,7 @@ async def _row_outcome(
     try:
         # A savepoint per row: a failed one leaves the session usable.
         async with service.session.begin_nested():
-            subject_id = await _write(service, existing, fields, roles)
+            subject_id = await _write(service, existing, fields, roles, granted_by)
     except (RepositoryError, SQLAlchemyError, LastSuperadminError) as e:
         verb = "update" if existing else "create"
         return outcome(BulkRowStatus.FAILED, error=f"{verb} failed: {e}")
@@ -423,6 +460,7 @@ async def _write(
     existing: Subject | None,
     fields: dict[str, typing.Any],
     roles: list[str],
+    granted_by: str | None,
 ) -> str:
     # An existing subject keeps its password.
     hashed_password = fields.pop("hashed_password", None)
@@ -431,7 +469,7 @@ async def _write(
     else:
         subject = await service.create_subject(**fields, password=hashed_password)
     for role in roles:
-        await service.assign_role_to_subject(subject.id, role)
+        await service.assign_role_to_subject(subject.id, role, granted_by=granted_by)
     return subject.id
 
 

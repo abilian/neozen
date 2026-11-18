@@ -12,12 +12,14 @@ from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 from neozen.core.audit.types import AuditActions
 
-from .conftest import BASE_URL, superadmin_client
+from .conftest import BASE_URL, SECRET_KEY, superadmin_client
 
 
 def _app(tmp_path: Path):
     return create_admin_app(
-        AdminConfig(db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key="k")
+        AdminConfig(
+            db_url=f"sqlite+aiosqlite:///{tmp_path / 'a.db'}", secret_key=SECRET_KEY
+        )
     )
 
 
@@ -142,3 +144,36 @@ def test_admin_actions_and_exports_are_audited(tmp_path: Path) -> None:
     assert ("admin_export_users", None) in logged
     assert export.headers["Cache-Control"] == "no-store"
     assert "'=cmd@x.org" in export.text
+
+
+def test_deletions_are_audited_even_of_oneself(tmp_path: Path) -> None:
+    app = _app(tmp_path)
+
+    async def create_users() -> str:
+        async with app.state.session_factory() as session:
+            service = AdminService(session)
+            user = await service.create_subject(email="user@x.org")
+            other = await service.create_subject(email="other@x.org")
+            await service.assign_role_to_subject(other.id, "superuser")
+            await session.commit()
+            return user.id
+
+    async def deletions() -> set[tuple[str | None, str | None, object]]:
+        async with app.state.session_factory() as session:
+            logs = await AdminService(session).list_audit_logs(event_type="admin")
+            return {
+                (e.actor_id, e.subject_id, e.details["user_id"])
+                for e in logs
+                if e.action == "admin_delete_user"
+            }
+
+    admin = superadmin_client(app)
+    with admin as client, client.portal() as portal:
+        user = portal.call(create_users)
+        client.post(f"/users/{user}/delete")
+        assert portal.call(deletions) == {(admin.subject_id, None, user)}
+        client.post(f"/users/{admin.subject_id}/delete")  # another superadmin stays
+        logged = portal.call(deletions)
+
+    # Gone, the admin is no longer named as the actor of either.
+    assert logged == {(None, None, user), (None, None, admin.subject_id)}

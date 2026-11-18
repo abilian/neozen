@@ -34,7 +34,7 @@ from neozen.serve import (
 )
 from neozen.serve.bootstrap import format_bootstrap_notice
 from neozen.storage.sqlalchemy.base import Base
-from tests.b_integration.admin.conftest import superadmin_client
+from tests.b_integration.admin.conftest import SECRET_KEY, superadmin_client
 
 # =============================================================================
 # ServeConfig
@@ -95,15 +95,11 @@ class TestServeConfig:
         )
         assert config.secret_key == "from-env"
 
-    @pytest.mark.parametrize("key", [None, "", "change-me-in-production"])
+    @pytest.mark.parametrize("key", [None, "", "change-me-in-production", "s" * 31])
     def test_refuses_to_run_without_a_real_secret(self, key: str | None) -> None:
         env = {} if key is None else {"NEOZEN_SECRET_KEY": key}
         with pytest.raises(ConfigError, match="NEOZEN_SECRET_KEY"):
             build_serve_app(ServeConfig.from_env(env=env))
-
-    def test_validate_warns_on_a_short_secret(self) -> None:
-        config = ServeConfig.from_env(env={"NEOZEN_SECRET_KEY": "short"})
-        assert any("NEOZEN_SECRET_KEY" in w for w in config.validate())
 
     def test_validate_clean_with_real_secret(self) -> None:
         config = ServeConfig.from_env(env={"NEOZEN_SECRET_KEY": "s" * 32})
@@ -250,7 +246,7 @@ class TestFormatBootstrapNotice:
 def serve_client() -> TestClient:
     config = ServeConfig(
         db_url="sqlite+aiosqlite:///:memory:",
-        secret_key="test-secret-not-default",
+        secret_key=SECRET_KEY,
         bootstrap_admin=False,  # don't pollute test stdout
     )
     return superadmin_client(build_serve_app(config))
@@ -317,7 +313,7 @@ class TestServeAppBootstrapIntegration:
         the credentials to stdout exactly once."""
         config = ServeConfig(
             db_url="sqlite+aiosqlite:///:memory:",
-            secret_key="test-secret-not-default",
+            secret_key=SECRET_KEY,
             bootstrap_admin=True,
             bootstrap_admin_email="bootstrap@example.com",
         )
