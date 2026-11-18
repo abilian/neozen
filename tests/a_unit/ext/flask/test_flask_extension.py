@@ -610,3 +610,16 @@ def test_logout_other_sessions_needs_a_signed_in_user() -> None:
     NeoZen(app, session_service=_Sessions())
     with app.test_request_context(), pytest.raises(RuntimeError, match="signed-in"):
         logout_other_sessions()
+
+
+@pytest.mark.parametrize("decorator", [roles_required, permissions_required])
+def test_an_api_route_answers_401_to_an_anonymous_visitor(decorator: Any) -> None:
+    app = _app()
+    NeoZen(app, session_service=_Sessions())
+
+    @app.route("/api")
+    @decorator("admin:all", redirect=False)
+    def api():
+        return "ok"
+
+    assert app.test_client().get("/api").status_code == 401

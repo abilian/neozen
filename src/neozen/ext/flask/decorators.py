@@ -127,13 +127,16 @@ def fresh_login_required[V: Callable[..., typing.Any]](
     return decorator(func) if func is not None else decorator
 
 
-def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V]:
+def roles_required[V: Callable[..., typing.Any]](
+    *roles: str, redirect: bool = True
+) -> Callable[[V], V]:
     """Decorator to require at least one of ``roles``.
 
     With the extension's ``role_service``, the roles are the signed-in
     subject's in NeoZen; without it, the user object's `has_role` method or
     `roles` attribute, listing role names. A user without them gets the
-    app's 403 (``abort(403)``).
+    app's 403 (``abort(403)``). Anonymous visitors are sent to sign in,
+    or get a 401 with ``redirect=False`` (an API).
 
     Example:
         @app.route("/admin")
@@ -144,7 +147,7 @@ def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V
 
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
-            return _turn_away(redirect=True)
+            return _turn_away(redirect=redirect)
         if not holds_any_role(_held_roles(), _get_current_user(), roles):
             abort(403)
         return None
@@ -156,7 +159,7 @@ def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V
 
 
 def permissions_required[V: Callable[..., typing.Any]](
-    *permissions: str,
+    *permissions: str, redirect: bool = True
 ) -> Callable[[V], V]:
     """Decorator to require all of ``permissions``.
 
@@ -165,7 +168,8 @@ def permissions_required[V: Callable[..., typing.Any]](
     must have a `permissions` attribute or a `has_permission` method.
     Format: "resource:action" or "resource:action:scope", e.g.
     "user:read", "*:*". A user without them gets the app's 403
-    (``abort(403)``).
+    (``abort(403)``). Anonymous visitors are sent to sign in, or get a 401
+    with ``redirect=False`` (an API).
 
     Example:
         @app.route("/users/<id>", methods=["DELETE"])
@@ -176,7 +180,7 @@ def permissions_required[V: Callable[..., typing.Any]](
 
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
-            return _turn_away(redirect=True)
+            return _turn_away(redirect=redirect)
         if missing_permission(_held_roles(), _get_current_user(), permissions):
             abort(403)
         return None

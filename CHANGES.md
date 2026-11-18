@@ -55,6 +55,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `MagicLinkFactor` and `EmailOTPFactor.begin_authentication` give one answer whether the email went, the subject is unknown or it asked too often: the `rate_limited` key is gone (the refusal is logged)
 - Flask's `login_user` no longer takes `duration` or `fresh`, which it ignored: a shorter session asked for was silently a full one
 - Removed Starlette's and Litestar's `is_authenticated(request)`: it looked at the session only, so it said yes for a subject since deactivated, where `login_required` says no. Use `await get_current_user(request) is not None`
+- Flask's `roles_required` and `permissions_required` take `redirect=False`, as `login_required` does, to answer an anonymous API call with a 401
 
 ### Fixed
 
