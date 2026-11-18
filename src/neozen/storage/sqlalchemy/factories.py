@@ -80,6 +80,35 @@ def request_transaction(
     return transaction
 
 
+def session_service(
+    session: AsyncSession,
+    secret_key: str,
+    *,
+    lifetime: timedelta = timedelta(days=7),
+    inactivity_timeout: timedelta | None = None,
+) -> SessionService[Any]:
+    """A `SessionService` on the SQLAlchemy repository, in one session.
+
+    For an application that runs NeoZen's sessions in its own database
+    session (one per request), so they commit with the rest of its work.
+    `SessionServiceFactory` opens a session per call instead. Nothing is
+    committed: the caller commits.
+    """
+    # SessionService isn't generic over its storage yet (planned for 0.10).
+    repo = SessionRepository(session=session)
+    # pyrefly: ignore [bad-specialization]
+    return SessionService(
+        storage=repo,
+        hash_key=secret_key,
+        session_lifetime_seconds=int(lifetime.total_seconds()),
+        sliding_window_seconds=(
+            None
+            if inactivity_timeout is None
+            else int(inactivity_timeout.total_seconds())
+        ),
+    )
+
+
 class SessionServiceFactory:
     """Factory for creating SessionService instances per request.
 
@@ -111,18 +140,11 @@ class SessionServiceFactory:
         self.inactivity_timeout = inactivity_timeout
 
     def _service(self, db_session: AsyncSession) -> SessionService[Any]:
-        # SessionService isn't generic over its storage yet (planned for 0.10).
-        repo = SessionRepository(session=db_session)
-        # pyrefly: ignore [bad-specialization]
-        return SessionService(
-            storage=repo,
-            hash_key=self.secret_key,
-            session_lifetime_seconds=int(self.lifetime.total_seconds()),
-            sliding_window_seconds=(
-                None
-                if self.inactivity_timeout is None
-                else int(self.inactivity_timeout.total_seconds())
-            ),
+        return session_service(
+            db_session,
+            self.secret_key,
+            lifetime=self.lifetime,
+            inactivity_timeout=self.inactivity_timeout,
         )
 
     async def create_session(

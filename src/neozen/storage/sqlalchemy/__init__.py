@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         request_sessions,
         request_transaction,
         role_service,
+        session_service,
     )
     from neozen.storage.sqlalchemy.models import (
         EmailVerificationToken,
@@ -51,6 +52,7 @@ _LAZY = {  # noqa: RUF067  lazy re-exports, see module docstring
     "request_sessions": "factories",
     "request_transaction": "factories",
     "role_service": "factories",
+    "session_service": "factories",
     "EmailVerificationToken": "models",
     "Session": "models",
     "Subject": "models",
@@ -83,6 +85,7 @@ __all__ = [
     "request_sessions",
     "request_transaction",
     "role_service",
+    "session_service",
     "SQLAlchemyProvider",
     "Session",
     "SessionRepository",

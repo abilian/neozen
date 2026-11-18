@@ -26,6 +26,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 - Bearer tokens in the Litestar adapter: when a request has no session cookie, the middleware takes the session token from `Authorization: Bearer <token>`. `login_user(request, None, subject)` returns a token without setting a cookie, for an API sign-in, and `logout_user` revokes the session whichever way its token came
 - `logout_other_sessions` in the Litestar, Starlette and Flask adapters: after a password change, it revokes the signed-in user's other sessions and keeps the current one
 - `SessionServiceFactory.revoke_all_sessions(subject_id, *, except_token_hash=None)`
+- `session_service(session, secret_key, *, lifetime, inactivity_timeout)` in `neozen.storage.sqlalchemy`: a `SessionService` on the SQLAlchemy repository in a session the application already holds (one per request), so sessions commit with the rest of its work, as `role_service(session)` does for roles. `SessionServiceFactory` builds its services with it
 - `FlaskSecurityHasher` in `neozen.core.crypto`: verifies password hashes taken over from Flask-Security-Too (argon2 or bcrypt, behind the `$fsx$` marker), and a successful sign-in rewrites them as Argon2id. See "Flask-Security hashes" in the Bring Your Own Model guide
 - Flask role checks through NeoZen: with `NeoZen(app, role_service=RoleServiceFactory(...))`, `roles_required` and `permissions_required` check the signed-in subject's roles in NeoZen, loaded once per request, and `has_role` and `has_permission` answer the same in application code. `RoleServiceFactory.get_roles` returns a subject's roles with their permissions
 - `run_sync` in `neozen.core.sync`, which imports nothing of Flask, for a host's synchronous code (a sync handler of any framework, a command, a job); `neozen.ext.flask` exports it too, for the host's own views. A Flask guide section on threads and the event loop
@@ -58,6 +59,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Fixed
 
+- `PasswordFactor.authenticate` raised pwdlib's `UnknownHashError` (a server error) for a subject whose stored hash no configured hasher reads, such as one from a scheme the application dropped. It is now refused with `InvalidCredentialsError`, after the same hashing work as a wrong password
 - The SQL stores for password reset, magic link and email verification tokens now type-check as what `PasswordResetService`, `MagicLinkFactor` and `EmailVerificationService` take: the core token models are read-only protocols, which SQLAlchemy's `Mapped` columns match. Applications wiring them no longer need a cast.
 - **The OAuth server works on PostgreSQL.** The OAuth tables stored times without a time zone, and asyncpg refused NeoZen's UTC times: creating a client, a grant or a token failed. The migration converts existing columns.
 - Magic links, password reset tokens, backup codes and refresh-token rotation no longer use `UPDATE ... RETURNING`, which MariaDB and MySQL lack. MariaDB isn't a supported database yet: its `DATETIME` keeps whole seconds.

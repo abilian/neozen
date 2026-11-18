@@ -5,6 +5,7 @@ from __future__ import annotations
 import typing
 
 from anyio import to_thread
+from pwdlib.exceptions import UnknownHashError
 from pydantic import BaseModel, ValidationError
 
 from neozen.core.exceptions import InvalidRequestError, NeoZenException
@@ -133,9 +134,15 @@ class PasswordFactor[S: PasswordSubjectModel]:
             raise InvalidCredentialsError
 
         # Off the event loop: hashing is slow on purpose.
-        is_valid, updated_hash = await to_thread.run_sync(
-            self.hasher.verify_and_update, request.password, subject.hashed_password
-        )
+        try:
+            is_valid, updated_hash = await to_thread.run_sync(
+                self.hasher.verify_and_update, request.password, subject.hashed_password
+            )
+        except UnknownHashError:
+            # A hash no hasher reads (a scheme dropped since it was stored)
+            # matches no password: refused as a wrong one, after as long.
+            await to_thread.run_sync(self.hasher.hash, request.password)
+            raise InvalidCredentialsError from None
 
         # Checked after the hash, so that an inactive subject costs the
         # same as a wrong password.

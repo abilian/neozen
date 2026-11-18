@@ -127,6 +127,21 @@ class TestAuthenticate:
                 "password": "secret",
             })
 
+    async def test_a_hash_no_hasher_reads(
+        self,
+        storage: MockStorage[MockPasswordSubject],
+        identifier: MockIdentifier,
+    ) -> None:
+        """A scheme the application dropped (here, PBKDF2 hex): refused as
+        a wrong password, after a hash all the same."""
+        hasher = CountingHasher()
+        factor = PasswordFactor(identifier, storage, hasher)
+        await storage.create(id="1", username="john", hashed_password="ab12$cd34")
+
+        with pytest.raises(InvalidCredentialsError):
+            await factor.authenticate({"identifier": "john", "password": "secret"})
+        assert hasher.calls == ["verify", "hash"]
+
     async def test_not_set_hashed_password(
         self,
         storage: MockStorage[MockPasswordSubject],
