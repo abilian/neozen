@@ -443,7 +443,10 @@ class TestStarletteAdminDashboard:
     different behavior than the in-app admin for Flask/Litestar.
     """
 
-    @pytest.mark.skip(reason="Starlette admin app requires additional setup")
+    @pytest.mark.skip(
+        reason="The console works at the root of its host only: mounted at /admin, "
+        "its links and assets point outside the mount"
+    )
     def test_admin_dashboard_shows_stats(
         self, starlette_page: Page, starlette_server: str
     ) -> None:

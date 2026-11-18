@@ -283,7 +283,8 @@ class TestStarletteAdmin:
     """Tests for admin functionality."""
 
     @pytest.mark.skip(
-        reason="Admin console requires additional setup in test environment"
+        reason="The console works at the root of its host only: mounted at /admin, "
+        "its links and assets point outside the mount"
     )
     def test_admin_requires_login(
         self, starlette_page: Page, starlette_server: str
@@ -297,7 +298,8 @@ class TestStarletteAdmin:
         assert "/login" in starlette_page.url or "login" in content.lower()
 
     @pytest.mark.skip(
-        reason="Admin console requires additional setup in test environment"
+        reason="The console works at the root of its host only: mounted at /admin, "
+        "its links and assets point outside the mount"
     )
     def test_first_user_is_admin(
         self, starlette_page: Page, starlette_server: str
@@ -432,13 +434,13 @@ class TestStarletteFullFlow:
 class TestStarletteAPI:
     """Tests for the JSON API endpoints via browser."""
 
-    @pytest.mark.skip(reason="Browser fetch API has CORS issues in test environment")
     def test_api_register_and_login(
         self, starlette_page: Page, starlette_server: str
     ) -> None:
         """Test API registration and login flow."""
         email = generate_test_email()
         password = "SecurePassword123!"
+        starlette_page.goto(starlette_server)  # same origin: no CORS involved
 
         # Use page.evaluate to make API calls
         register_response = starlette_page.evaluate(
