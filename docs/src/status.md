@@ -36,13 +36,12 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Roles assigned to groups | The admin console assigns them and counts them in its permission views; `has_permission` and the guards ignore them |
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
 | `neozen.toml` | `neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
-| PostgreSQL | The integration tests that use the database fixtures can run on PostgreSQL (`NEOZEN_TEST_DATABASE_URL`, or `make test-postgresql-docker`). The other tests, and CI, use SQLite |
+| PostgreSQL | The integration tests that use the database fixtures can run on PostgreSQL (`NEOZEN_TEST_DATABASE_URL`, or `make test-postgres-docker`). The other tests, and CI, use SQLite |
 | MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
 
 ## Sketch
 
 | Feature | What is missing |
 |---------|-----------------|
-| Events (`neozen.core.events`) and hooks (`neozen.core.hooks`) | Nothing emits an event or runs a hook |
 | Admin console security policies and settings pages | Static pages: nothing they show is saved or applied. The security dashboard's sign-in counts read `login` entries, which nothing in NeoZen writes |
 | OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |

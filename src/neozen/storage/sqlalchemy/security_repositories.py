@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import json
 import typing
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from neozen.core.audit.types import AuditLogEntry
 from neozen.core.security.rate_limit_store import RateLimitEntry
 from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy.repositories import NeoZenRepository
@@ -161,178 +158,6 @@ class SQLAlchemyRateLimitStore:
             await session.execute(delete(LoginAttempt).where(LoginAttempt.key == key))
             await session.execute(delete(RateLimitLock).where(RateLimitLock.key == key))
             await session.commit()
-
-
-# =============================================================================
-# Audit Log Store (SQLAlchemy Implementation)
-# =============================================================================
-
-
-class SQLAlchemyAuditLogStore:
-    """SQLAlchemy-backed audit log store."""
-
-    def __init__(self, session_factory: typing.Callable[[], AsyncSession]) -> None:
-        """Initialize with session factory."""
-        self._session_factory = session_factory
-
-    async def append(self, entry: AuditLogEntry) -> None:
-        """Append an audit log entry."""
-        async with self._session_factory() as session:
-            log = AuditLog(
-                id=entry.id,
-                timestamp=entry.timestamp,
-                event_type=entry.event_type,
-                action=entry.action,
-                outcome=entry.outcome,
-                subject_id=entry.subject_id,
-                actor_id=entry.actor_id,
-                ip_address=entry.ip_address,
-                user_agent=entry.user_agent,
-                resource_type=entry.resource_type,
-                resource_id=entry.resource_id,
-                details=json.dumps(entry.details) if entry.details else None,
-                request_id=entry.request_id,
-            )
-            session.add(log)
-            await session.commit()
-
-    def _apply_filters(
-        self,
-        stmt: typing.Any,
-        *,
-        subject_id: str | None = None,
-        actor_id: str | None = None,
-        event_type: str | None = None,
-        action: str | None = None,
-        outcome: str | None = None,
-        start_time: datetime | None = None,
-        end_time: datetime | None = None,
-        ip_address: str | None = None,
-        resource_type: str | None = None,
-        resource_id: str | None = None,
-    ) -> typing.Any:
-        """Apply filters to an audit log query."""
-        filters = [
-            (subject_id, AuditLog.subject_id),
-            (actor_id, AuditLog.actor_id),
-            (event_type, AuditLog.event_type),
-            (action, AuditLog.action),
-            (outcome, AuditLog.outcome),
-            (ip_address, AuditLog.ip_address),
-            (resource_type, AuditLog.resource_type),
-            (resource_id, AuditLog.resource_id),
-        ]
-        for value, column in filters:
-            if value:
-                stmt = stmt.where(column == value)
-
-        if start_time:
-            stmt = stmt.where(AuditLog.timestamp >= start_time)
-        if end_time:
-            stmt = stmt.where(AuditLog.timestamp <= end_time)
-
-        return stmt
-
-    async def query(
-        self,
-        *,
-        subject_id: str | None = None,
-        actor_id: str | None = None,
-        event_type: str | None = None,
-        action: str | None = None,
-        outcome: str | None = None,
-        start_time: datetime | None = None,
-        end_time: datetime | None = None,
-        ip_address: str | None = None,
-        resource_type: str | None = None,
-        resource_id: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[AuditLogEntry]:
-        """Query audit logs with filters."""
-        async with self._session_factory() as session:
-            stmt = select(AuditLog).order_by(AuditLog.timestamp.desc())
-            stmt = self._apply_filters(
-                stmt,
-                subject_id=subject_id,
-                actor_id=actor_id,
-                event_type=event_type,
-                action=action,
-                outcome=outcome,
-                start_time=start_time,
-                end_time=end_time,
-                ip_address=ip_address,
-                resource_type=resource_type,
-                resource_id=resource_id,
-            )
-            stmt = stmt.offset(offset).limit(limit)
-
-            result = await session.execute(stmt)
-            logs = result.scalars().all()
-
-            return [self._to_entry(log) for log in logs]
-
-    async def count(
-        self,
-        *,
-        subject_id: str | None = None,
-        event_type: str | None = None,
-        action: str | None = None,
-        start_time: datetime | None = None,
-        end_time: datetime | None = None,
-    ) -> int:
-        """Count audit log entries matching filters."""
-        async with self._session_factory() as session:
-            stmt = select(func.count(AuditLog.id))
-
-            if subject_id:
-                stmt = stmt.where(AuditLog.subject_id == subject_id)
-            if event_type:
-                stmt = stmt.where(AuditLog.event_type == event_type)
-            if action:
-                stmt = stmt.where(AuditLog.action == action)
-            if start_time:
-                stmt = stmt.where(AuditLog.timestamp >= start_time)
-            if end_time:
-                stmt = stmt.where(AuditLog.timestamp <= end_time)
-
-            result = await session.execute(stmt)
-            return result.scalar() or 0
-
-    async def get_by_id(self, entry_id: str) -> AuditLogEntry | None:
-        """Get a specific audit log entry by ID."""
-        async with self._session_factory() as session:
-            stmt = select(AuditLog).where(AuditLog.id == entry_id)
-            result = await session.execute(stmt)
-            log = result.scalar_one_or_none()
-
-            if log is None:
-                return None
-
-            return self._to_entry(log)
-
-    def _to_entry(self, log: AuditLog) -> AuditLogEntry:
-        """Convert SQLAlchemy model to AuditLogEntry."""
-        details = {}
-        if log.details:
-            with contextlib.suppress(json.JSONDecodeError):
-                details = json.loads(log.details)
-
-        return AuditLogEntry(
-            id=log.id,
-            timestamp=log.timestamp,
-            event_type=log.event_type,
-            action=log.action,
-            outcome=log.outcome,
-            subject_id=log.subject_id,
-            actor_id=log.actor_id,
-            ip_address=log.ip_address,
-            user_agent=log.user_agent,
-            resource_type=log.resource_type,
-            resource_id=log.resource_id,
-            details=details,
-            request_id=log.request_id,
-        )
 
 
 # =============================================================================
@@ -536,7 +361,6 @@ __all__ = [
     "LoginAttemptRepository",
     "MagicLinkTokenRepository",
     "PasswordResetTokenRepository",
-    "SQLAlchemyAuditLogStore",
     "SQLAlchemyMagicLinkTokenRepository",
     "SQLAlchemyPasswordResetTokenRepository",
     "SQLAlchemyRateLimitStore",

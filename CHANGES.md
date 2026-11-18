@@ -53,6 +53,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 ### Removed
 
 - The `[security.rate_limit]` and `[security.lockout]` sections of `neozen.toml`, and `RateLimitConfig` and `LockoutConfig` in `neozen.config`: nothing read them. The rate limiter and the lockout take `neozen.core.security`'s classes of the same names
+- `neozen.core.events`, `neozen.core.hooks`, and in `neozen.core.audit` the `AuditLogger`, the audit stores and the event handler (`setup_audit_logging`), with `SQLAlchemyAuditLogStore`: nothing emitted an event, ran a hook or wrote through them. The audit types (`AuditLogEntry`, `AuditActions`, `AuditOutcome`), which the admin console records with, stay
 
 ### Fixed
 
