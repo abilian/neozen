@@ -31,11 +31,6 @@ from neozen.core.factors.protocol import (
     EnrollableFactorProtocol,
     FactorProtocol,
 )
-from neozen.core.factors.registry import (
-    FactorAlreadyRegisteredError,
-    FactorNotFoundError,
-    FactorRegistry,
-)
 
 __all__ = [
     # Email OTP factor
@@ -63,8 +58,4 @@ __all__ = [
     "ChallengingFactorProtocol",
     "EnrollableFactorProtocol",
     "FactorProtocol",
-    # Registry
-    "FactorAlreadyRegisteredError",
-    "FactorNotFoundError",
-    "FactorRegistry",
 ]

@@ -51,6 +51,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
 - `neozen data populate` asks before adding its `password123` accounts; `--yes` skips the question
 - Removed `neozen.monitoring` (`HealthChecker`): nothing used it. `neozen serve` answers `/healthz` and `/readyz`
+- Removed `FactorRegistry` and its errors from `neozen.core.factors`: nothing called it, and the built-in factors it was documented with didn't fit it
 - `neozen.core.crypto.is_password_hash` and `neozen.core.factors.totp.is_usable_totp_secret` say whether NeoZen can use a stored hash or TOTP secret
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers
@@ -63,6 +64,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The factor protocols guide said the password, TOTP and WebAuthn factors implement them; only magic links and email OTP do
 - The CLI's `subject` and `role` commands printed their errors on stdout, and `role assign` to an unknown subject said "A foreign key is missing or invalid"; errors go to stderr, and the subject is named
 - `neozen data restore` stored a subject's password and TOTP secret as they came, a plaintext password or an unusable secret included; it now restores nothing and lists them, as the CSV import does
 - The admin console signed a user out of all their sessions on one click, without asking

@@ -42,13 +42,11 @@ Single-step factors implement this protocol: the credential exists before sign-i
 
 ```python
 class AuthenticatingFactorProtocol(FactorProtocol, Protocol):
-    async def authenticate(
-        self, subject_id: str, credential: Any, **kwargs
-    ) -> bool:
+    async def authenticate(self, subject_id: str, credential: Any, **kwargs) -> bool:
         """Verify the credential. Returns True on success."""
 ```
 
-**Used by**: `PasswordFactor`
+**Used by**: no built-in factor; one of your own can implement it.
 
 ## ChallengingFactorProtocol
 
@@ -56,9 +54,7 @@ A factor implements it when it must issue a challenge before it can authenticate
 
 ```python
 class ChallengingFactorProtocol(FactorProtocol, Protocol):
-    async def begin_authentication(
-        self, subject_id: str, **kwargs
-    ) -> dict[str, Any]:
+    async def begin_authentication(self, subject_id: str, **kwargs) -> dict[str, Any]:
         """Issue a challenge. Returns challenge data."""
 
     async def complete_authentication(
@@ -67,7 +63,7 @@ class ChallengingFactorProtocol(FactorProtocol, Protocol):
         """Verify the response to the challenge."""
 ```
 
-**Used by**: `MagicLinkFactor`, `WebAuthnFactor`
+**Used by**: `MagicLinkFactor`, `EmailOTPFactor`
 
 ## EnrollableFactorProtocol
 
@@ -75,9 +71,7 @@ Factors that need explicit setup before use implement this protocol.
 
 ```python
 class EnrollableFactorProtocol(FactorProtocol, Protocol):
-    async def begin_enrollment(
-        self, subject_id: str, **kwargs
-    ) -> dict[str, Any]:
+    async def begin_enrollment(self, subject_id: str, **kwargs) -> dict[str, Any]:
         """Start enrollment. Returns setup data (QR code, etc.)."""
 
     async def complete_enrollment(
@@ -89,41 +83,25 @@ class EnrollableFactorProtocol(FactorProtocol, Protocol):
         """Remove this factor from a subject."""
 ```
 
-**Used by**: `TOTPFactor`, `WebAuthnFactor`
+**Used by**: no built-in factor; one of your own can implement it.
 
 !!! note "Multiple protocols"
-    A factor can implement multiple protocols. `WebAuthnFactor` implements both `EnrollableFactorProtocol` (registration) and `ChallengingFactorProtocol` (authentication).
+    A factor can implement several protocols: one that needs setup and then answers a challenge implements both `EnrollableFactorProtocol` and `ChallengingFactorProtocol`.
 
 ## Built-in Factors
 
 | Factor | Protocols | Type | Description |
 |--------|-----------|------|-------------|
-| `PasswordFactor` | Authenticating | knowledge | Argon2id password verification |
-| `TOTPFactor` | Enrollable | possession | Authenticator app codes |
-| `WebAuthnFactor` | Enrollable + Challenging | possession | Passkeys / security keys |
 | `MagicLinkFactor` | Challenging | possession | Passwordless email links |
+| `EmailOTPFactor` | Challenging | possession | Codes sent by email |
 
-## Factor Registry
-
-Register factors for discovery:
-
-```python
-from neozen.core.factors.registry import FactorRegistry
-
-registry = FactorRegistry()
-registry.register(password_factor)
-registry.register(totp_factor)
-registry.register(magic_link_factor)
-
-# Look up by ID
-factor = registry.get("password")
-challenging = registry.get_challenging_factor("magic_link")
-```
+`PasswordFactor`, `TOTPFactor` and `WebAuthnFactor` have APIs of their own and implement none of these protocols: see their guides.
 
 ## Creating a Custom Factor
 
 ```python
 from neozen.core.factors.protocol import AuthenticatingFactorProtocol
+
 
 class PINFactor:
     @property
@@ -144,9 +122,7 @@ class PINFactor:
     async def supports_subject(self, subject_id: str) -> bool:
         return True
 
-    async def authenticate(
-        self, subject_id: str, credential: str, **kwargs
-    ) -> bool:
+    async def authenticate(self, subject_id: str, credential: str, **kwargs) -> bool:
         stored = await self.pin_repo.get_one_by(subject_id=subject_id)
         return hmac.compare_digest(credential, stored.pin_hash)
 ```
