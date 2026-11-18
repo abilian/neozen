@@ -22,6 +22,7 @@ Example:
 from __future__ import annotations
 
 import typing
+from collections.abc import Collection
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
@@ -179,6 +180,7 @@ def create_oauth_routes[
     | None = None,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
+    introspectors: Collection[str] = (),
 ) -> list[Route]:
     """Create Starlette routes for OAuth 2.1 server endpoints.
 
@@ -193,6 +195,8 @@ def create_oauth_routes[
         id_token_generator: When set, the token endpoint returns an
             `id_token` for requests with the `openid` scope.
         claims_provider: Claims for the ID token.
+        introspectors: The clients that may introspect any client's tokens
+            (resource servers); another client sees only its own.
         get_current_subject: Function to get current subject from request.
         login_url: URL to redirect unauthenticated users (used by the
             default `login_redirect`).
@@ -210,6 +214,7 @@ def create_oauth_routes[
         transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
+        introspectors=introspectors,
     )
     routes = [
         Route("/token", _form_handler(token_reply, endpoints), methods=["POST"]),

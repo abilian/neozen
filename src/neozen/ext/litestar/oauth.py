@@ -18,6 +18,7 @@ Example:
 from __future__ import annotations
 
 import typing
+from collections.abc import Collection
 
 from litestar import Request, Response, Router, get, post
 from litestar.response import Redirect
@@ -186,6 +187,7 @@ def create_oauth_router[
     | None = None,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
+    introspectors: Collection[str] = (),
     path: str = "/oauth",
 ) -> Router:
     """Create a Litestar Router for OAuth 2.1 server endpoints.
@@ -210,6 +212,8 @@ def create_oauth_router[
             `id_token` for requests with the `openid` scope.
         claims_provider: Claims for the ID token (scope-filtered standard
             claims plus the provider's `extra` claims).
+        introspectors: The clients that may introspect any client's tokens
+            (resource servers); another client sees only its own.
         path: Router path prefix.
 
     Returns:
@@ -221,6 +225,7 @@ def create_oauth_router[
         transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
+        introspectors=introspectors,
     )
     route_handlers: list[typing.Any] = [
         _form_handler("/token", token_reply, endpoints),

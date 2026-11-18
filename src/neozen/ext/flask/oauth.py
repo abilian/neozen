@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import inspect
 import typing
+from collections.abc import Collection
 
 from flask import (
     Blueprint,
@@ -208,6 +209,7 @@ def create_oauth_blueprint[
     consent_template: str | None = None,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
+    introspectors: Collection[str] = (),
 ) -> Blueprint:
     """Create a Flask Blueprint with OAuth 2.1 server endpoints.
 
@@ -222,6 +224,8 @@ def create_oauth_blueprint[
         id_token_generator: When set, the token endpoint returns an
             `id_token` for requests with the `openid` scope.
         claims_provider: Claims for the ID token.
+        introspectors: The clients that may introspect any client's tokens
+            (resource servers); another client sees only its own.
         get_current_subject: Function to get the current authenticated subject.
         login_url: URL to redirect unauthenticated users (used by the
             default `login_redirect`).
@@ -254,6 +258,7 @@ def create_oauth_blueprint[
         transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
+        introspectors=introspectors,
     )
     for name, path, reply in [
         ("token", "/token", token_reply),

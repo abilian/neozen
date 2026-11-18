@@ -34,11 +34,12 @@ async def clients() -> MockStorage[MockOAuthClient]:
     storage = MockStorage(MockOAuthClient)
     await storage.create(client_id="app")  # public
     await storage.create(client_id="other")  # public
-    await storage.create(
-        client_id="rs",
-        client_type="confidential",
-        client_secret_hash=HASHER.hash(SECRET),
-    )
+    for client_id in ("rs", "partner"):
+        await storage.create(
+            client_id=client_id,
+            client_type="confidential",
+            client_secret_hash=HASHER.hash(SECRET),
+        )
     return storage
 
 
@@ -149,7 +150,7 @@ class TestIntrospection:
         self, services: dict[str, typing.Any], hint: str
     ) -> None:
         for token in (TOKEN, REFRESH):
-            response = await IntrospectionEndpoint(**services)(
+            response = await IntrospectionEndpoint(**services, introspectors={"rs"})(
                 {"token": token, "token_type_hint": hint},
                 client_id="rs",
                 client_secret=SECRET,
@@ -160,7 +161,7 @@ class TestIntrospection:
         self, services: dict[str, typing.Any]
     ) -> None:
         await RevocationEndpoint(**services)({"token": REFRESH}, client_id="app")
-        response = await IntrospectionEndpoint(**services)(
+        response = await IntrospectionEndpoint(**services, introspectors={"rs"})(
             {"token": REFRESH}, client_id="rs", client_secret=SECRET
         )
         assert not response.active
@@ -168,23 +169,53 @@ class TestIntrospection:
     async def test_confidential_client_introspects(
         self, services: dict[str, typing.Any]
     ) -> None:
-        response = await IntrospectionEndpoint(**services)(
+        response = await IntrospectionEndpoint(**services, introspectors={"rs"})(
             {"token": TOKEN}, client_id="rs", client_secret=SECRET
         )
         assert response.active
         assert response.sub == "alice"
         assert response.token_type == "Bearer"
 
+    async def test_a_client_not_listed_sees_its_own_tokens_only(
+        self,
+        services: dict[str, typing.Any],
+        access_tokens: MockStorage[MockOAuthAccessToken],
+    ) -> None:
+        """Any confidential client used to read any token's subject and scope."""
+        now = datetime.now(UTC)
+        await access_tokens.create(
+            token_hash=get_token_hash("nz_at_partner", key=HASH_KEY),
+            client_id="partner",
+            subject_id="bob",
+            scope="read",
+            expires_at=now + timedelta(hours=1),
+            created_at=now,
+            revoked_at=None,
+        )
+        endpoint = IntrospectionEndpoint(**services, introspectors={"rs"})
+
+        others = await endpoint(
+            {"token": TOKEN}, client_id="partner", client_secret=SECRET
+        )
+        own = await endpoint(
+            {"token": "nz_at_partner"}, client_id="partner", client_secret=SECRET
+        )
+
+        assert others.to_dict() == {"active": False}
+        assert own.active
+
     async def test_public_client_is_refused(
         self, services: dict[str, typing.Any]
     ) -> None:
         with pytest.raises(TokenInvalidClientError):
-            await IntrospectionEndpoint(**services)({"token": TOKEN}, client_id="app")
+            await IntrospectionEndpoint(**services, introspectors={"rs"})(
+                {"token": TOKEN}, client_id="app"
+            )
 
     async def test_wrong_secret_is_refused(
         self, services: dict[str, typing.Any]
     ) -> None:
         with pytest.raises(TokenInvalidClientError):
-            await IntrospectionEndpoint(**services)(
+            await IntrospectionEndpoint(**services, introspectors={"rs"})(
                 {"token": TOKEN}, client_id="rs", client_secret="wrong"
             )

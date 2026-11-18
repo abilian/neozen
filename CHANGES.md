@@ -49,9 +49,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The group membership protocol's `get(group_id, subject_id)` is renamed `get_membership`: it clashed with the SQL repositories' `get(id)`. `Group`, `GroupMembership`, `Invitation` and `EmailOTPCode` are protocols with read-only attributes, and `GroupService` and `InvitationService` are generic over the store's models, so NeoZen's SQL models and an application's own satisfy them
 - `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
+- Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers
 
 ### Fixed
 
+- Any confidential client, an anonymously registered one included, could introspect any token and read its subject and scopes
 - `neozen data dump` and `restore` kept 3 tables of 26 and dropped `created_at`, so a restored database lost passkeys, backup codes, social accounts, OAuth clients and groups; passkey-only users were locked out
 - The admin console's role pages listed each role's permissions one character at a time
 - `neozen serve` could keep the bootstrap admin's one-time password in its output buffer when its output went to a pipe or a file (systemd, Hop3), so it never reached the logs

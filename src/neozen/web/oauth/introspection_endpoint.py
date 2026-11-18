@@ -6,6 +6,7 @@ This module provides the HTTP adapter for the OAuth token introspection endpoint
 from __future__ import annotations
 
 import typing
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
@@ -94,15 +95,21 @@ class IntrospectionEndpoint[
         self,
         client_service: OAuthClientService[OC],
         token_service: OAuthTokenService[OC, typing.Any, OAT, ORT],
+        *,
+        introspectors: Collection[str] = (),
     ) -> None:
         """Initialize the introspection endpoint.
 
         Args:
             client_service: Service for client authentication.
             token_service: Service for token operations.
+            introspectors: The clients (resource servers) that may
+                introspect any client's tokens. Any other confidential
+                client sees its own; another's reads as inactive.
         """
         self.client_service = client_service
         self.token_service = token_service
+        self.introspectors = frozenset(introspectors)
 
     async def __call__(
         self,
@@ -140,8 +147,8 @@ class IntrospectionEndpoint[
         # Introspect token
         result = await self._introspect_token(request)
 
-        # Token not found - return inactive
-        if result is None:
+        # Not found, or not this client's to see (RFC 7662 §2.2).
+        if result is None or not self._may_see(client.client_id, result):
             return IntrospectionResponse(active=False)
 
         return IntrospectionResponse(
@@ -153,6 +160,9 @@ class IntrospectionEndpoint[
             iat=result.get("iat"),
             token_type=result.get("token_type"),
         )
+
+    def _may_see(self, client_id: str, result: dict[str, typing.Any]) -> bool:
+        return client_id in self.introspectors or result.get("client_id") == client_id
 
     def _parse_request(self, payload: dict[str, typing.Any]) -> IntrospectionRequest:
         """Parse and validate the request payload."""

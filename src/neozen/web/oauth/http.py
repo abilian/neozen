@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import typing
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from neozen.core.oauth.exceptions import TokenError
@@ -76,6 +77,7 @@ def oauth_endpoints(
     *,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
+    introspectors: Collection[str] = (),
 ) -> OAuthEndpoints:
     """The endpoints every adapter serves, from the app's services."""
     return OAuthEndpoints(
@@ -86,7 +88,9 @@ def oauth_endpoints(
             claims_provider=claims_provider,
         ),
         introspection=IntrospectionEndpoint(
-            client_service=client_service, token_service=token_service
+            client_service=client_service,
+            token_service=token_service,
+            introspectors=introspectors,
         ),
         revocation=RevocationEndpoint(
             client_service=client_service, token_service=token_service
