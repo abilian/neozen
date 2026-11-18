@@ -82,7 +82,7 @@ You should land on the dashboard. From here you can:
 - Manage roles and permissions
 - View the audit log of console actions (with live updates)
 
-The settings and security policies pages are read-only. They show what the console itself runs with: database, admin role, cookies, session lifetime, the password rules for admin password changes and the sign-in throttling. Change these with `AdminConfig` or the environment variables below, not in the console. Your application's own policies don't appear there.
+The settings and security policies pages are read-only. They show what the console itself runs with: database, admin role, cookies, session lifetime, the password rules for admin password changes and the sign-in throttling. Change these with `AdminConfig` or the environment variables below, not in the console. The settings subpages also list the registered OAuth clients, the database's response time and schema revision, and, from the `neozen.toml` the console finds (`NEOZEN_CONFIG`, the working directory, the project root), the applications' social login, OAuth server and email settings, without their secrets. Policies your application sets in code don't appear there.
 
 The bootstrap admin has the `superuser` role, which makes it a **superadmin**. A subject with the `admin` role is a plain **admin**: it manages users, sessions and groups, but only a superadmin can define roles and permissions, grant or remove `superuser`, act on a superadmin's account, or import a CSV that updates existing users. Every change made in the console is recorded in the audit log, with the admin who made it.
 

@@ -1,0 +1,45 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, row, yes_no, is_set, file_source %}
+
+{% block title %}Social Login - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("Social Login", subtitle="The sign-in providers the applications offer. Read-only; the console itself doesn't sign in with them.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "Social Login"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {{ file_source(file) }}
+    {% if file.config %}
+    {% set oauth = file.config.oauth %}
+    {% call panel("Providers") %}
+    {% if oauth.providers %}
+    <div class="divide-y divide-gray-200">
+        {% for name, provider in oauth.providers | dictsort %}
+        <div class="py-4">
+            <h4 class="text-sm font-semibold text-gray-900">{{ name }}</h4>
+            <dl class="divide-y divide-gray-100">
+                {{ row("Enabled", yes_no(provider.enabled)) }}
+                {{ row("Client ID", provider.client_id or "Not set") }}
+                {{ row("Client secret", is_set(provider.client_secret)) }}
+                {{ row("Scopes", provider.scopes | join(" ") if provider.scopes else "The defaults") }}
+            </dl>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-gray-600">No provider is configured (<code>[oauth.providers.&lt;name&gt;]</code>).</p>
+    {% endif %}
+    {% endcall %}
+
+    {% call panel("Sign-in flow") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("Default scopes", oauth.default_scopes | join(" ")) }}
+        {{ row("Time allowed to come back from the provider", oauth.state_lifetime) }}
+    </dl>
+    {% endcall %}
+    {% endif %}
+</div>
+{% endblock %}

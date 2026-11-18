@@ -1,0 +1,19 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, text %}
+
+{% block title %}API Keys - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("API Keys", subtitle="Read-only.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "API Keys"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call panel("Not available") %}
+    {{ text("NeoZen has no API keys. A program that calls an API gets an access token as an OAuth client, with the client credentials grant: register it with neozen client create.") }}
+    <p class="mt-4 text-sm"><a href="/settings/oauth-clients" class="text-indigo-600 hover:text-indigo-500">OAuth clients</a></p>
+    {% endcall %}
+</div>
+{% endblock %}

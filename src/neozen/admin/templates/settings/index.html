@@ -1,14 +1,21 @@
 {% extends "layouts/app.html" %}
 {% from "components/breadcrumb.html" import page_header %}
 
+{% from "settings/_macros.html" import row %}
+
 {% block title %}Settings - NeoZen Admin{% endblock %}
 
-{% macro row(label, value) %}
-<div class="flex justify-between py-3">
-    <dt class="text-sm text-gray-500">{{ label }}</dt>
-    <dd class="text-sm font-medium text-gray-900">{{ value }}</dd>
-</div>
-{% endmacro %}
+{% set sections = [
+    ("/settings/identity-providers", "Identity Providers", "Where the subjects come from"),
+    ("/settings/social-providers", "Social Login", "The sign-in providers in neozen.toml"),
+    ("/settings/oauth-clients", "OAuth Clients", "Registered clients, OAuth server settings"),
+    ("/settings/api-keys", "API Keys", "Not available: use OAuth clients"),
+    ("/settings/webhooks", "Webhooks", "Not available yet"),
+    ("/settings/branding", "Branding", "The names users see"),
+    ("/settings/email-templates", "Email Templates", "The emails NeoZen sends, and how"),
+    ("/settings/health", "System Health", "Versions, database, schema"),
+    ("/security/policies", "Security Policies", "Sign-in and password rules"),
+] %}
 
 {% block page_header %}
 {% call page_header("Settings", subtitle="The configuration the console runs with. Read-only: set with AdminConfig or the neozen serve environment.", breadcrumbs=[{"label": "Settings"}]) %}
@@ -31,8 +38,13 @@
         </div>
     </div>
 
-    <p class="text-sm text-gray-600">
-        Sign-in and password rules are on the <a href="/security/policies" class="text-indigo-600 hover:text-indigo-500">security policies</a> page.
-    </p>
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {% for href, title, description in sections %}
+        <a href="{{ href }}" class="group bg-white p-5 shadow rounded-lg hover:shadow-md transition-shadow">
+            <h3 class="text-base font-semibold text-gray-900 group-hover:text-indigo-600">{{ title }}</h3>
+            <p class="mt-1 text-sm text-gray-500">{{ description }}</p>
+        </a>
+        {% endfor %}
+    </div>
 </div>
 {% endblock %}

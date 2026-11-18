@@ -1,0 +1,40 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, row %}
+
+{% block title %}System Health - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("System Health", subtitle="Checked when this page was loaded. Read-only.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "System Health"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call panel("Software") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("NeoZen", neozen_version) }}
+        {{ row("Python", python_version) }}
+    </dl>
+    {% endcall %}
+
+    {% call panel("Database") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("Database", database) }}
+        {{ row("Kind", dialect) }}
+        {{ row("Round trip", "%.1f ms" | format(check.round_trip_ms)) }}
+        {{ row("Schema revision", check.schema_revision or "Not stamped") }}
+        {{ row("Revision this NeoZen needs", expected_revision) }}
+    </dl>
+    {% endcall %}
+
+    {% call panel("Contents") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("Subjects", stats.total_subjects) }}
+        {{ row("Active sessions", stats.active_sessions) }}
+        {{ row("Roles", stats.total_roles) }}
+        {{ row("OAuth clients", check.oauth_clients) }}
+    </dl>
+    {% endcall %}
+</div>
+{% endblock %}

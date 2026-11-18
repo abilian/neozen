@@ -83,7 +83,17 @@ from neozen.admin.routes.sessions import (
     list_sessions,
     revoke_session,
 )
-from neozen.admin.routes.settings import settings
+from neozen.admin.routes.settings import (
+    api_keys,
+    branding,
+    email_templates,
+    identity_providers,
+    oauth_clients,
+    settings,
+    social_providers,
+    system_health,
+    webhooks,
+)
 from neozen.admin.routes.users import (
     activate_user,
     add_user_role,
@@ -186,6 +196,14 @@ ROUTE_HANDLERS: list[Any] = [
     security_policies,
     # Settings
     settings,
+    identity_providers,
+    social_providers,
+    api_keys,
+    webhooks,
+    oauth_clients,
+    branding,
+    email_templates,
+    system_health,
 ]
 
 # Authentication setup, shared with `neozen serve`. The session middleware

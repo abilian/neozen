@@ -1,0 +1,69 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, row, yes_no, file_source %}
+
+{% block title %}OAuth Clients - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("OAuth Clients", subtitle="The applications registered with NeoZen's OAuth server. Read-only: manage them with neozen client.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "OAuth Clients"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call panel("Registered clients", clients | length ~ " in this database") %}
+    {% if clients %}
+    <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-gray-300 text-sm">
+            <thead>
+                <tr class="text-left text-gray-500">
+                    <th class="py-2 pr-4 font-medium">Name</th>
+                    <th class="py-2 pr-4 font-medium">Client ID</th>
+                    <th class="py-2 pr-4 font-medium">Type</th>
+                    <th class="py-2 pr-4 font-medium">Grants</th>
+                    <th class="py-2 pr-4 font-medium">Scopes</th>
+                    <th class="py-2 pr-4 font-medium">Redirect URIs</th>
+                    <th class="py-2 pr-4 font-medium">Active</th>
+                    <th class="py-2 font-medium">Created</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200 text-gray-900">
+                {% for client in clients %}
+                <tr class="align-top">
+                    <td class="py-2 pr-4 font-medium">{{ client.client_name }}</td>
+                    <td class="py-2 pr-4"><code>{{ client.client_id }}</code></td>
+                    <td class="py-2 pr-4">{{ client.client_type }}</td>
+                    <td class="py-2 pr-4">{{ client.allowed_grant_types }}</td>
+                    <td class="py-2 pr-4">{{ client.allowed_scopes }}</td>
+                    <td class="py-2 pr-4">{% for uri in client.get_redirect_uris() %}<div>{{ uri }}</div>{% else %}None{% endfor %}</td>
+                    <td class="py-2 pr-4">{{ yes_no(client.is_active) }}</td>
+                    <td class="py-2">{{ client.created_at.strftime("%Y-%m-%d") }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-gray-600">None. Register one with <code>neozen client create</code>.</p>
+    {% endif %}
+    {% endcall %}
+
+    {% call panel("OAuth server") %}
+    {{ file_source(file) }}
+    {% if file.config %}
+    {% set server = file.config.oauth_server %}
+    <dl class="mt-2 divide-y divide-gray-200">
+        {{ row("Enabled", yes_no(server.enabled)) }}
+        {{ row("Issuer", server.issuer or "Not set") }}
+        {{ row("Access token lifetime", server.access_token_lifetime) }}
+        {{ row("Refresh token lifetime", server.refresh_token_lifetime) }}
+        {{ row("Authorization code lifetime", server.authorization_code_lifetime) }}
+        {{ row("PKCE required of confidential clients", yes_no(server.require_pkce)) }}
+        {{ row("Refresh token rotation", yes_no(server.allow_refresh_token_rotation)) }}
+        {{ row("JWT access tokens", yes_no(server.jwt_access_tokens)) }}
+        {{ row("Signing algorithm", server.jwt_algorithm) }}
+    </dl>
+    {% endif %}
+    {% endcall %}
+</div>
+{% endblock %}

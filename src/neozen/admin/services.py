@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import operator
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast, overload
@@ -27,6 +28,7 @@ from neozen.storage.sqlalchemy.models import (
     Session,
     Subject,
 )
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient
 from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
@@ -37,6 +39,7 @@ from neozen.storage.sqlalchemy.repositories import (
     SessionRepository,
     SubjectRepository,
 )
+from neozen.storage.sqlalchemy.schema import current_revision
 from neozen.storage.sqlalchemy.security_models import AuditLog
 from neozen.storage.sqlalchemy.security_repositories import AuditLogRepository
 
@@ -177,6 +180,15 @@ class SecurityCounts:
     mfa_enabled_users: int
     mfa_adoption: float
     active_session_count: int
+
+
+@dataclass(frozen=True)
+class DatabaseCheck:
+    """What the system health page shows of the database."""
+
+    round_trip_ms: float
+    schema_revision: str | None
+    oauth_clients: int
 
 
 @dataclass(frozen=True)
@@ -1565,6 +1577,27 @@ class AdminService:
             actor_id=admin_id,
             ip_address=ip_address,
             details=json.dumps({"email": email}),
+        )
+
+    # -------------------------------------------------------------------------
+    # Settings pages
+    # -------------------------------------------------------------------------
+
+    async def list_oauth_clients(self) -> list[OAuthClient]:
+        """Every registered OAuth client, by name."""
+        stmt = select(OAuthClient).order_by(OAuthClient.client_name)
+        return list((await self.session.scalars(stmt)).all())
+
+    async def check_database(self) -> DatabaseCheck:
+        """Time a round trip to the database; read its schema revision."""
+        start = time.perf_counter()
+        connection = await self.session.connection()
+        revision = await connection.run_sync(current_revision)
+        elapsed = time.perf_counter() - start
+        return DatabaseCheck(
+            round_trip_ms=elapsed * 1000,
+            schema_revision=revision,
+            oauth_clients=await self._count(OAuthClient),
         )
 
     async def commit(self) -> None:

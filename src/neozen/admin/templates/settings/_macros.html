@@ -1,0 +1,39 @@
+{# Read-only settings pages: panels of label/value rows. #}
+
+{% macro panel(title, subtitle=None) %}
+<div class="bg-white shadow sm:rounded-lg">
+    <div class="px-4 py-5 sm:p-6">
+        <h3 class="text-base font-semibold leading-6 text-gray-900">{{ title }}</h3>
+        {% if subtitle %}<p class="mt-1 text-sm text-gray-500">{{ subtitle }}</p>{% endif %}
+        <div class="mt-4">{{ caller() }}</div>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro row(label, value) %}
+<div class="flex justify-between gap-4 py-3">
+    <dt class="text-sm text-gray-500">{{ label }}</dt>
+    <dd class="text-sm font-medium text-gray-900 text-right">{{ value }}</dd>
+</div>
+{% endmacro %}
+
+{% macro yes_no(value) %}{{ "Yes" if value else "No" }}{% endmacro %}
+
+{% macro is_set(value) %}{{ "Set" if value else "Not set" }}{% endmacro %}
+
+{% macro text(body) %}
+<p class="text-sm text-gray-600">{{ body }}</p>
+{% endmacro %}
+
+{# Where the applications' settings below come from. #}
+{% macro file_source(file) %}
+{% if file.error %}
+<div class="rounded-md bg-red-50 p-4 text-sm text-red-700">
+    The configuration file could not be read: {{ file.error }}
+</div>
+{% elif file.path %}
+<p class="text-sm text-gray-600">From <code>{{ file.path }}</code>, as the applications read it with <code>NeoZenFactory</code>. Edit the file to change them.</p>
+{% else %}
+<p class="text-sm text-gray-600">No <code>neozen.toml</code> found from the console's working directory, so there is nothing to show. Applications configured in code don't appear here.</p>
+{% endif %}
+{% endmacro %}

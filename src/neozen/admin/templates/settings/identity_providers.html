@@ -1,0 +1,27 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, row, text %}
+
+{% block title %}Identity Providers - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("Identity Providers", subtitle="Where the subjects the console manages come from. Read-only.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "Identity Providers"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {% call panel("This database", "The console manages the subjects stored here.") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("Database", database) }}
+        {{ row("Subjects", stats.total_subjects) }}
+        {{ row("Active", stats.active_subjects) }}
+        {{ row("Email verified", stats.verified_subjects) }}
+    </dl>
+    {% endcall %}
+
+    {% call panel("Other sources") %}
+    {{ text("NeoZen doesn't federate enterprise identity providers (SAML, OIDC single sign-on) yet. Applications can sign users in through social login providers, and look users up in an LDAP directory with neozen.storage.ldap; the console only sees the subjects in its own database.") }}
+    {% endcall %}
+</div>
+{% endblock %}

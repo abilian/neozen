@@ -22,6 +22,7 @@ from neozen.config import ConfigError
 from neozen.core.factors.password_policy import PasswordPolicy
 from neozen.core.security import RateLimitConfig
 from neozen.serve import ServeConfig, build_serve_app
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient
 
 from .conftest import BASE_URL, SECRET_KEY, send_csrf_token, superadmin_client
 
@@ -495,6 +496,88 @@ def test_settings_pages_show_the_configuration_read_only() -> None:
     for page in (settings, policies):
         assert "Save" not in page
         assert 'type="number"' not in page
+
+
+SETTINGS_TOML = """
+[oauth.providers.github]
+enabled = true
+client_id = "gh-client-id"
+client_secret = "gh-secret-never-shown"
+
+[totp]
+issuer = "Acme Accounts"
+
+[email]
+provider = "smtp"
+from_name = "Acme"
+
+[email.smtp]
+host = "mail.acme.test"
+password = "smtp-password-never-shown"
+"""
+
+
+def _add_oauth_client(db_url: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(db_url)
+        async with async_sessionmaker(engine)() as session:
+            session.add(
+                OAuthClient(
+                    client_id="billing-id",
+                    client_name="Billing",
+                    client_secret_hash="hash-never-shown",
+                    redirect_uris='["https://billing.example.com/cb"]',
+                )
+            )
+            await session.commit()
+        await engine.dispose()
+
+    anyio.run(run)
+
+
+def test_settings_subpages_show_the_configuration_but_no_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "neozen.toml").write_text(SETTINGS_TOML)
+    monkeypatch.setenv("NEOZEN_CONFIG", str(tmp_path / "neozen.toml"))
+    app = create_admin_app(AdminConfig(db_url=_db_url(tmp_path), secret_key=SECRET_KEY))
+    with superadmin_client(app) as client:
+        _add_oauth_client(_db_url(tmp_path))
+        pages = {
+            path: client.get(path).text
+            for path in (
+                "/settings/social-providers",
+                "/settings/oauth-clients",
+                "/settings/branding",
+                "/settings/email-templates",
+                "/settings/health",
+            )
+        }
+
+    assert "gh-client-id" in pages["/settings/social-providers"]
+    assert "Billing" in pages["/settings/oauth-clients"]
+    assert "https://billing.example.com/cb" in pages["/settings/oauth-clients"]
+    assert "Acme Accounts" in pages["/settings/branding"]
+    assert "mail.acme.test" in pages["/settings/email-templates"]
+    assert "Reset" in pages["/settings/email-templates"]  # a sample email
+    assert "0_10_" in pages["/settings/health"]  # the schema revision
+    for page in pages.values():
+        assert "never-shown" not in page
+        assert "Save" not in page
+        assert 'type="text"' not in page
+
+
+def test_settings_subpages_without_a_configuration_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NEOZEN_CONFIG", str(tmp_path / "missing.toml"))
+    app = create_admin_app(
+        AdminConfig(db_url="sqlite+aiosqlite:///:memory:", secret_key=SECRET_KEY)
+    )
+    with superadmin_client(app) as client:
+        page = client.get("/settings/branding").text
+
+    assert "could not be read" in page
 
 
 def _policy_rows(page: str) -> dict[str, str]:

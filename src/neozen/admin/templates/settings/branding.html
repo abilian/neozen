@@ -1,0 +1,28 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_macros.html" import panel, row, file_source %}
+
+{% block title %}Branding - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("Branding", subtitle="The names users see outside the applications' own pages. Read-only.", breadcrumbs=[{"label": "Settings", "href": "/settings"}, {"label": "Branding"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {{ file_source(file) }}
+    {% if file.config %}
+    {% call panel("Names") %}
+    <dl class="divide-y divide-gray-200">
+        {{ row("In authenticator apps (TOTP issuer)", file.config.totp.issuer) }}
+        {{ row("In passkey prompts", file.config.webauthn.rp_name) }}
+        {{ row("Passkey domain", file.config.webauthn.rp_id) }}
+        {{ row("Email sender name", file.config.email.from_name) }}
+        {{ row("Email sender address", file.config.email.from_address) }}
+    </dl>
+    {% endcall %}
+    {% endif %}
+    <p class="text-sm text-gray-600">The console itself has no branding settings, and the applications style their own pages.</p>
+</div>
+{% endblock %}
