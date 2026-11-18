@@ -1,26 +1,22 @@
 """Peewee repository implementation.
 
-Peewee is a synchronous ORM, so we wrap all database operations
-with asyncio.to_thread() to run them in a thread pool.
+Peewee is a synchronous ORM: each operation runs in a worker thread, on
+a connection opened and closed for it. So an in-memory SQLite database
+(`:memory:`) doesn't work here: each operation would get a new, empty one.
 """
 
 from __future__ import annotations
 
-import asyncio
 import typing
-from functools import partial
 
 import peewee
+from anyio import to_thread
 
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 
 
 class PeeweeRepository[Model: peewee.Model]:
-    """Repository implementation for Peewee models.
-
-    Implements RepositoryProtocol by wrapping Peewee's synchronous
-    operations in asyncio.to_thread() calls.
-    """
+    """Repository implementation for Peewee models (see the module's note)."""
 
     model_type: type[Model]
 
@@ -32,14 +28,25 @@ class PeeweeRepository[Model: peewee.Model]:
         """
         self.database = database
 
-    async def _run_sync(
-        self,
-        func: typing.Callable[..., typing.Any],
-        *args: typing.Any,
-        **kwargs: typing.Any,
-    ) -> typing.Any:
-        """Run a synchronous function in a thread pool."""
-        return await asyncio.to_thread(partial(func, *args, **kwargs))
+    async def _run_sync[R](self, func: typing.Callable[[], R]) -> R:
+        """Run `func` in a worker thread, on a connection opened for it.
+
+        Peewee's connections belong to a thread: one opened there and left
+        open would stay so as long as the thread.
+        """
+
+        def run() -> R:
+            with self.database.connection_context():
+                return func()
+
+        return await to_thread.run_sync(run)
+
+    def _select(self, filters: dict[str, typing.Any]) -> peewee.ModelSelect[Model]:
+        """The rows matching `filters`; a None value matches NULL."""
+        query = self.model_type.select()
+        for key, value in filters.items():
+            query = query.where(getattr(self.model_type, key) == value)
+        return query
 
     async def get_one_by(self, **filters: typing.Any) -> Model:
         """Get one model by filters, raises DoesNotExist if not found."""
@@ -62,11 +69,7 @@ class PeeweeRepository[Model: peewee.Model]:
         """Get multiple models by filters with pagination support."""
 
         def _get_many() -> list[Model]:
-            query = self.model_type.select()
-            if filters:
-                for key, value in filters.items():
-                    field = getattr(self.model_type, key)
-                    query = query.where(field == value)
+            query = self._select(filters)
             # In key order: pages neither repeat nor skip rows.
             query = query.order_by(self.model_type._meta.primary_key)
             if offset > 0:
@@ -81,11 +84,7 @@ class PeeweeRepository[Model: peewee.Model]:
         """Count models matching the given filters."""
 
         def _count() -> int:
-            query = self.model_type.select()
-            if filters:
-                for key, value in filters.items():
-                    field = getattr(self.model_type, key)
-                    query = query.where(field == value)
+            query = self._select(filters)
             return query.count()
 
         return await self._run_sync(_count)
@@ -94,11 +93,7 @@ class PeeweeRepository[Model: peewee.Model]:
         """Check if any model exists matching the given filters."""
 
         def _exists() -> bool:
-            query = self.model_type.select()
-            if filters:
-                for key, value in filters.items():
-                    field = getattr(self.model_type, key)
-                    query = query.where(field == value)
+            query = self._select(filters)
             return query.exists()
 
         return await self._run_sync(_exists)

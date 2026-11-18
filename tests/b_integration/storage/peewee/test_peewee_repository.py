@@ -262,3 +262,33 @@ class TestPeeweeRepositoryProtocol:
         await peewee_repository.delete(obj)
 
         assert await peewee_repository.count() == 1
+
+
+class _CountingDatabase(peewee.SqliteDatabase):
+    """Counts the connections it opens and closes."""
+
+    opened = closed = 0
+
+    def _connect(self):
+        type(self).opened += 1
+        return super()._connect()
+
+    def _close(self, conn):
+        type(self).closed += 1
+        return super()._close(conn)
+
+
+@pytest.mark.anyio
+async def test_every_connection_is_closed(tmp_path: Path) -> None:
+    """A worker thread's connection used to stay open for ever."""
+    db = _CountingDatabase(str(tmp_path / "count.db"))
+    _proxy_db.initialize(db)
+    with db.connection_context():
+        db.create_tables([SampleModel])
+    repository = SampleRepository(db)
+
+    for i in range(5):
+        await repository.create(id=str(i), name="x", value=i)
+    assert await repository.count(name="x") == 5
+
+    assert _CountingDatabase.opened == _CountingDatabase.closed

@@ -65,6 +65,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The Peewee repository left a connection open in every worker thread it used; each operation now opens and closes its own. An in-memory SQLite database, which got a different database per thread, is documented as unsupported
 - LDAP: a search the server failed read as "no such user", `count` and an unbounded `get_many_by` stopped at 1000 entries without saying so, and a `None` filter looked for the text "None". Failed or cut-off searches now raise `LDAPConnectionError`, and `None` matches an absent attribute
 - SCIM filters: `co`, `sw` and `ew` compared case-sensitively while `eq` didn't, and an attribute named like `nullable` or `trueValue` read as a literal. The parser's documentation no longer promises value paths (`emails[type eq "work"]`), which it refuses
 - The plain-SQL repository's `create` returned its arguments, not the stored row, so the database's defaults were missing from it
