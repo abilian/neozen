@@ -158,8 +158,20 @@ async def change_password(request: Request, service: AdminService) -> Response:
     admin = get_current_admin(request)
     assert admin is not None  # AdminAuthMiddleware lets no one else in
     subject = await service.subject_repo.get_one_by(id=admin.id)
+    # Counted with the sign-ins: a stolen session mustn't guess freely.
+    attempt = SignInAttempt.start(
+        request.app.state.login_limiter,
+        get_client_ip(request.scope),
+        admin.email.lower(),
+        action="admin_login",
+    )
+    if not (await attempt.check()).allowed:
+        flash(request, "Too many wrong passwords. Try again later.", "error")
+        return redirect("/account/password")
     current_password = form_data.get("current_password", "")
-    if not await _password_matches(current_password, subject.hashed_password):
+    matches = await _password_matches(current_password, subject.hashed_password)
+    await attempt.record(success=matches)
+    if not matches:
         flash(request, "The current password is wrong.", "error")
         return redirect("/account/password")
     try:

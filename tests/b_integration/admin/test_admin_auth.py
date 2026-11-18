@@ -49,6 +49,17 @@ def _create_subject(db_url: str, email: str, password: str, role: str) -> None:
     anyio.run(run)
 
 
+def _password_is(db_url: str, email: str, password: str) -> bool:
+    async def run() -> bool:
+        engine = create_async_engine(db_url)
+        async with async_sessionmaker(engine)() as session:
+            subject = await AdminService(session).subject_repo.get_one_by(email=email)
+        await engine.dispose()
+        return PasswordHash.recommended().verify(password, subject.hashed_password)
+
+    return anyio.run(run)
+
+
 def _login(client: TestClient, email: str, password: str) -> None:
     send_csrf_token(client)
     client.post(
@@ -322,6 +333,21 @@ class TestChangePassword:
 
 
 class TestLoginLimits:
+    def test_the_current_password_cant_be_guessed_either(self, db_url: str) -> None:
+        """A stolen console session could try passwords without limit."""
+        app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
+        with TestClient(app=app, base_url=BASE_URL) as client:
+            _create_subject(db_url, "a@example.com", "secret", "admin")
+            _login(client, "a@example.com", "secret")
+            for _ in range(LOGIN_LIMITS.max_attempts):
+                _change_password(client, "wrong", NEW_PASSWORD)
+
+            _change_password(client, "secret", NEW_PASSWORD)  # right, too late
+            page = client.get("/account/password").text
+
+        assert "Too many" in page
+        assert _password_is(db_url, "a@example.com", "secret")
+
     def test_repeated_failures_pause_sign_in(self, db_url: str) -> None:
         app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
         with TestClient(app=app, base_url=BASE_URL) as client:

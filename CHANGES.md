@@ -59,6 +59,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The admin console's change-password form checked the current password without a limit, so a stolen console session could guess it. It now counts with the sign-ins on that account
 - Starlette's `LoginRateLimitMiddleware` didn't count a sign-in whose handler raised, so a request that made it fail was a free guess
 - `logout_other_sessions()` with nobody signed in failed with an `AttributeError`; it now says it needs a signed-in user
 - Flask's `confirm_login` did nothing, so after the user gave their password again, `fresh_login_required` still sent them to sign in. It now replaces the session with a fresh one
