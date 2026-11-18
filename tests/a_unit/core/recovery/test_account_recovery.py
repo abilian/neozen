@@ -8,6 +8,11 @@ from typing import Any
 
 import pytest
 
+from neozen.core.factors.password_policy import (
+    PasswordPolicy,
+    PasswordPolicyValidator,
+    PasswordPolicyViolation,
+)
 from neozen.core.recovery import (
     AccountRecoveryConfig,
     AccountRecoveryService,
@@ -238,6 +243,9 @@ def recovery_service(
         password_changer=password_changer,
         token_hash_key="test-secret",
         sessions=sessions,
+        password_validator=PasswordPolicyValidator(
+            PasswordPolicy(require_uppercase=False, require_digit=False)
+        ),
         backup_code_checker=backup_code_checker,
     )
 
@@ -502,6 +510,28 @@ class TestCompleteRecovery:
         assert result is True
         assert password_changer.passwords.get("user-1") == "new-secure-password"
         assert sessions.revoked_for == ["user-1"]
+
+    @pytest.mark.anyio
+    async def test_a_refused_password_leaves_the_session_open(
+        self,
+        recovery_service: AccountRecoveryService,
+        session_repository: FakeRecoverySessionRepository,
+        password_changer: FakePasswordChanger,
+    ) -> None:
+        now = datetime.now(UTC)
+        session = await session_repository.create(
+            subject_id="user-1",
+            method=RecoveryMethod.EMAIL.value,
+            created_at=now,
+            expires_at=now + timedelta(hours=1),
+            verified_at=now,
+        )
+
+        with pytest.raises(PasswordPolicyViolation):
+            await recovery_service.complete_recovery(session.id, "short")
+
+        assert "user-1" not in password_changer.passwords
+        assert await recovery_service.complete_recovery(session.id, "long_enough")
 
     @pytest.mark.anyio
     async def test_complete_recovery_unverified(

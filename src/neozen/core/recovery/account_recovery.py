@@ -14,6 +14,7 @@ from typing import Any, Protocol
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.recovery.password_reset import (
     PasswordChanger,
+    PasswordValidator,
     RecoverableSubject,
     SessionRevoker,
     SubjectLookup as EmailSubjectLookup,
@@ -176,6 +177,7 @@ class AccountRecoveryService:
             password_changer=password_service,
             token_hash_key="secret",
             sessions=session_service,
+            password_validator=PasswordPolicyValidator(policy),
         )
 
         # Get available recovery options
@@ -210,6 +212,7 @@ class AccountRecoveryService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
+        password_validator: PasswordValidator,
         backup_code_checker: BackupCodeChecker | None = None,
         email_sender: EmailSender | None = None,
     ) -> None:
@@ -217,6 +220,7 @@ class AccountRecoveryService:
 
         `sessions` revokes the subject's sessions once its password is
         changed: whoever held the account keeps no way in.
+        `password_validator` holds the new password to the app's rules.
         """
         self.config = config
         self.subject_lookup = subject_lookup
@@ -225,6 +229,7 @@ class AccountRecoveryService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
+        self.password_validator = password_validator
         self.backup_code_checker = backup_code_checker
         self.email_sender = email_sender
 
@@ -479,6 +484,10 @@ class AccountRecoveryService:
 
         Returns:
             True if recovery completed successfully.
+
+        Raises:
+            PasswordPolicyViolation: If the new password breaks the rules;
+                the session stays open for another try.
         """
         session = await self.session_repository.get_by_id(session_id)
         if session is None:
@@ -497,7 +506,7 @@ class AccountRecoveryService:
         if session.completed_at:
             return False
 
-        # Change password
+        await self.password_validator.validate(new_password, session.subject_id)
         changed = await self.password_changer.change_password(
             session.subject_id,
             new_password,

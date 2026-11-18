@@ -8,6 +8,10 @@ from typing import Any
 
 import pytest
 
+from neozen.core.factors.password_policy import (
+    PasswordPolicy,
+    PasswordPolicyValidator,
+)
 from neozen.core.recovery.password_reset import (
     PasswordResetConfig,
     PasswordResetService,
@@ -178,6 +182,9 @@ class MockEmailSender:
         return True
 
 
+LENGTH_ONLY = PasswordPolicy(require_uppercase=False, require_digit=False)
+
+
 @pytest.fixture
 def config() -> PasswordResetConfig:
     """Create password reset config."""
@@ -236,6 +243,7 @@ def service(
         password_changer=password_changer,
         token_hash_key="test_secret_key",
         sessions=sessions,
+        password_validator=PasswordPolicyValidator(LENGTH_ONLY),
         email_sender=email_sender,
     )
 
@@ -338,6 +346,22 @@ class TestPasswordResetService:
         assert password_changer.passwords.get("user1") == "new_password123"
 
     @pytest.mark.anyio
+    async def test_a_refused_password_leaves_the_token_usable(
+        self,
+        service: PasswordResetService,
+        email_sender: MockEmailSender,
+        password_changer: MockPasswordChanger,
+    ) -> None:
+        await service.request_reset("user@example.com")
+        token = email_sender.sent_emails[0]["token"]
+
+        refused = await service.reset_password(token, "short")
+
+        assert refused.error_code == "weak_password"
+        assert "user1" not in password_changer.passwords
+        assert (await service.reset_password(token, "long_enough")).success
+
+    @pytest.mark.anyio
     async def test_reset_password_signs_the_subject_out(
         self,
         service: PasswordResetService,
@@ -407,6 +431,7 @@ class TestPasswordResetService:
             password_changer=password_changer,
             token_hash_key="test_secret",
             sessions=StubSessions(),
+            password_validator=PasswordPolicyValidator(LENGTH_ONLY),
         )
 
         # Create an already-expired token

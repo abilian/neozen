@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
+from neozen.core.factors.password_policy import PasswordPolicyViolation
 from neozen.core.utils import ensure_utc
 
 
@@ -146,6 +147,14 @@ class PasswordChanger(Protocol):
         ...
 
 
+class PasswordValidator(Protocol):
+    """The app's password rules: `PasswordPolicyValidator` is one."""
+
+    async def validate(self, password: str, subject_id: str | None = None) -> None:
+        """Raise `PasswordPolicyViolation` if `password` breaks the rules."""
+        ...
+
+
 class SessionRevoker(Protocol):
     """What a reset needs of sessions: `SessionService` is one."""
 
@@ -184,6 +193,7 @@ class PasswordResetService:
             password_changer=password_factor,
             token_hash_key="secret",
             sessions=session_service,
+            password_validator=PasswordPolicyValidator(policy),
         )
 
         # Request reset (always returns success to prevent enumeration)
@@ -205,6 +215,7 @@ class PasswordResetService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
+        password_validator: PasswordValidator,
         email_sender: EmailSender | None = None,
     ) -> None:
         """Initialize password reset service.
@@ -216,6 +227,7 @@ class PasswordResetService:
             password_changer: Service to change passwords.
             token_hash_key: Key for hashing tokens.
             sessions: Sessions to revoke once the password is reset.
+            password_validator: The rules a new password must meet.
             email_sender: Optional email sender for reset emails.
         """
         self.config = config
@@ -224,6 +236,7 @@ class PasswordResetService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
+        self.password_validator = password_validator
         self.email_sender = email_sender
 
     async def request_reset(
@@ -355,6 +368,16 @@ class PasswordResetService:
                 error_code="token_expired",
             )
 
+        # Before the claim: a refused password must not spend the link.
+        try:
+            await self.password_validator.validate(
+                new_password, token_record.subject_id
+            )
+        except PasswordPolicyViolation as e:
+            return PasswordResetResult(
+                success=False, message=str(e), error_code="weak_password"
+            )
+
         # Claim the token first: of two concurrent requests, one gets through.
         if not await self.token_repository.mark_used(token_record.id, now):
             return PasswordResetResult(
@@ -415,6 +438,7 @@ __all__ = [
     "PasswordResetService",
     "PasswordResetToken",
     "PasswordResetTokenRepository",
+    "PasswordValidator",
     "RecoverableSubject",
     "SessionRevoker",
     "SubjectLookup",
