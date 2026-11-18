@@ -524,6 +524,12 @@ def _add_data_command(subparsers: _Subparsers) -> None:
         default=10,
         help="Number of test users to create (default: 10)",
     )
+    data_populate.add_argument(
+        "--yes",
+        "-y",
+        action="store_true",
+        help="Don't ask first (the users' password is 'password123')",
+    )
     data_populate.set_defaults(func=data.populate)
 
 

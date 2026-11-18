@@ -36,17 +36,21 @@ def make_args(**kwargs: object) -> argparse.Namespace:
 
 
 class TestPopulate:
-    def test_populate_default_count(self, capsys: pytest.CaptureFixture[str]) -> None:
-        result = data.populate(make_args(count=10))
-        assert result == 0
-        captured = capsys.readouterr()
-        assert "Created 10 test users" in captured.out
-
     def test_populate_custom_count(self, capsys: pytest.CaptureFixture[str]) -> None:
-        result = data.populate(make_args(count=5))
-        assert result == 0
-        captured = capsys.readouterr()
-        assert "Created 5 test users" in captured.out
+        assert main(["data", "populate", "--count", "5", "--yes"]) == 0
+        assert "Created 5 test users" in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("answer", "status"), [("y", 0), ("", 1), ("n", 1)])
+    def test_it_asks_first(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str, status: int
+    ) -> None:
+        """Accounts with a known password: not in a database by mistake."""
+        monkeypatch.setattr("builtins.input", lambda _prompt: answer)
+
+        assert main(["data", "populate", "--count", "2"]) == status
+        assert len(_dump(tmp_path, "dump.json")["tables"]["subjects"]) == 2 * (
+            status == 0
+        )
 
 
 HASH = PasswordHash.recommended().hash("pw")

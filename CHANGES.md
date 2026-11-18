@@ -49,6 +49,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The group membership protocol's `get(group_id, subject_id)` is renamed `get_membership`: it clashed with the SQL repositories' `get(id)`. `Group`, `GroupMembership`, `Invitation` and `EmailOTPCode` are protocols with read-only attributes, and `GroupService` and `InvitationService` are generic over the store's models, so NeoZen's SQL models and an application's own satisfy them
 - The invitation repository protocol's `claim` is replaced by `settle(obj, status)`: a status set only while the invitation is pending, in one write
 - `neozen data dump` writes every NeoZen table (dump version 2), and `data restore` adds the rows a database lacks, in every table. Version 1 dumps still restore
+- `neozen data populate` asks before adding its `password123` accounts; `--yes` skips the question
 - `neozen.core.crypto.is_password_hash` and `neozen.core.factors.totp.is_usable_totp_secret` say whether NeoZen can use a stored hash or TOTP secret
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers

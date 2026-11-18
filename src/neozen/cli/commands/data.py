@@ -246,6 +246,14 @@ async def _populate_users(session: AsyncSession, count: int) -> int:
 def populate(args: argparse.Namespace) -> int:
     """Generate test data (fake users)."""
     count = args.count
+    if not args.yes:
+        answer = input(
+            f"Add {count} users with the password 'password123' to this "
+            "database? [y/N] "
+        )
+        if answer.strip().lower() not in {"y", "yes"}:
+            print("Nothing added.", file=sys.stderr)
+            return 1
 
     async def run(session: AsyncSession) -> int:
         created = await _populate_users(session, count)
