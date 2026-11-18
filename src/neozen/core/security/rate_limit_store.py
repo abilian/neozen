@@ -20,8 +20,9 @@ class RateLimitEntry:
     locked_until: datetime | None = None
 
 
-# How long an in-memory counter outlives a request, if nothing shortens it.
-_MAX_IDLE = timedelta(days=1)
+# How long an attempt is kept, if nothing shortens it: keys can be chosen
+# by an attacker (sprayed names, rotating addresses).
+MAX_IDLE = timedelta(days=1)
 
 
 class RateLimitStore(Protocol):
@@ -99,7 +100,7 @@ class InMemoryRateLimitStore:
 
         self._entries[key] = entry
         # Keys can be attacker-chosen: nothing stays forever.
-        self._expirations.setdefault(key, now + _MAX_IDLE)
+        self._expirations.setdefault(key, now + MAX_IDLE)
         return entry
 
     async def delete(self, key: str) -> None:

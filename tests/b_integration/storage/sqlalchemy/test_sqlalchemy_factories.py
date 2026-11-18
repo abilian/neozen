@@ -10,7 +10,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from neozen.core.authz.models import ScopeType
@@ -631,3 +631,38 @@ async def test_sql_lockout_outlasts_the_counting_window(session_factory) -> None
 
     # ...but the key stays locked.
     assert not (await limiter.check("k", increment=True)).allowed
+
+
+@pytest.mark.anyio
+async def test_sql_attempts_on_keys_nobody_revisits_go(session_factory) -> None:
+    """Keys can be attacker-chosen (sprayed names, rotating addresses)."""
+    store = SQLAlchemyRateLimitStore(session_factory)
+    await store.increment("sprayed")
+    async with session_factory() as session:
+        await session.execute(
+            update(LoginAttempt).values(timestamp=datetime.now(UTC) - timedelta(days=2))
+        )
+        await session.commit()
+
+    await store.increment("someone-else")
+
+    assert await store.get("sprayed") is None
+
+
+@pytest.mark.anyio
+async def test_sql_lock_holds_once_its_attempts_are_gone(session_factory) -> None:
+    limiter = RateLimiter(
+        RateLimitConfig(
+            max_attempts=2,
+            window=timedelta(minutes=1),
+            lockout_duration=timedelta(days=3),
+        ),
+        SQLAlchemyRateLimitStore(session_factory),
+    )
+    for _ in range(3):
+        await limiter.check("k", increment=True)
+    async with session_factory() as session:
+        await session.execute(delete(LoginAttempt))
+        await session.commit()
+
+    assert not (await limiter.check("k")).allowed

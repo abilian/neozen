@@ -46,6 +46,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The SQL rate limit store kept the attempts on a key nobody tried again for ever, so sprayed account names or rotating addresses filled `login_attempts`. Attempts older than a day are now deleted, with expired locks, and a lock holds once its attempts are gone
 - The social login examples passed a provider to `register_provider`, which takes a configuration, and the cheat sheet swapped the two repositories; they now use `register_provider_instance`, which keeps GitHub's primary-email lookup
 - `delete` on NeoZen's SQLAlchemy repositories failed on MySQL, which has no `DELETE … RETURNING`, and on an object read in another session
 - A plain admin could deactivate, delete, sign out or strip roles from a holder of a custom role granting `*:*`: the console protected only the role named `superuser`

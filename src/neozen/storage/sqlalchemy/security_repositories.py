@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from neozen.core.security.rate_limit_store import RateLimitEntry
+from neozen.core.security.rate_limit_store import MAX_IDLE, RateLimitEntry
 from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy.repositories import NeoZenRepository
 from neozen.storage.sqlalchemy.security_models import (
@@ -87,14 +87,12 @@ class SQLAlchemyRateLimitStore:
                 func.max(LoginAttempt.timestamp).label("last_attempt"),
             ).where(LoginAttempt.key == key)
 
-            result = await session.execute(stmt)
-            row = result.one_or_none()
-
-            if row is None or row.attempts == 0:
-                return None
-
+            row = (await session.execute(stmt)).one()
+            # A lock outlives its attempts: they may be purged first.
             lock = await session.get(RateLimitLock, key)
             locked_until = ensure_utc(lock.locked_until) if lock else None
+            if row.attempts == 0:
+                return RateLimitEntry(locked_until=locked_until) if lock else None
 
             return RateLimitEntry(
                 attempts=row.attempts,
@@ -134,6 +132,13 @@ class SQLAlchemyRateLimitStore:
                 timestamp=now,
             )
             session.add(attempt)
+            # Nothing else deletes the attempts on a key nobody tries again.
+            await session.execute(
+                delete(LoginAttempt).where(LoginAttempt.timestamp < now - MAX_IDLE)
+            )
+            await session.execute(
+                delete(RateLimitLock).where(RateLimitLock.locked_until < now)
+            )
             await session.commit()
 
             # Get updated count
