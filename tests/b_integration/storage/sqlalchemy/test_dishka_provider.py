@@ -210,3 +210,17 @@ async def test_provider_from_config_applies_engine_settings(tmp_path: Path) -> N
         assert engine.pool.size() == 3
     finally:
         await container.close()
+
+
+async def test_delete_takes_an_object_read_in_another_session(db_url: str) -> None:
+    async with make_container(db_url) as container:
+        async with container() as setup:
+            subjects = await setup.get(RepositoryProtocol[Subject])
+            alice = await subjects.create(id="s9", email="alice@example.com")
+            await (await setup.get(AsyncSession)).commit()
+
+        async with container() as request:
+            subjects = await request.get(RepositoryProtocol[Subject])
+            await subjects.delete(alice)
+
+            assert not await subjects.get_many_by(id="s9")

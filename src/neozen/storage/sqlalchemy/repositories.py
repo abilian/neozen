@@ -137,17 +137,20 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
         Raises DoesNotExist if the row was already gone, e.g. deleted by a
         concurrent transaction.
         """
-        mapper = class_mapper(self.model_type)
         statement = (
             sqlalchemy
             .delete(self.model_type)
             .where(*self._primary_key_is(obj))
-            .returning(*mapper.primary_key)
+            .execution_options(synchronize_session=False)
         )
-        result = await self.session.execute(statement)
-        if result.first() is None:
+        # The row count, not RETURNING: MySQL has no DELETE ... RETURNING.
+        result = typing.cast(
+            "CursorResult[typing.Any]", await self.session.execute(statement)
+        )
+        if result.rowcount != 1:
             raise DoesNotExist
-        self.session.expunge(obj)
+        if obj in self.session:  # it may come from another session
+            self.session.expunge(obj)
 
 
 class SubjectRepository(NeoZenRepository[Subject]):
