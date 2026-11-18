@@ -20,7 +20,16 @@ from datetime import UTC, datetime
 from typing import Any
 
 from advanced_alchemy.base import AuditColumns
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
@@ -300,6 +309,11 @@ class SocialAccount(AuditColumns, Base):
     """
 
     __tablename__ = "social_accounts"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_id", "provider_user_id", name="uq_social_accounts_provider_user"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     subject_id: Mapped[str] = mapped_column(
@@ -456,6 +470,9 @@ class GroupMembership(Base):
     """
 
     __tablename__ = "group_memberships"
+    __table_args__ = (
+        UniqueConstraint("group_id", "subject_id", name="uq_group_memberships_member"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     group_id: Mapped[str] = mapped_column(

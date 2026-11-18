@@ -20,6 +20,8 @@ import anyio
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import (
     Column,
@@ -334,3 +336,57 @@ def test_upgrade_adds_a_missing_column(
     command.downgrade(alembic_cfg, previous)
 
     assert column not in {c["name"] for c in inspect(engine).get_columns(table)}
+
+
+def _unique_constraints(url: str, table: str) -> set[str | None]:
+    return {c["name"] for c in inspect(_engine(url)).get_unique_constraints(table)}
+
+
+def _without_link_constraints(url: str, cfg: Config) -> None:
+    """A database from before the constraints: the baseline would create them."""
+    command.upgrade(cfg, "head")
+    with _engine(url).begin() as conn:
+        operations = Operations(MigrationContext.configure(conn))
+        for table, name in [
+            ("social_accounts", "uq_social_accounts_provider_user"),
+            ("group_memberships", "uq_group_memberships_member"),
+        ]:
+            with operations.batch_alter_table(table) as batch:
+                batch.drop_constraint(name, type_="unique")
+    command.stamp(cfg, "0_10_oauth_code_used_at")
+
+
+def test_upgrade_makes_social_accounts_and_memberships_unique(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    _without_link_constraints(alembic_db_url, alembic_cfg)
+
+    command.upgrade(alembic_cfg, "head")
+
+    assert "uq_social_accounts_provider_user" in _unique_constraints(
+        alembic_db_url, "social_accounts"
+    )
+    assert "uq_group_memberships_member" in _unique_constraints(
+        alembic_db_url, "group_memberships"
+    )
+
+
+def test_upgrade_stops_on_duplicate_social_accounts(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    _without_link_constraints(alembic_db_url, alembic_cfg)
+    _add_subjects(alembic_db_url, "alice@example.com")
+    with _engine(alembic_db_url).begin() as conn:
+        for row_id in ("a1", "a2"):
+            conn.execute(
+                text(
+                    "INSERT INTO social_accounts (id, subject_id, provider_id, "
+                    "provider_user_id, created_at, updated_at) VALUES (:id, 's0', "
+                    "'github', '1234', '2026-01-01', '2026-01-01')"
+                ),
+                {"id": row_id},
+            )
+
+    with pytest.raises(RuntimeError, match="github 1234"):
+        command.upgrade(alembic_cfg, "head")
+    assert _revision(alembic_db_url) == "0_10_oauth_code_used_at"
