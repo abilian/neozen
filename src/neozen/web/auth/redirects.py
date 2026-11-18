@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 
 def local_path(url: str | None) -> str | None:
     """`url` if it is a path on this site, else None (no open redirect).
 
-    Check `next` with this before redirecting to it after sign-in.
+    Check `next` with this before redirecting to it after sign-in. Control
+    characters are refused: browsers drop tabs and newlines from a
+    Location, so `/\\t/evil.test` would become `//evil.test`.
     """
     if not url or not url.startswith("/") or url.startswith(("//", "/\\")):
+        return None
+    if any(ord(char) < 0x20 or char == "\x7f" for char in url):
+        return None
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc:
         return None
     return url
 

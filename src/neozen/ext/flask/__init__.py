@@ -69,7 +69,12 @@ from .helpers import (
 )
 from .mixins import AnonymousUser, UserMixin
 from .oauth import create_oauth_blueprint
-from .rate_limit import FlaskRateLimitMiddleware, get_client_ip, rate_limit
+from .rate_limit import (
+    FlaskRateLimitMiddleware,
+    get_client_ip,
+    rate_limit,
+    report_login,
+)
 from .signals import user_logged_in, user_logged_out
 
 __all__ = [
@@ -101,6 +106,7 @@ __all__ = [
     "FlaskRateLimitMiddleware",
     "get_client_ip",
     "rate_limit",
+    "report_login",
     # Signals
     "user_logged_in",
     "user_logged_out",

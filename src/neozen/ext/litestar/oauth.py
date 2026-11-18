@@ -34,25 +34,22 @@ from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.web.auth.redirects import login_url_with_next
-from neozen.web.oauth import (
-    AuthorizationEndpoint,
-    IntrospectionEndpoint,
-    RevocationEndpoint,
-    TokenEndpoint,
-    parse_basic_auth,
-)
+from neozen.web.oauth import AuthorizationEndpoint, parse_basic_auth
 from neozen.web.oauth.http import (
     CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
+    FormReply,
     HttpReply,
     LoginNeeded,
+    OAuthEndpoints,
     Transaction,
     authorize_outcome,
     consent_page_missing,
     current_subject,
     in_transaction,
     introspection_reply,
+    oauth_endpoints,
     revocation_reply,
     token_reply,
 )
@@ -69,13 +66,6 @@ def _json_response(content: dict, status_code: int = 200) -> Response:
     )
 
 
-def _error_response(error: str, description: str | None, status_code: int) -> Response:
-    """Create an OAuth error response."""
-    return _json_response(
-        {"error": error, "error_description": description}, status_code
-    )
-
-
 def _response(reply: HttpReply) -> Response:
     if reply.body is None:
         return Response(content=None, status_code=reply.status, headers=reply.headers)
@@ -84,59 +74,18 @@ def _response(reply: HttpReply) -> Response:
     return response
 
 
-def _create_token_handler(
-    token_ep: TokenEndpoint, transaction: Transaction
+def _form_handler(
+    path: str, reply: FormReply, endpoints: OAuthEndpoints
 ) -> typing.Callable:
-    """Create the token endpoint handler."""
+    """A token, introspection or revocation handler: the form, then `reply`."""
 
-    @post("/token", exclude_from_csrf=True)
-    async def token_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Endpoint."""
+    @post(path, exclude_from_csrf=True)
+    async def handler(request: Request) -> Response:
         form = await request.form()
         auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(transaction, token_reply(token_ep, form, auth))
-        )
+        return _response(await reply(endpoints, form, auth))
 
-    return token_handler
-
-
-def _create_introspect_handler(
-    introspection_ep: IntrospectionEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the introspection endpoint handler."""
-
-    @post("/introspect", exclude_from_csrf=True)
-    async def introspect_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Introspection Endpoint (RFC 7662)."""
-        form = await request.form()
-        auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(
-                transaction, introspection_reply(introspection_ep, form, auth)
-            )
-        )
-
-    return introspect_handler
-
-
-def _create_revoke_handler(
-    revocation_ep: RevocationEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the revocation endpoint handler."""
-
-    @post("/revoke", exclude_from_csrf=True)
-    async def revoke_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Revocation Endpoint (RFC 7009)."""
-        form = await request.form()
-        auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(
-                transaction, revocation_reply(revocation_ep, form, auth)
-            )
-        )
-
-    return revoke_handler
+    return handler
 
 
 LoginRedirect = typing.Callable[[Request, dict[str, typing.Any]], Response]
@@ -169,7 +118,9 @@ def _create_authorize_handler(
         subject = await current_subject(get_current_subject, request)
         response = await in_transaction(
             transaction,
-            authorization_endpoint.handle_authorization_request(payload, subject),
+            lambda: authorization_endpoint.handle_authorization_request(
+                payload, subject
+            ),
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
@@ -202,7 +153,8 @@ def _create_authorize_consent_handler(
             return _response(NOT_SIGNED_IN)
         form = await request.form()
         response = await in_transaction(
-            transaction, authorization_endpoint.handle_consent(dict(form), subject)
+            transaction,
+            lambda: authorization_endpoint.handle_consent(dict(form), subject),
         )
         match authorize_outcome(response):
             case str(url):
@@ -263,25 +215,17 @@ def create_oauth_router[
     Returns:
         Litestar Router with OAuth endpoints.
     """
-    # Create endpoint adapters
-    token_ep = TokenEndpoint(
-        token_service,
+    endpoints = oauth_endpoints(
         client_service,
+        token_service,
+        transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
     )
-    introspection_ep = IntrospectionEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-    revocation_ep = RevocationEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-
-    # Build route handlers list
     route_handlers: list[typing.Any] = [
-        _create_token_handler(token_ep, transaction),
-        _create_introspect_handler(introspection_ep, transaction),
-        _create_revoke_handler(revocation_ep, transaction),
+        _form_handler("/token", token_reply, endpoints),
+        _form_handler("/introspect", introspection_reply, endpoints),
+        _form_handler("/revoke", revocation_reply, endpoints),
     ]
 
     # Add authorization handlers if provided

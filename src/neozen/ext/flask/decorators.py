@@ -12,17 +12,19 @@ from functools import wraps
 from flask import abort, g, jsonify
 
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
-from neozen.web.auth.permissions import check_user_permissions
+from neozen.web.auth.permissions import holds_any_role, missing_permission
 from neozen.web.auth.responses import unauthorized_body
 
 from .extension import _get_neozen
-from .helpers import current_user, has_permission, has_role
+from .helpers import _get_current_user, _subject_roles, current_user
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import timedelta
 
     from flask.typing import ResponseReturnValue
+
+    from neozen.core.authz.models import Role
 
     type Refusal = Callable[[], ResponseReturnValue | None]
 
@@ -50,6 +52,11 @@ def _guard[V: Callable[..., typing.Any]](view: V, refusal: Refusal) -> V:
 
 def _signed_in() -> bool:
     return bool(getattr(current_user, "is_authenticated", False))
+
+
+def _held_roles() -> list[Role] | None:
+    """The subject's roles from the role service, or None without one."""
+    return _subject_roles() if _get_neozen().role_service is not None else None
 
 
 def _turn_away(*, redirect: bool) -> ResponseReturnValue:
@@ -124,9 +131,9 @@ def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V
     """Decorator to require at least one of ``roles``.
 
     With the extension's ``role_service``, the roles are the signed-in
-    subject's in NeoZen; without it, the user object's `roles` attribute,
-    listing role names. A user without them gets the app's 403
-    (``abort(403)``).
+    subject's in NeoZen; without it, the user object's `has_role` method or
+    `roles` attribute, listing role names. A user without them gets the
+    app's 403 (``abort(403)``).
 
     Example:
         @app.route("/admin")
@@ -138,11 +145,7 @@ def roles_required[V: Callable[..., typing.Any]](*roles: str) -> Callable[[V], V
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
             return _turn_away(redirect=True)
-        if _get_neozen().role_service is not None:
-            allowed = any(has_role(role) for role in roles)
-        else:
-            allowed = any(role in getattr(current_user, "roles", []) for role in roles)
-        if not allowed:
+        if not holds_any_role(_held_roles(), _get_current_user(), roles):
             abort(403)
         return None
 
@@ -174,11 +177,7 @@ def permissions_required[V: Callable[..., typing.Any]](
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
             return _turn_away(redirect=True)
-        if _get_neozen().role_service is not None:
-            allowed = all(has_permission(p) for p in permissions)
-        else:
-            allowed = check_user_permissions(current_user, permissions) is None
-        if not allowed:
+        if missing_permission(_held_roles(), _get_current_user(), permissions):
             abort(403)
         return None
 

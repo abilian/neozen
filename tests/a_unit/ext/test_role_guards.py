@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,13 +37,15 @@ from neozen.ext.starlette.rate_limit import LoginRateLimitMiddleware, report_log
 
 COOKIE = {"neozen_session": "good"}
 FRAMEWORKS = ["starlette", "litestar"]
+# The NeoZen subject signed in; the app's own user has another id.
+SUBJECT_ID = "s1"
 
 
 class StubSessions:
     async def validate_session(self, token: str, **_: Any) -> Any:
         if token != "good":
             raise SessionNotFoundError
-        return SimpleNamespace(subject_id="u1")
+        return SimpleNamespace(subject_id=SUBJECT_ID)
 
 
 @dataclass
@@ -53,11 +56,23 @@ class HostUser:
 
 
 @dataclass
+class PolicyUser:
+    """A host user answering role questions itself, with no `roles` list."""
+
+    id: str = "u1"
+
+    def has_role(self, name: str) -> bool:
+        return name == "editor"
+
+
+@dataclass
 class StubRoles:
+    """The roles of subject `SUBJECT_ID`; nobody else holds any."""
+
     held: list[Role]
 
     async def get_roles(self, subject_id: str) -> list[Role]:
-        return self.held
+        return self.held if subject_id == SUBJECT_ID else []
 
 
 def _role(name: str, *permissions: str) -> Role:
@@ -80,8 +95,11 @@ def _starlette(user: HostUser | None, role_service: Any) -> StarletteClient:
 
     routes = [
         Route("/login-only", login_required(ok)),
-        Route("/role", roles_required("editor")(ok)),
-        Route("/permission", permissions_required("post:read")(ok)),
+        Route("/role", roles_required("editor", redirect_url="/login")(ok)),
+        Route(
+            "/permission",
+            permissions_required("post:read", redirect_url="/login")(ok),
+        ),
     ]
     app = Starlette(
         routes=routes, middleware=[Middleware(NeoZenMiddleware, backend=backend)]
@@ -112,18 +130,27 @@ def _litestar(user: HostUser | None, role_service: Any) -> LitestarClient:
     return LitestarClient(app)
 
 
-def _status(framework: str, path: str, user: Any, roles: Any = None) -> int:
+def _get(framework: str, path: str, user: Any, roles: Any = None) -> Any:
     make = _starlette if framework == "starlette" else _litestar
     with make(user, roles) as client:
         client.cookies.update(COOKIE)
-        return client.get(path, follow_redirects=False).status_code
+        return client.get(path, follow_redirects=False)
+
+
+def _status(framework: str, path: str, user: Any, roles: Any = None) -> int:
+    return _get(framework, path, user, roles).status_code
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
 @pytest.mark.parametrize("path", ["/role", "/permission"])
 class TestWithoutARoleService:
-    def test_nobody_signed_in_is_refused(self, framework: str, path: str) -> None:
-        assert _status(framework, path, None) == 401
+    def test_nobody_signed_in_is_sent_to_sign_in(
+        self, framework: str, path: str
+    ) -> None:
+        response = _get(framework, path, None)
+
+        assert response.status_code in {302, 303}
+        assert response.headers["location"] == f"/login?next=%2F{path[1:]}"
 
     def test_user_without_the_grant_is_forbidden(
         self, framework: str, path: str
@@ -133,6 +160,11 @@ class TestWithoutARoleService:
     def test_user_with_the_grant_gets_in(self, framework: str, path: str) -> None:
         user = HostUser(roles=["editor"], permissions=["post:read"])
         assert _status(framework, path, user) == 200
+
+
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+def test_a_users_own_has_role_is_asked(framework: str) -> None:
+    assert _status(framework, "/role", PolicyUser()) == 200
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
@@ -179,3 +211,47 @@ class TestLoginRateLimitMiddleware:
         with self._client(report=True) as client:
             statuses = [client.post("/login").status_code for _ in range(5)]
         assert statuses == [200] * 5
+
+
+def test_the_login_middleware_needs_the_ip_dimension() -> None:
+    config = RateLimitConfig(by_ip=False)
+    limiter = RateLimiter(config, InMemoryRateLimitStore())
+    app = Starlette(middleware=[Middleware(LoginRateLimitMiddleware, limiter=limiter)])
+
+    with pytest.raises(ValueError, match="by_ip"), StarletteClient(app):
+        pass
+
+
+@pytest.mark.parametrize(("minutes_ago", "status"), [(1, 200), (60, 303)])
+def test_starlette_fresh_login_depends_on_the_session_age(
+    minutes_ago: int, status: int
+) -> None:
+    from neozen.ext.starlette import fresh_login_required  # noqa: PLC0415
+
+    started = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+
+    class Sessions:
+        async def validate_session(self, token: str, **_: Any) -> Any:
+            return SimpleNamespace(subject_id=SUBJECT_ID, created_at=started)
+
+    async def load(_: str) -> HostUser:
+        return HostUser()
+
+    async def ok(request: Request) -> Response:
+        return JSONResponse({})
+
+    backend = NeoZenBackend(
+        session_service=Sessions(),  # type: ignore[arg-type]
+        subject_loader=load,  # type: ignore[arg-type]
+        cookie_secure=False,
+    )
+    app = Starlette(
+        routes=[Route("/sensitive", fresh_login_required(redirect_url="/login")(ok))],
+        middleware=[Middleware(NeoZenMiddleware, backend=backend)],
+    )
+    with StarletteClient(app) as client:
+        client.cookies.update(COOKIE)
+        response = client.get("/sensitive", follow_redirects=False)
+    assert response.status_code == status
+    if status == 303:
+        assert response.headers["location"] == "/login?next=%2Fsensitive"

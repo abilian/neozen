@@ -303,15 +303,10 @@ class AuthorizationEndpoint[
                 "invalid_request",
                 "prompt=none can't be combined with other values.",
             )
-        if subject is None:
-            if silent:
-                return self._error_response(
-                    redirect_uri, request.state, "login_required", "Not signed in."
-                )
-            return AuthorizationResponse(requires_login=True, consent_data=consent_data)
-
         # A relying party asking to re-authenticate must not get the existing
-        # session with no signal that it wasn't.
+        # session with no signal that it wasn't. Refused before sending an
+        # anonymous visitor to sign in: back with the same query, they'd be
+        # refused here anyway.
         if "login" in prompts or request.max_age is not None:
             return self._error_response(
                 redirect_uri,
@@ -319,6 +314,13 @@ class AuthorizationEndpoint[
                 "login_required",
                 "Re-authentication on request is not supported.",
             )
+
+        if subject is None:
+            if silent:
+                return self._error_response(
+                    redirect_uri, request.state, "login_required", "Not signed in."
+                )
+            return AuthorizationResponse(requires_login=True, consent_data=consent_data)
 
         response = await self._handle_grant_check(
             client,

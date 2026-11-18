@@ -10,11 +10,14 @@ from litestar.exceptions import NotAuthorizedException, PermissionDeniedExceptio
 from litestar.handlers import BaseRouteHandler
 
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
+from neozen.web.auth.permissions import holds_any_role, missing_permission
 from neozen.web.auth.redirects import login_url_with_next
 
 from .helpers import get_config, get_current_user
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.models import Role
+
     from .config import NeoZenConfig
 
 
@@ -185,6 +188,14 @@ def login_required(
     return LoginRequiredGuard(redirect=redirect, scopes=scopes)
 
 
+async def _subject_roles(
+    connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+) -> list[Role] | None:
+    """The signed-in subject's roles, or None without a role service."""
+    session = connection.scope.get("state", {}).get("neozen_session")
+    return await get_config(connection).subject_roles(session)
+
+
 class PermissionDeniedError(PermissionDeniedException):
     """Exception raised when a permission check fails.
 
@@ -201,11 +212,11 @@ class PermissionDeniedError(PermissionDeniedException):
         self.permission = permission
 
 
-class RolesRequiredGuard:
+class RolesRequiredGuard(LoginRequiredGuard):
     """Guard that requires specific roles.
 
-    Checks if the user has at least one of the specified roles.
-    Requires authentication middleware to populate the session.
+    Checks if the user has at least one of the specified roles. A visitor
+    who isn't signed in is sent to sign in, as by `LoginRequiredGuard`.
 
     Example:
         @get("/admin", guards=[RolesRequiredGuard("admin", "superuser")])
@@ -215,12 +226,15 @@ class RolesRequiredGuard:
 
     __slots__ = ("roles",)
 
-    def __init__(self, *roles: str) -> None:
+    def __init__(self, *roles: str, redirect: bool = True) -> None:
         """Initialize guard.
 
         Args:
             *roles: Role names - user must have at least one of these
+            redirect: Send a visitor who isn't signed in to the login page
+                (default), or answer 401
         """
+        super().__init__(redirect=redirect)
         self.roles = roles
 
     async def __call__(
@@ -240,21 +254,21 @@ class RolesRequiredGuard:
         """
         user = await get_current_user(connection)
         if user is None:
-            raise AuthenticationRequiredError(detail="Authentication required")
+            raise self._refusal(connection)
 
-        # Check roles
-        if not await get_config(connection).has_any_role(user, self.roles):
+        held = await _subject_roles(connection)
+        if not holds_any_role(held, user, self.roles):
             raise PermissionDeniedError(
                 permission=f"roles:{','.join(self.roles)}",
                 detail="Insufficient permissions",
             )
 
 
-class PermissionsRequiredGuard:
+class PermissionsRequiredGuard(LoginRequiredGuard):
     """Guard that requires specific permissions.
 
-    Checks if the user has all of the specified permissions.
-    Requires authentication middleware to populate the session.
+    Checks if the user has all of the specified permissions. A visitor
+    who isn't signed in is sent to sign in, as by `LoginRequiredGuard`.
 
     Permission format: "resource:action" or "resource:action:scope"
     Examples: "user:read", "post:delete:own", "*:*" (superuser)
@@ -271,12 +285,15 @@ class PermissionsRequiredGuard:
 
     __slots__ = ("permissions",)
 
-    def __init__(self, *permissions: str) -> None:
+    def __init__(self, *permissions: str, redirect: bool = True) -> None:
         """Initialize guard.
 
         Args:
             *permissions: Permission strings - user must have ALL of these
+            redirect: Send a visitor who isn't signed in to the login page
+                (default), or answer 401
         """
+        super().__init__(redirect=redirect)
         self.permissions = permissions
 
     async def __call__(
@@ -296,12 +313,10 @@ class PermissionsRequiredGuard:
         """
         user = await get_current_user(connection)
         if user is None:
-            raise AuthenticationRequiredError(detail="Authentication required")
+            raise self._refusal(connection)
 
-        # Check permissions
-        missing = await get_config(connection).missing_permission(
-            user, self.permissions
-        )
+        held = await _subject_roles(connection)
+        missing = missing_permission(held, user, self.permissions)
         if missing:
             raise PermissionDeniedError(
                 permission=missing,
@@ -309,13 +324,15 @@ class PermissionsRequiredGuard:
             )
 
 
-def roles_required(*roles: str) -> RolesRequiredGuard:
+def roles_required(*roles: str, redirect: bool = True) -> RolesRequiredGuard:
     """Create a roles required guard.
 
     Convenience function to create a RolesRequiredGuard.
 
     Args:
         *roles: Role names - user must have at least one of these
+        redirect: Send an anonymous visitor to sign in; False for an API,
+            which then gets a 401.
 
     Returns:
         A RolesRequiredGuard instance
@@ -325,16 +342,20 @@ def roles_required(*roles: str) -> RolesRequiredGuard:
         async def admin_panel(current_user: CurrentUser) -> Template:
             return Template("admin.html", context={"user": current_user})
     """
-    return RolesRequiredGuard(*roles)
+    return RolesRequiredGuard(*roles, redirect=redirect)
 
 
-def permissions_required(*permissions: str) -> PermissionsRequiredGuard:
+def permissions_required(
+    *permissions: str, redirect: bool = True
+) -> PermissionsRequiredGuard:
     """Create a permissions required guard.
 
     Convenience function to create a PermissionsRequiredGuard.
 
     Args:
         *permissions: Permission strings - user must have ALL of these
+        redirect: Send an anonymous visitor to sign in; False for an API,
+            which then gets a 401.
 
     Returns:
         A PermissionsRequiredGuard instance
@@ -344,7 +365,7 @@ def permissions_required(*permissions: str) -> PermissionsRequiredGuard:
         async def list_users(current_user: CurrentUser) -> list[dict]:
             return [...]
     """
-    return PermissionsRequiredGuard(*permissions)
+    return PermissionsRequiredGuard(*permissions, redirect=redirect)
 
 
 __all__ = [

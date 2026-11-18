@@ -11,7 +11,18 @@ from neozen.web.auth.redirects import local_path, login_url_with_next
 
 @pytest.mark.parametrize(
     "url",
-    ["https://evil.test", "//evil.test", "/\\evil.test", "evil.test", "", None],
+    [
+        "https://evil.test",
+        "//evil.test",
+        "/\\evil.test",
+        "/\t/evil.test",
+        "/\n/evil.test",
+        "/\r/evil.test",
+        "/ok\x7f",
+        "evil.test",
+        "",
+        None,
+    ],
 )
 def test_only_paths_on_this_site_pass(url: str | None) -> None:
     assert local_path(url) is None

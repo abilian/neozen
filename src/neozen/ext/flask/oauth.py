@@ -47,24 +47,21 @@ from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.core.sync import run_sync
 from neozen.web.auth.redirects import login_url_with_next
-from neozen.web.oauth import (
-    AuthorizationEndpoint,
-    IntrospectionEndpoint,
-    RevocationEndpoint,
-    TokenEndpoint,
-    parse_basic_auth,
-)
+from neozen.web.oauth import AuthorizationEndpoint, parse_basic_auth
 from neozen.web.oauth.http import (
     CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
+    FormReply,
     HttpReply,
     LoginNeeded,
+    OAuthEndpoints,
     Transaction,
     authorize_outcome,
     consent_page_missing,
     in_transaction,
     introspection_reply,
+    oauth_endpoints,
     revocation_reply,
     token_reply,
 )
@@ -75,6 +72,10 @@ ResponseValue = (
     Response | WerkzeugResponse | tuple[Response, int] | tuple[str, int] | str
 )
 
+# Where to send a visitor who isn't signed in, given the authorization
+# params; the request is Flask's `request`.
+type LoginRedirect = typing.Callable[[dict[str, typing.Any]], ResponseValue]
+
 
 def _response(reply: HttpReply) -> Response:
     response = jsonify(reply.body) if reply.body is not None else Response()
@@ -83,41 +84,24 @@ def _response(reply: HttpReply) -> Response:
     return response
 
 
-def _create_token_handler(
-    token_ep: TokenEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the token endpoint handler."""
+def _form_handler(reply: FormReply, endpoints: OAuthEndpoints) -> typing.Callable:
+    """A token, introspection or revocation view: the form, then `reply`."""
 
-    def token() -> ResponseValue:
-        """OAuth 2.1 Token Endpoint."""
+    def view() -> ResponseValue:
         auth = request.headers.get("Authorization")
-        return _response(
-            run_sync(
-                in_transaction(transaction, token_reply(token_ep, request.form, auth))
-            )
-        )
+        return _response(run_sync(reply(endpoints, request.form, auth)))
 
-    return token
+    return view
 
 
-def _create_introspect_handler(
-    introspection_ep: IntrospectionEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the introspection endpoint handler."""
+def _next_login_redirect(login_url: str) -> LoginRedirect:
+    """Default: redirect to `login_url`, with a `next` back to this request."""
 
-    def introspect() -> ResponseValue:
-        """OAuth 2.1 Token Introspection Endpoint (RFC 7662)."""
-        auth = request.headers.get("Authorization")
-        return _response(
-            run_sync(
-                in_transaction(
-                    transaction,
-                    introspection_reply(introspection_ep, request.form, auth),
-                )
-            )
-        )
+    def to_login(params: dict[str, typing.Any]) -> ResponseValue:
+        query = request.query_string.decode()
+        return redirect(login_url_with_next(login_url, request.path, query))
 
-    return introspect
+    return to_login
 
 
 def _signed_in(
@@ -137,29 +121,10 @@ def _signed_in(
     return subject or None
 
 
-def _create_revoke_handler(
-    revocation_ep: RevocationEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the revocation endpoint handler."""
-
-    def revoke() -> ResponseValue:
-        """OAuth 2.1 Token Revocation Endpoint (RFC 7009)."""
-        auth = request.headers.get("Authorization")
-        return _response(
-            run_sync(
-                in_transaction(
-                    transaction, revocation_reply(revocation_ep, request.form, auth)
-                )
-            )
-        )
-
-    return revoke
-
-
 def _create_authorize_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: typing.Callable[[], typing.Any] | None,
-    login_url: str,
+    login_redirect: LoginRedirect,
     consent_template: str | None,
     transaction: Transaction,
 ) -> typing.Callable:
@@ -172,13 +137,14 @@ def _create_authorize_handler(
         response = run_sync(
             in_transaction(
                 transaction,
-                authorization_endpoint.handle_authorization_request(payload, subject),
+                lambda: authorization_endpoint.handle_authorization_request(
+                    payload, subject
+                ),
             )
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            query = request.query_string.decode()
-            return redirect(login_url_with_next(login_url, request.path, query))
+            return login_redirect(payload)
         if isinstance(outcome, ConsentNeeded):
             if consent_template is None:
                 return _response(consent_page_missing(outcome.data))
@@ -206,10 +172,11 @@ def _create_authorize_consent_handler(
         subject = _signed_in(get_current_subject)
         if not subject:
             return _response(NOT_SIGNED_IN)
+        form = dict(request.form)
         response = run_sync(
             in_transaction(
                 transaction,
-                authorization_endpoint.handle_consent(dict(request.form), subject),
+                lambda: authorization_endpoint.handle_consent(form, subject),
             )
         )
         match authorize_outcome(response):
@@ -237,6 +204,7 @@ def create_oauth_blueprint[
     transaction: Transaction,
     get_current_subject: typing.Callable[[], typing.Any] | None = None,
     login_url: str = "/login",
+    login_redirect: LoginRedirect | None = None,
     consent_template: str | None = None,
     id_token_generator: IDTokenGenerator | None = None,
     claims_provider: ClaimsProvider | None = None,
@@ -255,7 +223,11 @@ def create_oauth_blueprint[
             `id_token` for requests with the `openid` scope.
         claims_provider: Claims for the ID token.
         get_current_subject: Function to get the current authenticated subject.
-        login_url: URL to redirect unauthenticated users.
+        login_url: URL to redirect unauthenticated users (used by the
+            default `login_redirect`).
+        login_redirect: `(authorization_params) -> response`, called in
+            the request when nobody is signed in. The default redirects to
+            `login_url` with a `next` back to the authorization request.
         consent_template: Template for the consent page. Without one, the
             consent data is returned as JSON with a 403.
 
@@ -276,28 +248,19 @@ def create_oauth_blueprint[
 
     bp.record_once(exempt_from_csrf)
 
-    # Create endpoint adapters
-    token_ep = TokenEndpoint(
-        token_service,
+    endpoints = oauth_endpoints(
         client_service,
+        token_service,
+        transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
     )
-    introspection_ep = IntrospectionEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-    revocation_ep = RevocationEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-
-    # Register core endpoints
-    bp.route("/token", methods=["POST"])(_create_token_handler(token_ep, transaction))
-    bp.route("/introspect", methods=["POST"])(
-        _create_introspect_handler(introspection_ep, transaction)
-    )
-    bp.route("/revoke", methods=["POST"])(
-        _create_revoke_handler(revocation_ep, transaction)
-    )
+    for name, path, reply in [
+        ("token", "/token", token_reply),
+        ("introspect", "/introspect", introspection_reply),
+        ("revoke", "/revoke", revocation_reply),
+    ]:
+        bp.add_url_rule(path, name, _form_handler(reply, endpoints), methods=["POST"])
 
     # Register authorization endpoints if provided
     if authorization_endpoint:
@@ -305,7 +268,7 @@ def create_oauth_blueprint[
             _create_authorize_handler(
                 authorization_endpoint,
                 get_current_subject,
-                login_url,
+                login_redirect or _next_login_redirect(login_url),
                 consent_template,
                 transaction,
             )
@@ -341,6 +304,7 @@ def create_oidc_blueprint(
 
 
 __all__ = [
+    "LoginRedirect",
     "create_oauth_blueprint",
     "create_oidc_blueprint",
     "parse_basic_auth",

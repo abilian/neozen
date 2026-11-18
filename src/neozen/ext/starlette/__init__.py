@@ -43,7 +43,12 @@ Example:
 from __future__ import annotations
 
 from .backend import NeoZenBackend, SubjectLoader
-from .decorators import login_required, permissions_required, roles_required
+from .decorators import (
+    fresh_login_required,
+    login_required,
+    permissions_required,
+    roles_required,
+)
 from .helpers import (
     get_backend,
     get_current_user,
@@ -67,6 +72,7 @@ __all__ = [
     # Middleware
     "NeoZenMiddleware",
     # Decorators
+    "fresh_login_required",
     "login_required",
     "permissions_required",
     "roles_required",

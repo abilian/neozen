@@ -1,9 +1,10 @@
 """The OAuth endpoints, from request to reply, for every framework adapter.
 
 Token, introspection and revocation take the request's form and
-``Authorization`` header and return an `HttpReply`. The authorization
-endpoint's answer becomes an `AuthorizeOutcome`. The framework adapters
-only turn these into their own response types.
+``Authorization`` header and return an `HttpReply`, each in its own
+transaction. The authorization endpoint's answer becomes an
+`AuthorizeOutcome`. The framework adapters only read the request and turn
+these into their own response types.
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ from dataclasses import dataclass, field
 
 from neozen.core.oauth.exceptions import TokenError
 from neozen.web.auth.responses import unauthorized_body
+from neozen.web.oauth.introspection_endpoint import IntrospectionEndpoint
+from neozen.web.oauth.revocation_endpoint import RevocationEndpoint
+from neozen.web.oauth.token_endpoint import TokenEndpoint
 from neozen.web.oauth.utils import (
     NO_STORE_HEADERS,
     parse_basic_auth,
@@ -23,16 +27,17 @@ from neozen.web.oauth.utils import (
 )
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Mapping
+    from collections.abc import Awaitable, Callable, Coroutine, Mapping
     from contextlib import AbstractAsyncContextManager
 
+    from neozen.core.oauth.client_service import OAuthClientService
+    from neozen.core.oauth.services import OAuthTokenService
+    from neozen.core.oidc.claims import ClaimsProvider
+    from neozen.core.oidc.id_token import IDTokenGenerator
     from neozen.web.oauth.authorization_endpoint import (
         AuthorizationResponse,
         ConsentData,
     )
-    from neozen.web.oauth.introspection_endpoint import IntrospectionEndpoint
-    from neozen.web.oauth.revocation_endpoint import RevocationEndpoint
-    from neozen.web.oauth.token_endpoint import TokenEndpoint
 
 
 # One database transaction, around one request's work. It commits when the
@@ -43,11 +48,51 @@ type Transaction = Callable[[], AbstractAsyncContextManager[typing.Any]]
 
 
 async def in_transaction[T](
-    transaction: Transaction, work: Coroutine[typing.Any, typing.Any, T]
+    transaction: Transaction, work: Callable[[], Awaitable[T]]
 ) -> T:
-    """Run a request's work in its own transaction."""
+    """Run a request's work in its own transaction.
+
+    `work` is called inside it, so nothing is left unawaited when the
+    transaction fails to start.
+    """
     async with transaction():
-        return await work
+        return await work()
+
+
+@dataclass(frozen=True)
+class OAuthEndpoints:
+    """The token, introspection and revocation endpoints, and their transaction."""
+
+    token: TokenEndpoint
+    introspection: IntrospectionEndpoint
+    revocation: RevocationEndpoint
+    transaction: Transaction
+
+
+def oauth_endpoints(
+    client_service: OAuthClientService[typing.Any],
+    token_service: OAuthTokenService[typing.Any, typing.Any, typing.Any, typing.Any],
+    transaction: Transaction,
+    *,
+    id_token_generator: IDTokenGenerator | None = None,
+    claims_provider: ClaimsProvider | None = None,
+) -> OAuthEndpoints:
+    """The endpoints every adapter serves, from the app's services."""
+    return OAuthEndpoints(
+        token=TokenEndpoint(
+            token_service,
+            client_service,
+            id_token_generator=id_token_generator,
+            claims_provider=claims_provider,
+        ),
+        introspection=IntrospectionEndpoint(
+            client_service=client_service, token_service=token_service
+        ),
+        revocation=RevocationEndpoint(
+            client_service=client_service, token_service=token_service
+        ),
+        transaction=transaction,
+    )
 
 
 @dataclass(frozen=True)
@@ -86,10 +131,24 @@ def _error_reply(e: TokenError) -> HttpReply:
     )
 
 
-async def token_reply(
-    endpoint: TokenEndpoint, form: Mapping[str, typing.Any], authorization: str | None
+# What a token, introspection or revocation request gets: a reply to the
+# request's form and Authorization header.
+type FormReply = Callable[
+    [OAuthEndpoints, Mapping[str, typing.Any], str | None],
+    Coroutine[typing.Any, typing.Any, HttpReply],
+]
+
+
+async def _answer(
+    endpoint: TokenEndpoint | IntrospectionEndpoint,
+    form: Mapping[str, typing.Any],
+    authorization: str | None,
 ) -> HttpReply:
-    """Token endpoint (RFC 6749 §3.2); responses are never cached."""
+    """The endpoint's JSON response, or its error; never cached.
+
+    Called inside the request's transaction: an OAuth error is a reply, so
+    what led to it commits (see `Transaction`).
+    """
     client_id, client_secret = client_credentials(authorization, form)
     try:
         response = await endpoint(
@@ -100,34 +159,47 @@ async def token_reply(
     return HttpReply(200, response.to_dict(), NO_STORE_HEADERS)
 
 
+async def token_reply(
+    endpoints: OAuthEndpoints,
+    form: Mapping[str, typing.Any],
+    authorization: str | None,
+) -> HttpReply:
+    """Token endpoint (RFC 6749 §3.2); responses are never cached."""
+    return await in_transaction(
+        endpoints.transaction, lambda: _answer(endpoints.token, form, authorization)
+    )
+
+
 async def introspection_reply(
-    endpoint: IntrospectionEndpoint,
+    endpoints: OAuthEndpoints,
     form: Mapping[str, typing.Any],
     authorization: str | None,
 ) -> HttpReply:
     """Introspection endpoint (RFC 7662)."""
-    client_id, client_secret = client_credentials(authorization, form)
-    try:
-        response = await endpoint(
-            _fields(form), client_id=client_id, client_secret=client_secret
-        )
-    except TokenError as e:
-        return _error_reply(e)
-    return HttpReply(200, response.to_dict(), NO_STORE_HEADERS)
+    return await in_transaction(
+        endpoints.transaction,
+        lambda: _answer(endpoints.introspection, form, authorization),
+    )
 
 
 async def revocation_reply(
-    endpoint: RevocationEndpoint,
+    endpoints: OAuthEndpoints,
     form: Mapping[str, typing.Any],
     authorization: str | None,
 ) -> HttpReply:
     """Revocation endpoint (RFC 7009): an empty 200 unless the request fails."""
-    client_id, client_secret = client_credentials(authorization, form)
-    try:
-        await endpoint(_fields(form), client_id=client_id, client_secret=client_secret)
-    except TokenError as e:
-        return _error_reply(e)
-    return HttpReply(200, None)
+
+    async def revoke() -> HttpReply:
+        client_id, client_secret = client_credentials(authorization, form)
+        try:
+            await endpoints.revocation(
+                _fields(form), client_id=client_id, client_secret=client_secret
+            )
+        except TokenError as e:
+            return _error_reply(e)
+        return HttpReply(200, None)
+
+    return await in_transaction(endpoints.transaction, revoke)
 
 
 @dataclass(frozen=True)
@@ -196,8 +268,10 @@ __all__ = [
     "NOT_SIGNED_IN",
     "AuthorizeOutcome",
     "ConsentNeeded",
+    "FormReply",
     "HttpReply",
     "LoginNeeded",
+    "OAuthEndpoints",
     "Transaction",
     "authorize_outcome",
     "client_credentials",
@@ -205,6 +279,7 @@ __all__ = [
     "current_subject",
     "in_transaction",
     "introspection_reply",
+    "oauth_endpoints",
     "revocation_reply",
     "token_reply",
 ]

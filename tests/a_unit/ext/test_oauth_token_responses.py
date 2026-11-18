@@ -18,19 +18,15 @@ from neozen.core.oauth.exceptions import (
     TokenInvalidClientError,
     TokenInvalidRequestError,
 )
-from neozen.ext.flask.oauth import (
-    _create_revoke_handler as flask_revoke,
-    _create_token_handler as flask_handler,
+from neozen.ext.flask.oauth import _form_handler as flask_handler
+from neozen.ext.litestar.oauth import _form_handler as litestar_handler
+from neozen.ext.starlette.oauth import _form_handler as starlette_handler
+from neozen.web.oauth.http import (
+    FormReply,
+    OAuthEndpoints,
+    revocation_reply,
+    token_reply,
 )
-from neozen.ext.litestar.oauth import (
-    _create_revoke_handler as litestar_revoke,
-    _create_token_handler as litestar_handler,
-)
-from neozen.ext.starlette.oauth import (
-    _create_revoke_handler as starlette_revoke,
-    _create_token_handler as starlette_handler,
-)
-from neozen.web.oauth import RevocationEndpoint, TokenEndpoint
 
 
 class Tokens:
@@ -50,23 +46,29 @@ class StubTokenEndpoint:
         return Tokens()
 
 
-def _post_token(framework: str, endpoint: StubTokenEndpoint) -> Any:
-    token_ep = cast("TokenEndpoint", endpoint)
+def _post(
+    framework: str, path: str, reply: FormReply, endpoint: StubTokenEndpoint
+) -> Any:
+    stub = cast("Any", endpoint)
+    endpoints = OAuthEndpoints(stub, stub, stub, transaction=nullcontext)
+    data = {"grant_type": "x", "token": "x"}
     if framework == "litestar":
-        app = Litestar(route_handlers=[litestar_handler(token_ep, nullcontext)])
+        app = Litestar(route_handlers=[litestar_handler(path, reply, endpoints)])
         with LitestarClient(app) as client:
-            return client.post("/token", data={"grant_type": "x"})
+            return client.post(path, data=data)
     if framework == "starlette":
-        routes = [
-            Route("/token", starlette_handler(token_ep, nullcontext), methods=["POST"])
-        ]
+        routes = [Route(path, starlette_handler(reply, endpoints), methods=["POST"])]
         with StarletteClient(Starlette(routes=routes)) as client:
-            return client.post("/token", data={"grant_type": "x"})
+            return client.post(path, data=data)
     flask_app = Flask(__name__)
     flask_app.add_url_rule(
-        "/token", view_func=flask_handler(token_ep, nullcontext), methods=["POST"]
+        path, view_func=flask_handler(reply, endpoints), methods=["POST"]
     )
-    return flask_app.test_client().post("/token", data={"grant_type": "x"})
+    return flask_app.test_client().post(path, data=data)
+
+
+def _post_token(framework: str, endpoint: StubTokenEndpoint) -> Any:
+    return _post(framework, "/token", token_reply, endpoint)
 
 
 FRAMEWORKS = ["litestar", "starlette", "flask"]
@@ -96,22 +98,7 @@ def test_other_errors_are_400(framework: str) -> None:
 
 
 def _post_revoke(framework: str, endpoint: StubTokenEndpoint) -> Any:
-    revoke_ep = cast("RevocationEndpoint", endpoint)
-    if framework == "litestar":
-        app = Litestar(route_handlers=[litestar_revoke(revoke_ep, nullcontext)])
-        with LitestarClient(app) as client:
-            return client.post("/revoke", data={"token": "x"})
-    if framework == "starlette":
-        routes = [
-            Route("/revoke", starlette_revoke(revoke_ep, nullcontext), methods=["POST"])
-        ]
-        with StarletteClient(Starlette(routes=routes)) as client:
-            return client.post("/revoke", data={"token": "x"})
-    flask_app = Flask(__name__)
-    flask_app.add_url_rule(
-        "/revoke", view_func=flask_revoke(revoke_ep, nullcontext), methods=["POST"]
-    )
-    return flask_app.test_client().post("/revoke", data={"token": "x"})
+    return _post(framework, "/revoke", revocation_reply, endpoint)
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
@@ -132,9 +119,10 @@ def test_litestar_token_endpoint_works_with_csrf_on() -> None:
     """OAuth clients send no CSRF token."""
     from litestar.config.csrf import CSRFConfig  # noqa: PLC0415
 
-    token_ep = cast("TokenEndpoint", StubTokenEndpoint())
+    stub = cast("Any", StubTokenEndpoint())
+    endpoints = OAuthEndpoints(stub, stub, stub, transaction=nullcontext)
     app = Litestar(
-        route_handlers=[litestar_handler(token_ep, nullcontext)],
+        route_handlers=[litestar_handler("/token", token_reply, endpoints)],
         csrf_config=CSRFConfig(secret="0123456789abcdef0123456789abcdef"),
     )
     with LitestarClient(app) as client:
@@ -171,3 +159,73 @@ def test_litestar_awaits_an_async_subject_getter() -> None:
     with LitestarClient(app) as client:
         response = client.get("/authorize", follow_redirects=False)
     assert response.headers["location"] == "/login?next=%2Fauthorize"
+
+
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+def test_the_app_can_send_visitors_to_its_own_sign_in(framework: str) -> None:
+    """Every adapter takes a `login_redirect`, given the authorization params."""
+    from flask import redirect as flask_redirect  # noqa: PLC0415
+    from litestar.response import Redirect  # noqa: PLC0415
+    from starlette.responses import RedirectResponse  # noqa: PLC0415
+
+    from neozen.ext.flask.oauth import create_oauth_blueprint  # noqa: PLC0415
+    from neozen.ext.litestar.oauth import create_oauth_router  # noqa: PLC0415
+    from neozen.ext.starlette.oauth import create_oauth_routes  # noqa: PLC0415
+
+    services: dict[str, Any] = {
+        "client_service": None,
+        "token_service": None,
+        "authorization_endpoint": _NeedsLogin(),
+        "transaction": nullcontext,
+    }
+    url = "/elsewhere?client=app"
+
+    def to(params: dict[str, Any]) -> str:
+        return f"/elsewhere?client={params['client_id']}"
+
+    if framework == "litestar":
+        router = create_oauth_router(
+            **services, login_redirect=lambda _, params: Redirect(to(params))
+        )
+        with LitestarClient(Litestar(route_handlers=[router])) as client:
+            response = client.get(
+                "/oauth/authorize?client_id=app", follow_redirects=False
+            )
+    elif framework == "starlette":
+        routes = create_oauth_routes(
+            **services,
+            login_redirect=lambda _, params: RedirectResponse(to(params), 302),
+        )
+        with StarletteClient(Starlette(routes=routes)) as client:
+            response = client.get("/authorize?client_id=app", follow_redirects=False)
+    else:
+        flask_app = Flask(__name__)
+        flask_app.register_blueprint(
+            create_oauth_blueprint(
+                **services, login_redirect=lambda params: flask_redirect(to(params))
+            )
+        )
+        response = flask_app.test_client().get("/authorize?client_id=app")
+    assert response.headers["location"] == url
+
+
+@pytest.mark.anyio
+async def test_no_work_is_started_when_the_transaction_cannot_begin() -> None:
+    from contextlib import asynccontextmanager  # noqa: PLC0415
+
+    from neozen.web.oauth.http import in_transaction  # noqa: PLC0415
+
+    @asynccontextmanager
+    async def broken() -> Any:
+        msg = "database down"
+        raise RuntimeError(msg)
+        yield
+
+    started = []
+
+    async def work() -> None:
+        started.append(True)
+
+    with pytest.raises(RuntimeError, match="database down"):
+        await in_transaction(broken, work)
+    assert started == []

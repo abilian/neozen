@@ -9,6 +9,9 @@ import typing
 
 from neozen.core.authz import Permission
 
+if typing.TYPE_CHECKING:
+    from neozen.core.authz.models import Role
+
 
 def check_user_permission(user: typing.Any, required_permission: str) -> bool:
     """Check if a user has a specific permission.
@@ -92,9 +95,47 @@ def check_user_roles_any(
     return any(check_user_role(user, role) for role in required_roles)
 
 
+def holds_any_role(
+    held: typing.Iterable[Role] | None,
+    user: typing.Any,
+    roles: typing.Iterable[str],
+) -> bool:
+    """Whether the signed-in subject holds at least one of `roles`.
+
+    `held` is the subject's roles from the app's role service, or None
+    when it has none: then the user object answers, through its own
+    `has_role` or `roles`.
+    """
+    if held is None:
+        return check_user_roles_any(user, roles)
+    return not {role.name for role in held}.isdisjoint(roles)
+
+
+def missing_permission(
+    held: typing.Iterable[Role] | None,
+    user: typing.Any,
+    permissions: typing.Iterable[str],
+) -> str | None:
+    """The first of `permissions` the signed-in subject lacks, or None.
+
+    `held` as for `holds_any_role`; without a role service the user
+    object's `has_permission` or `permissions` answer.
+    """
+    if held is None:
+        return check_user_permissions(user, permissions)
+    held = list(held)
+    for permission in permissions:
+        required = Permission.parse(permission)
+        if not any(role.has_permission(required) for role in held):
+            return permission
+    return None
+
+
 __all__ = [
     "check_user_permission",
     "check_user_permissions",
     "check_user_role",
     "check_user_roles_any",
+    "holds_any_role",
+    "missing_permission",
 ]

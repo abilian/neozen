@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from neozen.core.security import RateLimitResult
+    from neozen.core.security import RateLimiter, RateLimitResult
 
 # When a denial carries no retry_after.
 DEFAULT_RETRY_AFTER = 60
@@ -45,9 +46,44 @@ def too_many_requests(
     return body, headers
 
 
+@dataclass(frozen=True)
+class SignInAttempt:
+    """One sign-in through the limiter: check it, then record how it went.
+
+    Counted per client IP and per account tried, separately
+    (`RateLimiter.make_keys`). Only the handler knows the outcome: a wrong
+    password is often a 200 re-rendering the form. An attempt it doesn't
+    report as a success counts as a failure; a success clears the
+    account's count.
+    """
+
+    limiter: RateLimiter
+    keys: list[str]
+
+    @classmethod
+    def start(
+        cls,
+        limiter: RateLimiter,
+        ip_address: str | None,
+        subject_id: str | None = None,
+        action: str = "login",
+    ) -> SignInAttempt:
+        """The attempt from `ip_address` on the account `subject_id`."""
+        return cls(limiter, limiter.make_keys(ip_address, subject_id, action))
+
+    async def check(self) -> RateLimitResult:
+        """Whether the attempt may go ahead."""
+        return await self.limiter.check_all(self.keys)
+
+    async def record(self, *, success: bool) -> None:
+        """Count the outcome the handler reported."""
+        await self.limiter.record_attempts(self.keys, success=success)
+
+
 __all__ = [
     "DEFAULT_RETRY_AFTER",
     "LIMIT_EXCEEDED",
+    "SignInAttempt",
     "rate_limit_headers",
     "retry_after_seconds",
     "too_many_requests",

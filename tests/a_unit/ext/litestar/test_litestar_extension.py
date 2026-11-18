@@ -107,6 +107,25 @@ def config(session_service, users_db):
     )
 
 
+# For an API: an anonymous client gets a 401, not a redirect.
+@get(
+    "/api/admin-only",
+    guards=[roles_required("admin", redirect=False)],
+    sync_to_thread=False,
+)
+def api_admin_only(request: Request) -> Response:
+    return Response(content={"status": "ok"}, media_type="application/json")
+
+
+@get(
+    "/api/can-delete",
+    guards=[permissions_required("user:delete", redirect=False)],
+    sync_to_thread=False,
+)
+def api_can_delete(request: Request) -> Response:
+    return Response(content={"status": "ok"}, media_type="application/json")
+
+
 @pytest.fixture
 def app(config):
     @get("/")
@@ -172,6 +191,8 @@ def app(config):
             protected_redirect,
             admin_only,
             can_delete,
+            api_admin_only,
+            api_can_delete,
             sensitive,
             login_route,
             api_login,
@@ -340,8 +361,11 @@ class TestRoleAndPermissionGuards:
         client.cookies.set("neozen_session", token)
 
     @pytest.mark.parametrize("path", ["/admin-only", "/can-delete"])
-    def test_unauthenticated_returns_401(self, client, path):
-        assert client.get(path).status_code == 401
+    def test_unauthenticated_is_sent_to_sign_in(self, client, path):
+        response = client.get(path, follow_redirects=False)
+
+        assert response.status_code in (302, 303, 307)
+        assert response.headers["location"] == f"/login?next=%2F{path[1:]}"
 
     @pytest.mark.parametrize("path", ["/admin-only", "/can-delete"])
     def test_authorized_user_passes(self, client, session_service, path):
@@ -352,6 +376,12 @@ class TestRoleAndPermissionGuards:
     def test_unauthorized_user_gets_403(self, client, session_service, path):
         self._login(client, session_service, "user_1")
         assert client.get(path).status_code == 403
+
+    @pytest.mark.parametrize("path", ["/api/admin-only", "/api/can-delete"])
+    def test_an_api_route_answers_401_to_anonymous(self, client, session_service, path):
+        assert client.get(path, follow_redirects=False).status_code == 401
+        self._login(client, session_service, "admin_1")
+        assert client.get(path).status_code == 200
 
 
 class TestHelpers:

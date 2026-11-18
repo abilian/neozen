@@ -104,3 +104,30 @@ class TestAuthBackend:
         await backend.revoke_session("bad")
         await backend.revoke_session("good")
         assert backend.session_service.revoked == ["good"]
+
+
+@pytest.mark.parametrize("adapter", ["starlette", "litestar"])
+@pytest.mark.parametrize(("remember", "lasts"), [(True, True), (False, False)])
+def test_only_a_remembered_sign_in_outlives_the_browser(
+    adapter: str, remember: bool, lasts: bool
+) -> None:
+    from litestar import Response as LitestarResponse  # noqa: PLC0415
+    from starlette.responses import Response as StarletteResponse  # noqa: PLC0415
+
+    from neozen.ext.litestar import NeoZenConfig  # noqa: PLC0415
+    from neozen.ext.starlette import NeoZenBackend  # noqa: PLC0415
+
+    async def no_subject(subject_id: str) -> None:
+        return None
+
+    if adapter == "starlette":
+        response = StarletteResponse()
+        backend = NeoZenBackend(OneTokenSessions(), no_subject)  # type: ignore[arg-type]
+        backend.set_session_cookie(response, "t", remember=remember)
+        cookie = response.headers["set-cookie"]
+    else:
+        litestar_response = LitestarResponse(None)
+        config = NeoZenConfig(OneTokenSessions(), no_subject)  # type: ignore[arg-type]
+        config.set_session_cookie(litestar_response, "t", remember=remember)
+        cookie = litestar_response.cookies[0].to_header()
+    assert ("Max-Age" in cookie) is lasts

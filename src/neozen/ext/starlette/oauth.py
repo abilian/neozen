@@ -39,25 +39,22 @@ from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import ClaimsProvider
 from neozen.core.oidc.id_token import IDTokenGenerator
 from neozen.web.auth.redirects import login_url_with_next
-from neozen.web.oauth import (
-    AuthorizationEndpoint,
-    IntrospectionEndpoint,
-    RevocationEndpoint,
-    TokenEndpoint,
-    parse_basic_auth,
-)
+from neozen.web.oauth import AuthorizationEndpoint, parse_basic_auth
 from neozen.web.oauth.http import (
     CONSENT_PAGE_HEADERS,
     NOT_SIGNED_IN,
     ConsentNeeded,
+    FormReply,
     HttpReply,
     LoginNeeded,
+    OAuthEndpoints,
     Transaction,
     authorize_outcome,
     consent_page_missing,
     current_subject,
     in_transaction,
     introspection_reply,
+    oauth_endpoints,
     revocation_reply,
     token_reply,
 )
@@ -66,14 +63,9 @@ from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
 # The app's signed-in subject, from the request; sync or async.
 type SubjectGetter = typing.Callable[[Request], typing.Any]
 
-
-def _error_response(
-    error: str, description: str | None, status_code: int
-) -> JSONResponse:
-    """Create an OAuth error response."""
-    return JSONResponse(
-        {"error": error, "error_description": description}, status_code=status_code
-    )
+# Where to send a visitor who isn't signed in: (request, authorization
+# params) -> response.
+type LoginRedirect = typing.Callable[[Request, dict[str, typing.Any]], Response]
 
 
 def _response(reply: HttpReply) -> Response:
@@ -82,62 +74,33 @@ def _response(reply: HttpReply) -> Response:
     return JSONResponse(reply.body, status_code=reply.status, headers=reply.headers)
 
 
-def _create_token_handler(
-    token_ep: TokenEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the token endpoint handler."""
+def _form_handler(reply: FormReply, endpoints: OAuthEndpoints) -> typing.Callable:
+    """A token, introspection or revocation handler: the form, then `reply`."""
 
-    async def token_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Endpoint."""
+    async def handler(request: Request) -> Response:
         form = await request.form()
         auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(transaction, token_reply(token_ep, form, auth))
+        return _response(await reply(endpoints, form, auth))
+
+    return handler
+
+
+def _next_login_redirect(login_url: str) -> LoginRedirect:
+    """Default: redirect to `login_url`, with a `next` back to this request."""
+
+    def redirect(request: Request, params: dict[str, typing.Any]) -> Response:
+        return RedirectResponse(
+            login_url_with_next(login_url, request.url.path, request.url.query),
+            status_code=302,
         )
 
-    return token_handler
-
-
-def _create_introspect_handler(
-    introspection_ep: IntrospectionEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the introspection endpoint handler."""
-
-    async def introspect_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Introspection Endpoint (RFC 7662)."""
-        form = await request.form()
-        auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(
-                transaction, introspection_reply(introspection_ep, form, auth)
-            )
-        )
-
-    return introspect_handler
-
-
-def _create_revoke_handler(
-    revocation_ep: RevocationEndpoint, transaction: Transaction
-) -> typing.Callable:
-    """Create the revocation endpoint handler."""
-
-    async def revoke_handler(request: Request) -> Response:
-        """OAuth 2.1 Token Revocation Endpoint (RFC 7009)."""
-        form = await request.form()
-        auth = request.headers.get("Authorization")
-        return _response(
-            await in_transaction(
-                transaction, revocation_reply(revocation_ep, form, auth)
-            )
-        )
-
-    return revoke_handler
+    return redirect
 
 
 def _create_authorize_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: SubjectGetter | None,
-    login_url: str,
+    login_redirect: LoginRedirect,
     consent_template_func: typing.Callable[[Request, typing.Any], Response] | None,
     transaction: Transaction,
 ) -> typing.Callable:
@@ -149,14 +112,13 @@ def _create_authorize_handler(
         subject = await current_subject(get_current_subject, request)
         response = await in_transaction(
             transaction,
-            authorization_endpoint.handle_authorization_request(payload, subject),
+            lambda: authorization_endpoint.handle_authorization_request(
+                payload, subject
+            ),
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            return RedirectResponse(
-                login_url_with_next(login_url, request.url.path, request.url.query),
-                status_code=302,
-            )
+            return login_redirect(request, payload)
         if isinstance(outcome, ConsentNeeded):
             if consent_template_func:
                 page = consent_template_func(request, outcome.data)
@@ -184,7 +146,8 @@ def _create_authorize_consent_handler(
             return _response(NOT_SIGNED_IN)
         form = await request.form()
         response = await in_transaction(
-            transaction, authorization_endpoint.handle_consent(dict(form), subject)
+            transaction,
+            lambda: authorization_endpoint.handle_consent(dict(form), subject),
         )
         match authorize_outcome(response):
             case str(url):
@@ -211,6 +174,7 @@ def create_oauth_routes[
     transaction: Transaction,
     get_current_subject: SubjectGetter | None = None,
     login_url: str = "/login",
+    login_redirect: LoginRedirect | None = None,
     consent_template_func: typing.Callable[[Request, typing.Any], Response]
     | None = None,
     id_token_generator: IDTokenGenerator | None = None,
@@ -230,39 +194,31 @@ def create_oauth_routes[
             `id_token` for requests with the `openid` scope.
         claims_provider: Claims for the ID token.
         get_current_subject: Function to get current subject from request.
-        login_url: URL to redirect unauthenticated users.
+        login_url: URL to redirect unauthenticated users (used by the
+            default `login_redirect`).
+        login_redirect: `(request, authorization_params) -> Response`,
+            called when nobody is signed in. The default redirects to
+            `login_url` with a `next` back to the authorization request.
         consent_template_func: Function to render consent page.
 
     Returns:
         List of Starlette Route objects.
     """
-    # Create endpoint adapters
-    token_ep = TokenEndpoint(
-        token_service,
+    endpoints = oauth_endpoints(
         client_service,
+        token_service,
+        transaction,
         id_token_generator=id_token_generator,
         claims_provider=claims_provider,
     )
-    introspection_ep = IntrospectionEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-    revocation_ep = RevocationEndpoint(
-        client_service=client_service, token_service=token_service
-    )
-
-    # Build routes list
     routes = [
-        Route("/token", _create_token_handler(token_ep, transaction), methods=["POST"]),
+        Route("/token", _form_handler(token_reply, endpoints), methods=["POST"]),
         Route(
             "/introspect",
-            _create_introspect_handler(introspection_ep, transaction),
+            _form_handler(introspection_reply, endpoints),
             methods=["POST"],
         ),
-        Route(
-            "/revoke",
-            _create_revoke_handler(revocation_ep, transaction),
-            methods=["POST"],
-        ),
+        Route("/revoke", _form_handler(revocation_reply, endpoints), methods=["POST"]),
     ]
 
     # Add authorization routes if provided
@@ -273,7 +229,7 @@ def create_oauth_routes[
                 _create_authorize_handler(
                     authorization_endpoint,
                     get_current_subject,
-                    login_url,
+                    login_redirect or _next_login_redirect(login_url),
                     consent_template_func,
                     transaction,
                 ),
@@ -311,6 +267,7 @@ def create_oidc_routes(discovery: DiscoveryEndpoint, jwks: JWKSEndpoint) -> list
 
 
 __all__ = [
+    "LoginRedirect",
     "create_oauth_routes",
     "create_oidc_routes",
     "parse_basic_auth",

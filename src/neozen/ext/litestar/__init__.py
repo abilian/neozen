@@ -70,6 +70,7 @@ from .rate_limit import (
     get_client_ip,
     get_rate_limit_result,
     rate_limit_guard,
+    report_login,
 )
 
 __all__ = [
@@ -107,4 +108,5 @@ __all__ = [
     "get_client_ip",
     "get_rate_limit_result",
     "rate_limit_guard",
+    "report_login",
 ]

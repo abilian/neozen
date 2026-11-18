@@ -422,14 +422,18 @@ class TestPrompt:
         )
         assert response.error == "login_required"
 
-    async def test_login_still_asks_an_anonymous_visitor_to_sign_in(
-        self, codes: MockStorage[AuthCode]
+    @pytest.mark.parametrize("params", [{"prompt": "login"}, {"max_age": "60"}])
+    async def test_an_anonymous_visitor_is_not_sent_to_a_wasted_sign_in(
+        self, codes: MockStorage[AuthCode], params: dict[str, str]
     ) -> None:
+        """Back from signing in with the same query, they'd be refused anyway."""
         endpoint = _endpoint(Client("app"), codes)
         response = await endpoint.handle_authorization_request(
-            _authorize(prompt="login"), None
+            _authorize(**params), None
         )
-        assert response.requires_login
+        assert not response.requires_login
+        assert response.error == "login_required"
+        assert response.redirect_uri == REGISTERED_URI
 
     async def test_none_cannot_be_combined(self, codes: MockStorage[AuthCode]) -> None:
         endpoint = _endpoint(Client("app"), codes)

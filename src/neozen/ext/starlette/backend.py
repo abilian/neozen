@@ -40,9 +40,7 @@ class NeoZenBackend(AuthBackendBase):
             token: The session token.
             remember: Keep it after the browser closes.
         """
-        kwargs = self._get_cookie_kwargs()
-        if not remember:
-            kwargs["max_age"] = None
+        kwargs = self._get_cookie_kwargs(remember=remember)
         response.set_cookie(self.cookie_name, token, **kwargs)
 
     def delete_session_cookie(self, response: Response) -> None:

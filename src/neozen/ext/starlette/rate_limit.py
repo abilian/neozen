@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from neozen.core.security import RateLimiter
-from neozen.web.rate_limit import rate_limit_headers, too_many_requests
+from neozen.web.rate_limit import SignInAttempt, rate_limit_headers, too_many_requests
 
 if typing.TYPE_CHECKING:
     from starlette.types import ASGIApp
@@ -144,7 +144,10 @@ def report_login(request: Request, *, success: bool) -> None:
 class LoginRateLimitMiddleware(BaseHTTPMiddleware):
     """Specialized middleware for rate limiting login attempts.
 
-    Records successful/failed attempts and resets on success.
+    Records successful/failed attempts and resets on success. It limits
+    per client IP only, so the limiter must have ``by_ip``: the account
+    tried is in the form, which the middleware doesn't read. To limit per
+    account too, use `neozen.web.rate_limit.SignInAttempt` in the handler.
 
     Example:
         from starlette.middleware import Middleware
@@ -176,6 +179,9 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
             login_path: Path to the login endpoint.
             action: Action name for rate limit key.
         """
+        if not limiter.config.by_ip:
+            msg = "LoginRateLimitMiddleware limits per IP: it needs by_ip=True."
+            raise ValueError(msg)
         super().__init__(app)
         self.limiter = limiter
         self.login_path = login_path
@@ -197,15 +203,10 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
         if request.url.path != self.login_path or request.method != "POST":
             return await call_next(request)
 
-        # Get client IP
-        ip_address = get_client_ip(request)
-
-        # Create rate limit keys
-        keys = self.limiter.make_keys(ip_address=ip_address, action=self.action)
-
-        # Check rate limit (don't increment yet)
-        result = await self.limiter.check_all(keys)
-
+        attempt = SignInAttempt.start(
+            self.limiter, get_client_ip(request), action=self.action
+        )
+        result = await attempt.check()
         if not result.allowed:
             body, headers = too_many_requests(
                 result,
@@ -215,12 +216,8 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
             return JSONResponse(body, status_code=429, headers=headers)
 
         response = await call_next(request)
-
-        # Only the handler knows: a wrong password is often a 200 re-rendering
-        # the form, so the status can't tell a success from a guess.
         success = getattr(request.state, "login_succeeded", False)
-        await self.limiter.record_attempts(keys, success=success)
-
+        await attempt.record(success=success)
         return response
 
 

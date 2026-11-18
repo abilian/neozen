@@ -6,6 +6,8 @@ import typing
 
 from litestar.types import ASGIApp, Receive, Scope, Send
 
+from .rate_limit import record_sign_in
+
 if typing.TYPE_CHECKING:
     from .config import NeoZenConfig
 
@@ -57,18 +59,16 @@ class NeoZenMiddleware:
 
         # Skip authentication for excluded paths
         path = scope.get("path", "")
-        if path in self.config.exclude_paths:
+        if path not in self.config.exclude_paths and (
+            token := session_token(scope, self.config.cookie_name)
+        ):
+            scope["state"]["neozen_session"] = await self.config.get_session(token)
+
+        try:
             await self.app(scope, receive, send)
-            return
-
-        token = session_token(scope, self.config.cookie_name)
-        if token:
-            # Validate session
-            session = await self.config.get_session(token)
-            if session:
-                scope["state"]["neozen_session"] = session
-
-        await self.app(scope, receive, send)
+        finally:
+            # Once the handler has said how a guarded sign-in went
+            await record_sign_in(scope["state"])
 
 
 def session_token(scope: Scope, cookie_name: str) -> str | None:

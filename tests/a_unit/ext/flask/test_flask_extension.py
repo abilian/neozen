@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from flask import Flask, g, jsonify, session as flask_session
+from flask import Flask, g, jsonify, request, session as flask_session
 
 from neozen.core.authz.models import Role
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
@@ -29,7 +29,7 @@ from neozen.ext.flask import (
     user_logged_in,
     user_logged_out,
 )
-from neozen.ext.flask.rate_limit import rate_limit
+from neozen.ext.flask.rate_limit import rate_limit, report_login
 from neozen.web.auth.responses import unauthorized_body
 
 
@@ -355,6 +355,35 @@ class TestRoleChecksThroughRoleService:
             has_role("admin")
 
 
+@dataclasses.dataclass(frozen=True)
+class _PolicyUser:
+    """A host model answering role questions itself, with no `roles` list."""
+
+    id: str
+    is_authenticated: bool = True
+
+    def has_role(self, name: str) -> bool:
+        return name == "editor"
+
+
+def test_without_a_role_service_the_users_has_role_answers():
+    app = _app()
+    neozen = NeoZen(app, session_service=_OneSession())
+
+    @neozen.subject_loader
+    def load_user(user_id: str):
+        return _PolicyUser(user_id)
+
+    @app.route("/edit")
+    @roles_required("editor")
+    def edit():
+        return "ok"
+
+    client = app.test_client()
+    client.set_cookie(neozen.cookie_name, "the-token")
+    assert client.get("/edit").status_code == 200
+
+
 class TestAsyncViewsAndFreshness:
     def test_decorators_wrap_async_views(self):
         app = _app()
@@ -424,6 +453,31 @@ class TestRateLimitDecorator:
         statuses = [client.get("/x").status_code for _ in range(4)]
         assert statuses[0] == 200
         assert statuses[-1] == 429
+
+    def test_a_reported_success_does_not_count(self) -> None:
+        def view() -> dict:
+            report_login(success=True)
+            return {"ok": True}
+
+        client = self._app(view).test_client()
+        statuses = [client.get("/x").status_code for _ in range(4)]
+        assert statuses == [200] * 4
+
+    def test_each_account_has_its_own_count(self) -> None:
+        limiter = RateLimiter(
+            RateLimitConfig(max_attempts=2, by_ip=False), InMemoryRateLimitStore()
+        )
+        app = Flask(__name__)
+
+        @app.post("/login")
+        @rate_limit(limiter, get_subject_id=lambda: request.form["email"])
+        def login() -> dict:
+            return {"ok": False}
+
+        client = app.test_client()
+        tries = [client.post("/login", data={"email": "a"}) for _ in range(3)]
+        assert [r.status_code for r in tries] == [200, 200, 429]
+        assert client.post("/login", data={"email": "b"}).status_code == 200
 
 
 def test_a_failing_subject_loader_is_not_signed_out() -> None:

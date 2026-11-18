@@ -11,10 +11,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from neozen.core.authz.models import Permission
 from neozen.core.session import SessionError, SessionModel
 from neozen.core.utils import ensure_utc
-from neozen.web.auth.permissions import check_user_permissions, check_user_roles_any
 
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
@@ -73,25 +71,17 @@ class AuthBackendBase:
 
     role_service: SubjectRolesProtocol | None = None
 
-    async def has_any_role(self, user: typing.Any, roles: typing.Iterable[str]) -> bool:
-        """Whether `user` holds at least one of `roles`."""
-        if self.role_service is None:
-            return check_user_roles_any(user, roles)
-        held = {role.name for role in await self.role_service.get_roles(user.id)}
-        return not held.isdisjoint(roles)
+    async def subject_roles(self, session: SessionModel | None) -> list[Role] | None:
+        """The roles of the session's subject, for `holds_any_role` and co.
 
-    async def missing_permission(
-        self, user: typing.Any, permissions: typing.Iterable[str]
-    ) -> str | None:
-        """The first of `permissions` that `user` lacks, or None."""
+        None without a role service. The subject is the session's, not the
+        app's user object: an app with its own user table has its own ids.
+        """
         if self.role_service is None:
-            return check_user_permissions(user, permissions)
-        held = await self.role_service.get_roles(user.id)
-        for permission in permissions:
-            required = Permission.parse(permission)
-            if not any(role.has_permission(required) for role in held):
-                return permission
-        return None
+            return None
+        if session is None:
+            return []
+        return await self.role_service.get_roles(session.subject_id)
 
     async def get_session(self, token: str) -> SessionModel | None:
         """Validate a session token and return the session.
@@ -150,14 +140,18 @@ class AuthBackendBase:
         with contextlib.suppress(SessionError):
             await self.session_service.revoke_session_by_token(token)
 
-    def _get_cookie_kwargs(self) -> dict[str, typing.Any]:
+    def _get_cookie_kwargs(self, *, remember: bool = True) -> dict[str, typing.Any]:
         """Get common cookie kwargs for set_cookie calls.
+
+        Args:
+            remember: Keep the cookie after the browser closes; without it,
+                a session cookie (no max_age).
 
         Returns:
             Dictionary of cookie parameters.
         """
         return {
-            "max_age": self.cookie_max_age,
+            "max_age": self.cookie_max_age if remember else None,
             "secure": self.cookie_secure,
             "httponly": self.cookie_httponly,
             "samesite": self.cookie_samesite,

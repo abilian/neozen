@@ -18,6 +18,7 @@ from litestar.types import ASGIApp, Message, Receive, Scope, Send
 from neozen.core.security import RateLimiter, RateLimitResult
 from neozen.web.rate_limit import (
     LIMIT_EXCEEDED,
+    SignInAttempt,
     rate_limit_headers,
     too_many_requests,
 )
@@ -186,31 +187,66 @@ def _encode(headers: dict[str, str]) -> list[tuple[bytes, bytes]]:
     return [(k.lower().encode(), v.encode()) for k, v in headers.items()]
 
 
+def report_login(
+    connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+    *,
+    success: bool,
+) -> None:
+    """Tell `RateLimitGuard` how this sign-in went.
+
+    Call it from the login handler. An attempt not reported as a success
+    counts as a failure.
+    """
+    connection.scope["state"]["login_succeeded"] = success
+
+
+# Where the guard leaves the attempt for `record_sign_in`, in scope["state"].
+_SIGN_IN = "neozen_sign_in"
+
+
+async def record_sign_in(state: dict[str, typing.Any]) -> None:
+    """Count the outcome of the request's sign-in, if `RateLimitGuard` let one in.
+
+    `NeoZenMiddleware` calls it once the handler is done.
+    """
+    if (attempt := state.pop(_SIGN_IN, None)) is not None:
+        await attempt.record(success=state.get("login_succeeded", False))
+
+
 class RateLimitGuard:
-    """Litestar guard for rate limiting specific routes.
+    """Litestar guard limiting sign-in attempts, per client IP.
+
+    The handler tells how the attempt went with `report_login`: one not
+    reported as a success counts as a failure. `NeoZenPlugin` records the
+    outcome after the handler, so it is required. The account tried is in
+    the request body, which a guard doesn't read: to limit per account
+    too, use `neozen.web.rate_limit.SignInAttempt` in the handler.
 
     Example:
-        from litestar import get
-        from neozen.ext.litestar.rate_limit import RateLimitGuard
+        from litestar import post
+        from neozen.ext.litestar.rate_limit import RateLimitGuard, report_login
 
-        guard = RateLimitGuard(limiter, action="login")
-
-        @get("/login", guards=[guard])
-        async def login(request: Request) -> dict:
+        @post("/login", guards=[RateLimitGuard(limiter, action="login")])
+        async def login(request: Request) -> Redirect:
+            subject = await authenticate(...)
+            report_login(request, success=subject is not None)
             ...
     """
 
     def __init__(
         self,
         limiter: RateLimiter,
-        action: str = "request",
+        action: str = "login",
     ) -> None:
         """Initialize guard.
 
         Args:
-            limiter: RateLimiter instance.
+            limiter: RateLimiter instance, with ``by_ip``.
             action: Action name for rate limit key.
         """
+        if not limiter.config.by_ip:
+            msg = "RateLimitGuard limits per IP: it needs by_ip=True."
+            raise ValueError(msg)
         self.limiter = limiter
         self.action = action
 
@@ -226,23 +262,19 @@ class RateLimitGuard:
             _: Route handler (unused).
 
         Raises:
-            RateLimitExceededError: If rate limit exceeded.
+            HTTPException: 429, if rate limit exceeded.
+            ImproperlyConfiguredException: Without `NeoZenPlugin`, nothing
+                would record the outcome.
         """
-        ip_address = get_client_ip(connection.scope)
+        state = connection.scope.get("state", {})
+        if "neozen_config" not in state:
+            msg = "RateLimitGuard needs NeoZenPlugin, which records the outcome."
+            raise ImproperlyConfiguredException(msg)
 
-        subject_id = None
-        if hasattr(connection, "state") and hasattr(connection.state, "neozen_session"):
-            session = connection.state.neozen_session
-            if session:
-                subject_id = getattr(session, "subject_id", None)
-
-        key = self.limiter.make_key(
-            ip_address=ip_address,
-            subject_id=subject_id,
-            action=self.action,
+        attempt = SignInAttempt.start(
+            self.limiter, get_client_ip(connection.scope), action=self.action
         )
-
-        result = await self.limiter.check(key, increment=True)
+        result = await attempt.check()
 
         # Store result in connection state
         connection.state.rate_limit_result = result
@@ -252,11 +284,12 @@ class RateLimitGuard:
 
             headers = too_many_requests(result, self.limiter.config.max_attempts)[1]
             raise HTTPException(status_code=429, detail=LIMIT_EXCEEDED, headers=headers)
+        state[_SIGN_IN] = attempt
 
 
 def rate_limit_guard(
     limiter: RateLimiter,
-    action: str = "request",
+    action: str = "login",
 ) -> Callable[
     [ASGIConnection, BaseRouteHandler],
     typing.Coroutine[typing.Any, typing.Any, None],
@@ -304,4 +337,5 @@ __all__ = [
     "get_client_ip",
     "get_rate_limit_result",
     "rate_limit_guard",
+    "report_login",
 ]

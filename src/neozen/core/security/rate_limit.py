@@ -125,7 +125,16 @@ class RateLimiter:
         return keys
 
     async def check_all(self, keys: list[str]) -> RateLimitResult:
-        """Whether every one of `keys` allows the request."""
+        """Whether every one of `keys` allows the request.
+
+        No key (no dimension configured, or none known for this request)
+        means no counter to hold the request against: it is allowed, with
+        every attempt left. Denying would lock everyone out for good.
+        """
+        if not keys:
+            return RateLimitResult(
+                allowed=True, remaining_attempts=self.config.max_attempts
+            )
         results = [await self.check(key) for key in keys]
         denied = (result for result in results if not result.allowed)
         return next(denied, results[-1])

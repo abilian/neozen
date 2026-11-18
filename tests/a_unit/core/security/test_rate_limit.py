@@ -329,3 +329,9 @@ class TestSeparateCounters:
 
         await self._fail(limiter, "1.2.3.4", "user3@example.com")
         assert not await self._fail(limiter, "1.2.3.4", "user4@example.com")
+
+    async def test_no_key_limits_nothing(self, limiter: RateLimiter) -> None:
+        result = await limiter.check_all([])
+
+        assert result.allowed
+        assert result.remaining_attempts == limiter.config.max_attempts

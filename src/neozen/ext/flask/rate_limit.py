@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import inspect
 import typing
-from functools import partial, wraps
+from functools import wraps
 
 from flask import Response, g, jsonify, make_response, request
 from flask.typing import ResponseReturnValue
 
 from neozen.core.security import RateLimiter, RateLimitResult
 from neozen.core.sync import run_sync
-from neozen.web.rate_limit import rate_limit_headers, too_many_requests
+from neozen.web.rate_limit import SignInAttempt, rate_limit_headers, too_many_requests
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,18 +36,11 @@ def get_client_ip() -> str:
 
 
 def _refusal(
-    limiter: RateLimiter,
-    action: str,
-    get_subject_id: Callable[[], str | None] | None,
+    attempt: SignInAttempt,
     on_limited: Callable[[RateLimitResult], Response | None] | None,
 ) -> ResponseReturnValue | None:
-    """Count this request; the answer if it is over the limit, else None."""
-    key = limiter.make_key(
-        ip_address=get_client_ip(),
-        subject_id=get_subject_id() if get_subject_id else None,
-        action=action,
-    )
-    result = run_sync(limiter.check(key, increment=True))
+    """The answer if `attempt` is over the limit, else None."""
+    result = run_sync(attempt.check())
 
     # Store result in g for access in view
     g.rate_limit_result = result
@@ -56,7 +49,12 @@ def _refusal(
         return None
     if on_limited and (custom_response := on_limited(result)):
         return custom_response
-    return _too_many_requests(result, limiter.config.max_attempts)
+    return _too_many_requests(result, attempt.limiter.config.max_attempts)
+
+
+def _record(attempt: SignInAttempt) -> None:
+    """Count the outcome the view reported with `report_login`."""
+    run_sync(attempt.record(success=g.get("login_succeeded", False)))
 
 
 def _with_headers(limiter: RateLimiter, response: ResponseReturnValue) -> Response:
@@ -71,62 +69,81 @@ def _with_headers(limiter: RateLimiter, response: ResponseReturnValue) -> Respon
 def rate_limit(
     limiter: RateLimiter,
     *,
-    action: str = "request",
+    action: str = "login",
     get_subject_id: Callable[[], str | None] | None = None,
     on_limited: Callable[[RateLimitResult], Response | None] | None = None,
 ) -> Callable[[F], F]:
-    """Decorator to apply rate limiting to a Flask view.
+    """Decorator to limit sign-in attempts on a Flask view.
+
+    Attempts are counted per client IP and, with ``get_subject_id``, per
+    account tried, separately. The view tells how the attempt went with
+    `report_login`: one not reported as a success counts as a failure,
+    and a success clears the account's count.
 
     Args:
         limiter: The RateLimiter instance to use.
-        action: Action name for the rate limit key (default: "request").
-        get_subject_id: Optional callable to get subject ID for rate limiting.
+        action: Action name for the rate limit keys (default: "login").
+        get_subject_id: Optional callable giving the account tried.
         on_limited: Optional callback when rate limited. If None, returns 429.
 
     Returns:
         Decorator function.
 
     Example:
-        limiter = RateLimiter(config, store)
-
         @app.route("/login", methods=["POST"])
-        @rate_limit(limiter, action="login")
+        @rate_limit(limiter, get_subject_id=lambda: request.form.get("email"))
         def login():
-            # Handle login...
-
-        # With subject ID extraction
-        @app.route("/api/action", methods=["POST"])
-        @rate_limit(
-            limiter,
-            action="api",
-            get_subject_id=lambda: current_user.id if current_user else None
-        )
-        def api_action():
-            # Handle action...
+            user = authenticate(request.form)
+            report_login(success=user is not None)
+            ...
     """
+    if not limiter.config.by_ip and get_subject_id is None:
+        msg = "rate_limit counts nothing without by_ip=True or get_subject_id."
+        raise ValueError(msg)
+
+    def start() -> SignInAttempt:
+        subject_id = get_subject_id() if get_subject_id else None
+        return SignInAttempt.start(limiter, get_client_ip(), subject_id, action)
 
     def decorator(f: F) -> F:
-        refusal = partial(_refusal, limiter, action, get_subject_id, on_limited)
-
         if inspect.iscoroutinefunction(f):
 
             @wraps(f)
             async def async_view(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
-                if (response := refusal()) is not None:
+                attempt = start()
+                if (response := _refusal(attempt, on_limited)) is not None:
                     return response
-                return _with_headers(limiter, await f(*args, **kwargs))
+                try:
+                    response = await f(*args, **kwargs)
+                finally:
+                    _record(attempt)
+                return _with_headers(limiter, response)
 
             return typing.cast("F", async_view)
 
         @wraps(f)
         def sync_view(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
-            if (response := refusal()) is not None:
+            attempt = start()
+            if (response := _refusal(attempt, on_limited)) is not None:
                 return response
-            return _with_headers(limiter, f(*args, **kwargs))
+            try:
+                response = f(*args, **kwargs)
+            finally:
+                _record(attempt)
+            return _with_headers(limiter, response)
 
         return typing.cast("F", sync_view)
 
     return decorator
+
+
+def report_login(*, success: bool) -> None:
+    """Tell `rate_limit` how this sign-in went.
+
+    Call it from the login view. An attempt not reported as a success
+    counts as a failure.
+    """
+    g.login_succeeded = success
 
 
 class FlaskRateLimitMiddleware:
@@ -217,4 +234,5 @@ __all__ = [
     "FlaskRateLimitMiddleware",
     "get_client_ip",
     "rate_limit",
+    "report_login",
 ]

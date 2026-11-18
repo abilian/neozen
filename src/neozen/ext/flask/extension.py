@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from flask import Flask, Response, flash, g, redirect, request, url_for
 
 from neozen.core.session import SessionError, SessionService
+from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
 from neozen.core.sync import run_sync
 from neozen.web.auth.backend import SubjectRolesProtocol
 from neozen.web.auth.redirects import login_url_with_next
@@ -60,7 +61,7 @@ class NeoZen:
         session_service: SessionService[typing.Any] | None = None,
         role_service: SubjectRolesProtocol | None = None,
         cookie_name: str = "neozen_session",
-        cookie_max_age: int = 86400 * 7,  # 7 days
+        cookie_max_age: int = int(DEFAULT_SESSION_LIFETIME.total_seconds()),
         cookie_secure: bool = True,
         cookie_httponly: bool = True,
         cookie_samesite: str = "Lax",
