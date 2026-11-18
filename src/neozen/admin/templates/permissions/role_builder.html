@@ -11,7 +11,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="max-w-4xl" x-data="roleBuilder()">
+<div class="max-w-4xl" x-data="roleBuilder">
     <form action="/permissions/role-builder" method="POST" class="space-y-6">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <!-- Step 1: Basic Info -->
@@ -240,14 +240,4 @@
     </form>
 </div>
 
-<script>
-function roleBuilder() {
-    return {
-        selectedCount: 0,
-        updateSelectedCount() {
-            this.selectedCount = document.querySelectorAll('input[name="permissions"]:checked').length;
-        }
-    }
-}
-</script>
 {% endblock %}

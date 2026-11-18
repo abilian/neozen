@@ -1,7 +1,8 @@
-"""Admin console hardening: framing headers, POST-only logout, bounded params."""
+"""Admin console hardening: headers, own scripts, POST-only logout, bounded params."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from litestar.testing import TestClient
 from neozen.admin.app import SECURITY_HEADERS, create_admin_app
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
+from neozen.admin.web import TEMPLATES_DIR
 from neozen.core.audit.types import AuditActions
 
 from .conftest import BASE_URL, SECRET_KEY, superadmin_client
@@ -28,6 +30,31 @@ def test_every_response_forbids_framing(tmp_path: Path) -> None:
         response = client.get("/login")
     for name, value in SECURITY_HEADERS.items():
         assert response.headers[name] == value
+
+
+def test_the_sign_in_page_gets_its_assets_from_the_console(tmp_path: Path) -> None:
+    """Bundled and served by the console: a compromised CDN can't run there."""
+    with TestClient(app=_app(tmp_path), base_url=BASE_URL) as client:
+        page = client.get("/login").text
+        assets = re.findall(r'(?:href|src)="(/static/[^"?]+)', page)
+
+        assert {"/static/admin.css", "/static/admin.js"} <= set(assets)
+        for asset in assets:  # before signing in
+            assert client.get(asset).status_code == 200
+    assert "script-src 'self'" in SECURITY_HEADERS["Content-Security-Policy"]
+
+
+# Script-src 'self' refuses these.
+_INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)|\son[a-z]+=", re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    "template", sorted(TEMPLATES_DIR.rglob("*.html")), ids=lambda p: p.name
+)
+def test_templates_have_no_inline_script_or_remote_asset(template: Path) -> None:
+    source = template.read_text()
+    assert not _INLINE_SCRIPT.search(source)
+    assert not re.search(r'(?:href|src)="(?:https?:)?//', source)
 
 
 def test_logout_needs_a_post(tmp_path: Path) -> None:

@@ -85,7 +85,12 @@ uv run ruff check
 
 # Build the docs
 make -C docs serve
+
+# Rebuild the admin console's scripts and styles (needs Node)
+make assets
 ```
+
+The admin console's scripts and styles are bundled with Vite from `frontend/` into `src/neozen/admin/static/`, which is committed, so installing NeoZen needs no Node. Rebuild them after changing a template's Tailwind classes or a script, and commit the result.
 
 ## License
 

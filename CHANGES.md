@@ -44,9 +44,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Removed `ConsentService`, `ConsentRepository` and `ConsentRecord`: the authorization endpoint never read their records, so revoking consent through them changed nothing. Use `OAuthClientService.revoke_grant`
 - `neozen subject create` no longer takes `--password`/`-p`, which put the password in the shell history and `ps`: it asks for the password, or reads it from standard input with `--password-stdin`. The password must meet the default `PasswordPolicy`, as reset, recovery and the console's own password change require
 - `social_accounts` is unique per provider identity (`provider_id`, `provider_user_id`) and `group_memberships` per member (`group_id`, `subject_id`): run `neozen db upgrade`. It stops and lists the duplicates if there are any; remove the extra rows, then run it again
+- The admin console's scripts and styles (Tailwind, htmx, Alpine.js, Chart.js, Pico) are bundled in the package and served from `/static`, no longer loaded from CDNs, and its `Content-Security-Policy` runs only those scripts. Templates of your own (`templates_dir`) can't use inline scripts or `on…` attributes: use `data-confirm` on a form and `data-autosubmit` on a field, or a script under `/static`
 
 ### Fixed
 
+- The security dashboard's sign-in chart read keys the service doesn't send, so its bars were always empty
 - Two concurrent links of one social account, or two concurrent adds of one group member, could store a second row; every later lookup of it then failed
 - The SQL rate limit store kept the attempts on a key nobody tried again for ever, so sprayed account names or rotating addresses filled `login_attempts`. Attempts older than a day are now deleted, with expired locks, and a lock holds once its attempts are gone
 - The social login examples passed a provider to `register_provider`, which takes a configuration, and the cheat sheet swapped the two repositories; they now use `register_provider_instance`, which keeps GitHub's primary-email lookup

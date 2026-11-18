@@ -27,8 +27,8 @@
             </div>
             <div class="border-t border-gray-200 px-4 py-5 sm:p-6">
                 {% if login_activity %}
-                <div class="h-48" x-data="loginChart()" x-init="initChart()">
-                    <canvas id="loginChart"></canvas>
+                <div class="h-48" x-data="loginChart" x-init="initChart()">
+                    <canvas x-ref="canvas" data-activity="{{ login_activity | tojson | forceescape }}"></canvas>
                 </div>
                 {% else %}
                 <div class="flex h-48 items-center justify-center">
@@ -262,63 +262,4 @@
     </div>
 </div>
 
-{% if login_activity %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script>
-function loginChart() {
-    return {
-        chart: null,
-        initChart() {
-            const ctx = document.getElementById('loginChart').getContext('2d');
-            const data = {{ login_activity | tojson }};
-
-            this.chart = new Chart(ctx, {
-                type: 'bar',
-                data: {
-                    labels: data.map(d => d.date),
-                    datasets: [
-                        {
-                            label: 'Successful',
-                            data: data.map(d => d.success_count),
-                            backgroundColor: 'rgba(34, 197, 94, 0.8)',
-                            borderRadius: 4,
-                        },
-                        {
-                            label: 'Failed',
-                            data: data.map(d => d.failure_count),
-                            backgroundColor: 'rgba(239, 68, 68, 0.8)',
-                            borderRadius: 4,
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                        }
-                    },
-                    scales: {
-                        x: {
-                            stacked: true,
-                            grid: {
-                                display: false
-                            }
-                        },
-                        y: {
-                            stacked: true,
-                            beginAtZero: true,
-                            ticks: {
-                                stepSize: 1
-                            }
-                        }
-                    }
-                }
-            });
-        }
-    }
-}
-</script>
-{% endif %}
 {% endblock %}

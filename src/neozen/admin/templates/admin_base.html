@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}NeoZen Admin{% endblock %}</title>
-    <!-- Pico CSS -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <link rel="stylesheet" href="/static/pico.css?v={{ asset_version }}">
+    <script type="module" src="/static/admin.js?v={{ asset_version }}"></script>
     <style>
         :root {
             --nav-height: 4rem;

@@ -1,4 +1,4 @@
-.PHONY: all test test-postgres-docker test-mariadb-docker build format check lint clean
+.PHONY: all test test-postgres-docker test-mariadb-docker build format check lint clean assets
 
 all: test lint
 
@@ -18,6 +18,11 @@ format:
 
 test:
 	uv run pytest
+
+## Rebuild the admin console's scripts and styles (src/neozen/admin/static),
+## after changing a template's classes or a script; commit the result.
+assets:
+	cd frontend && npm ci && npm run build
 
 # A project name per run, so that several runs on one Docker host don't
 # share a database. CI adds compose files through DOCKER_TESTS_EXTRA.

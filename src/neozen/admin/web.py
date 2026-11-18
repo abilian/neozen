@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import AsyncGenerator
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -25,8 +27,18 @@ from neozen.core.exceptions import NeoZenException
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage import DoesNotExist
 
-# Template directory
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+# Built from frontend/ by `make assets`, and shipped in the package.
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@cache
+def asset_version() -> str:
+    """A digest of the built assets: their URLs change when they do."""
+    digest = hashlib.sha256()
+    for path in sorted(STATIC_DIR.iterdir()):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
 
 
 def get_templates(config: AdminConfig) -> Environment:
@@ -50,6 +62,7 @@ def render_template(
     ctx["current_admin"] = get_current_admin(request)
     ctx["impersonation"] = get_impersonation(request)
     ctx["csrf_token"] = csrf_token({"request": request})
+    ctx["asset_version"] = asset_version()
     content = templates.get_template(template_name).render(**ctx)
     return Response(content=content, status_code=status_code, media_type="text/html")
 

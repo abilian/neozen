@@ -16,6 +16,7 @@ from litestar.datastructures import State
 from litestar.di import Provide
 from litestar.exceptions import NotAuthorizedException
 from litestar.middleware import DefineMiddleware
+from litestar.static_files import create_static_files_router
 from litestar.stores.file import FileStore
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -113,7 +114,7 @@ from neozen.admin.routes.users import (
     user_detail,
 )
 from neozen.admin.services import AdminService
-from neozen.admin.web import get_admin_service, get_templates
+from neozen.admin.web import STATIC_DIR, get_admin_service, get_templates
 from neozen.config.runtime import database_url, secret_key
 from neozen.config.validation import require_secret_key
 from neozen.core.security import RateLimitConfig, RateLimiter
@@ -127,6 +128,14 @@ from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitS
 
 
 # Every admin console route, shared with `neozen serve`.
+# Open to anyone: the sign-in page needs them.
+STATIC_FILES = create_static_files_router(
+    path="/static",
+    directories=[STATIC_DIR],
+    opt={"exclude_from_auth": True},
+    include_in_schema=False,
+)
+
 ROUTE_HANDLERS: list[Any] = [
     # Authentication
     login_page,
@@ -213,9 +222,13 @@ EXCEPTION_HANDLERS: dict[Any, Any] = {NotAuthorizedException: redirect_to_login_
 # Handlers take `service: AdminService`, on a session opened per request.
 DEPENDENCIES = {"service": Provide(get_admin_service)}
 
-# The console must not be framed by another site (clickjacking).
+# Scripts come from the console alone, bundled ('unsafe-eval': Alpine
+# evaluates its attributes). It must not be framed (clickjacking).
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "frame-ancestors 'none'",
+    "Content-Security-Policy": (
+        "script-src 'self' 'unsafe-eval'; object-src 'none'; base-uri 'self'; "
+        "frame-ancestors 'none'"
+    ),
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
@@ -301,7 +314,7 @@ def create_admin_app(
     sessions = session_config(config)
 
     return Litestar(
-        route_handlers=[*ROUTE_HANDLERS, *extra_handlers],
+        route_handlers=[STATIC_FILES, *ROUTE_HANDLERS, *extra_handlers],
         middleware=[sessions.middleware, AUTH_MIDDLEWARE],
         exception_handlers=EXCEPTION_HANDLERS,
         dependencies=DEPENDENCIES,

@@ -5,65 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}NeoZen Admin{% endblock %}</title>
 
-    <!-- Tailwind CSS (using CDN for development, replace with compiled CSS for production) -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        brand: {
-                            50: '#eef2ff',
-                            100: '#e0e7ff',
-                            200: '#c7d2fe',
-                            300: '#a5b4fc',
-                            400: '#818cf8',
-                            500: '#6366f1',
-                            600: '#4f46e5',
-                            700: '#4338ca',
-                            800: '#3730a3',
-                            900: '#312e81',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-    <!-- Inter font -->
-    <link rel="preconnect" href="https://rsms.me/">
-    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
-
-    <!-- HTMX -->
-    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
-
-    <!-- Alpine.js -->
-    <script defer src="https://unpkg.com/alpinejs@3.13.5/dist/cdn.min.js"></script>
-
-    <!-- Heroicons (inline SVG, no external dependency) -->
-
-    <style>
-        [x-cloak] { display: none !important; }
-
-        /* Loading indicator for HTMX */
-        .htmx-indicator { opacity: 0; transition: opacity 200ms ease-in; }
-        .htmx-request .htmx-indicator { opacity: 1; }
-        .htmx-request.htmx-indicator { opacity: 1; }
-
-        /* Smooth transitions */
-        .htmx-swapping { opacity: 0; transition: opacity 100ms ease-out; }
-        .htmx-settling { opacity: 1; transition: opacity 100ms ease-in; }
-
-        /* Spinner animation */
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .spinner { animation: spin 0.6s linear infinite; }
-
-        /* Custom scrollbar */
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: #f1f5f9; }
-        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
-        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
-    </style>
+    <link rel="stylesheet" href="/static/admin.css?v={{ asset_version }}">
+    <script type="module" src="/static/admin.js?v={{ asset_version }}"></script>
 
     {% block head %}{% endblock %}
 </head>
