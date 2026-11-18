@@ -547,7 +547,10 @@ def _add_db_command(subparsers: _Subparsers) -> None:
     )
     db_upgrade.add_argument(
         "--database",
-        help="Database URL (default: NEOZEN_DATABASE_URL, else data/neozen.db)",
+        help=(
+            "Database URL (default: NEOZEN_DATABASE_URL, then [database] url "
+            "in neozen.toml, else data/neozen.db)"
+        ),
     )
     db_upgrade.set_defaults(func=db.upgrade)
 

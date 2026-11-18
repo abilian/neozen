@@ -48,7 +48,7 @@ def test_a_taken_email_or_username_is_refused(
     create("-e", "alice@example.com", "-u", "al")
 
     assert create(*second) == 1
-    assert message in capsys.readouterr().out
+    assert message in capsys.readouterr().err
     assert len(run_json(capsys, "subject", "list")["subjects"]) == 1
 
 
@@ -56,12 +56,12 @@ def test_an_address_without_at_is_refused(
     capsys: pytest.CaptureFixture[str], create
 ) -> None:
     assert create("-e", "alice") == 1
-    assert "Invalid email" in capsys.readouterr().out
+    assert "Invalid email" in capsys.readouterr().err
 
 
 def test_a_weak_password_is_refused(capsys: pytest.CaptureFixture[str], create) -> None:
     assert create("-e", "alice@example.com", password="pw") == 1
-    assert "at least 8 characters" in capsys.readouterr().out
+    assert "at least 8 characters" in capsys.readouterr().err
 
 
 def test_a_password_in_the_command_line_is_refused(

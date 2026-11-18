@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from typing import TYPE_CHECKING
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,7 +80,11 @@ async def _assign_role(
 ) -> dict:
     """Assign a role to a subject."""
     from neozen.core.authz.models import ScopeType  # ruff: ignore[import-outside-top-level]
+    from neozen.storage.sqlalchemy import SubjectRepository  # ruff: ignore[import-outside-top-level]
 
+    if not await SubjectRepository(session=session).exists(id=subject_id):
+        msg = f"Subject not found: {subject_id!r}"
+        raise ValueError(msg)
     service = _role_service(session)
 
     st = ScopeType(scope_type) if scope_type else ScopeType.GLOBAL
@@ -156,14 +161,14 @@ def create(args: argparse.Namespace) -> int:
     description = args.description or ""
 
     if not permissions:
-        print("Error: At least one permission is required.")
+        print("Error: At least one permission is required.", file=sys.stderr)
         return 1
 
     async def run(session: AsyncSession) -> int:
         try:
             result = await _create_role(session, name, permissions, description)
         except ValueError as e:
-            print(f"Error: {e}")
+            print(f"Error: {e}", file=sys.stderr)
             return 1
         print("Role created successfully!")
         print(f"  ID:          {result['id']}")

@@ -62,6 +62,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The CLI's `subject` and `role` commands printed their errors on stdout, and `role assign` to an unknown subject said "A foreign key is missing or invalid"; errors go to stderr, and the subject is named
 - `neozen data restore` stored a subject's password and TOTP secret as they came, a plaintext password or an unusable secret included; it now restores nothing and lists them, as the CSV import does
 - The admin console signed a user out of all their sessions on one click, without asking
 - `neozen serve` read a misspelled yes/no setting as its default (`NEOZEN_BOOTSTRAP_ADMIN=flase` created the bootstrap admin), reported a port that isn't a number without naming the variable, and ignored `--port 0` and `--workers 0`. Such values are now refused with the variable's name

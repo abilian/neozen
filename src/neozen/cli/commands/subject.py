@@ -106,16 +106,16 @@ def create(args: argparse.Namespace) -> int:
     else:
         password = getpass.getpass("Password: ")
         if getpass.getpass("Confirm password: ") != password:
-            print("Error: Passwords do not match.")
+            print("Error: Passwords do not match.", file=sys.stderr)
             return 1
 
     if not password:
-        print("Error: Password is required.")
+        print("Error: Password is required.", file=sys.stderr)
         return 1
 
     # Validate email format
     if "@" not in email:
-        print("Error: Invalid email format.")
+        print("Error: Invalid email format.", file=sys.stderr)
         return 1
 
     async def run(session: AsyncSession) -> int:
@@ -123,7 +123,7 @@ def create(args: argparse.Namespace) -> int:
             await PasswordPolicyValidator(PasswordPolicy()).validate(password)
             result = await _create_subject(session, email, password, username)
         except (PasswordPolicyViolation, ValueError) as e:
-            print(f"Error: {e}")
+            print(f"Error: {e}", file=sys.stderr)
             return 1
         print("Subject created successfully!")
         print(f"  ID:       {result['id']}")

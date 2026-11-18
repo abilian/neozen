@@ -80,7 +80,16 @@ def test_a_scoped_assignment_carries_its_scope(
 
 def test_a_role_needs_a_permission(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["role", "create", "-n", "empty"]) == 1
-    assert "At least one permission" in capsys.readouterr().out
+    assert "At least one permission" in capsys.readouterr().err
+
+
+def test_an_unknown_subject_is_named(capsys: pytest.CaptureFixture[str]) -> None:
+    """It used to say "A foreign key is missing or invalid"."""
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+    capsys.readouterr()
+
+    assert main(["role", "assign", "-s", "nobody", "-r", "editor"]) == 1
+    assert "Subject not found: 'nobody'" in capsys.readouterr().err
 
 
 def test_a_duplicate_role_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
