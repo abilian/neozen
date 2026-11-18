@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.security.rate_limit_store import MAX_IDLE, RateLimitEntry
@@ -124,10 +125,24 @@ class SQLAlchemyRateLimitStore:
                 await session.execute(
                     delete(RateLimitLock).where(RateLimitLock.key == key)
                 )
-            else:
-                await session.merge(
-                    RateLimitLock(key=key, locked_until=entry.locked_until)
-                )
+                await session.commit()
+                return
+            # Update, else insert: of two requests locking one key at once,
+            # the second insert fails, and that request updates instead.
+            lock = update(RateLimitLock).where(RateLimitLock.key == key)
+            lock = lock.values(locked_until=entry.locked_until)
+            result = typing.cast(
+                "CursorResult[typing.Any]", await session.execute(lock)
+            )
+            if result.rowcount == 0:
+                session.add(RateLimitLock(key=key, locked_until=entry.locked_until))
+                try:
+                    await session.commit()
+                except IntegrityError:
+                    await session.rollback()
+                    await session.execute(lock)
+                else:
+                    return
             await session.commit()
 
     async def increment(self, key: str) -> RateLimitEntry:

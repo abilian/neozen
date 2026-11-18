@@ -9,12 +9,14 @@ from __future__ import annotations
 import secrets
 from datetime import UTC, datetime, timedelta
 
+import anyio
 import pytest
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from neozen.core.authz.models import ScopeType
 from neozen.core.security import RateLimitConfig, RateLimiter
+from neozen.core.security.rate_limit_store import RateLimitEntry
 from neozen.core.session.service import SessionService
 from neozen.core.verification.email import (
     EmailVerificationService,
@@ -34,7 +36,7 @@ from neozen.storage.sqlalchemy.repositories import (
     SessionRepository,
     SubjectRepository,
 )
-from neozen.storage.sqlalchemy.security_models import LoginAttempt
+from neozen.storage.sqlalchemy.security_models import LoginAttempt, RateLimitLock
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
 
 # Seconds between the test's clock and the service's.
@@ -666,3 +668,22 @@ async def test_sql_lock_holds_once_its_attempts_are_gone(session_factory) -> Non
         await session.commit()
 
     assert not (await limiter.check("k")).allowed
+
+
+@pytest.mark.anyio
+async def test_sql_concurrent_locks_on_one_key_both_succeed(session_factory) -> None:
+    """Both used to insert the lock row, and the second failed."""
+    store = SQLAlchemyRateLimitStore(session_factory)
+    until = datetime.now(UTC) + timedelta(minutes=15)
+
+    async with anyio.create_task_group() as tasks:
+        for minutes in (0, 1, 2, 3):
+            tasks.start_soon(
+                store.set,
+                "k",
+                RateLimitEntry(locked_until=until + timedelta(minutes=minutes)),
+            )
+
+    async with session_factory() as session:
+        locks = (await session.execute(select(RateLimitLock))).scalars().all()
+    assert len(locks) == 1
