@@ -3,8 +3,11 @@ repos:
 - repo: https://github.com/astral-sh/ruff-pre-commit
   rev: 'v0.15.7'
   hooks:
+    # build_stamp.py is docsctl's copy, linted there with a newer ruff.
     - id: ruff
+      exclude: ^docs/scripts/build_stamp\.py$
     - id: ruff-format
+      exclude: ^docs/scripts/build_stamp\.py$
 
 - repo: https://github.com/pre-commit/pre-commit-hooks
   rev: v6.0.0

@@ -39,6 +39,7 @@ llms:
 
 build: $(OG_CARD) llms
 	$(ZENSICAL) build --strict
+	@python3 scripts/build_stamp.py
 
 serve:
 	$(ZENSICAL) serve --open
