@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from html import escape
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
@@ -267,7 +268,7 @@ class MagicLinkFactor:
             ),
             body_html=(
                 f"<p>Click the link below to sign in:</p>"
-                f'<p><a href="{magic_link_url}">Sign in</a></p>'
+                f'<p><a href="{escape(magic_link_url)}">Sign in</a></p>'
                 f"<p>This link expires in {int(self.config.token_lifetime.total_seconds() // 60)} minutes.</p>"
                 f"<p>If you didn't request this, you can safely ignore this email.</p>"
             ),

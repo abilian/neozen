@@ -76,6 +76,20 @@ class TestEmailTemplates:
         assert "5" in msg.body_text
         assert "1.2.3.4" in msg.body_text
 
+    def test_values_are_escaped_in_html(self) -> None:
+        """An address from a forwarded header is the attacker's to write."""
+        msg = account_lockout_email(
+            to="user@example.com",
+            locked_until=datetime(2026, 4, 10, 13, 0, tzinfo=UTC),
+            failed_attempts=5,
+            ip_address='<a href="https://evil.example">x</a>',
+            app_name="A & B",
+        )
+        assert msg.body_html is not None
+        assert "<a href" not in msg.body_html
+        assert "&lt;a href=&quot;https://evil.example&quot;&gt;" in msg.body_html
+        assert "A &amp; B" in msg.body_html
+
     def test_compromised_password_email(self) -> None:
         msg = compromised_password_email(to="user@example.com")
         assert "breach" in msg.body_text.lower()

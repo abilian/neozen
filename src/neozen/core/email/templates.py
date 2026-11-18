@@ -8,6 +8,7 @@ plain text and HTML versions.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from html import escape
 
 from neozen.core.email.base import EmailMessage
 
@@ -55,7 +56,7 @@ def password_reset_email(
     body_html = (
         f"<p>Hello,</p>"
         f"<p>We received a request to reset your password.</p>"
-        f'<p><a href="{reset_url}">Reset your password</a></p>'
+        f'<p><a href="{escape(reset_url)}">Reset your password</a></p>'
         f"<p>This link expires at <strong>{expiry}</strong>.</p>"
         f"<p>If you didn't request this, you can safely ignore this email.</p>"
     )
@@ -88,9 +89,9 @@ def email_verification_email(
         f"This link expires at {expiry}."
     )
     body_html = (
-        f"<p>Welcome to {app_name}!</p>"
+        f"<p>Welcome to {escape(app_name)}!</p>"
         f"<p>Please verify your email address by clicking the link below:</p>"
-        f'<p><a href="{verify_url}">Verify email</a></p>'
+        f'<p><a href="{escape(verify_url)}">Verify email</a></p>'
         f"<p>This link expires at <strong>{expiry}</strong>.</p>"
     )
     return EmailMessage(
@@ -122,9 +123,9 @@ def email_otp_email(
         f"If you didn't request this, you can ignore this email."
     )
     body_html = (
-        f"<p>Your {app_name} verification code is:</p>"
+        f"<p>Your {escape(app_name)} verification code is:</p>"
         f'<p style="font-size: 24px; font-weight: bold; '
-        f'letter-spacing: 4px;">{code}</p>'
+        f'letter-spacing: 4px;">{escape(code)}</p>'
         f"<p>This code expires in {lifetime_text}.</p>"
         f"<p>If you didn't request this, you can ignore this email.</p>"
     )
@@ -162,13 +163,13 @@ def account_lockout_email(
     )
     body_html = (
         f"<p>Hello,</p>"
-        f"<p>Your <strong>{app_name}</strong> account has been temporarily "
+        f"<p>Your <strong>{escape(app_name)}</strong> account has been temporarily "
         f"locked due to <strong>{failed_attempts}</strong> failed login "
         f"attempts.</p>"
         f"<p>Locked until: <strong>{until}</strong></p>"
     )
     if ip_address:
-        body_html += f"<p>IP address: <code>{ip_address}</code></p>"
+        body_html += f"<p>IP address: <code>{escape(ip_address)}</code></p>"
     body_html += (
         "<p>If this wasn't you, please reset your password as soon as the "
         "lockout expires.</p>"
@@ -205,7 +206,7 @@ def compromised_password_email(
     )
     body_html = (
         f"<p>Hello,</p>"
-        f"<p>We detected that your <strong>{app_name}</strong> password "
+        f"<p>We detected that your <strong>{escape(app_name)}</strong> password "
         f"appears in a known data breach.</p>"
         f"<p>Your account has not been compromised, but you should change "
         f"your password immediately.</p>"
