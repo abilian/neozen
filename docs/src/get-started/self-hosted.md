@@ -82,7 +82,7 @@ You should land on the dashboard. From here you can:
 - Manage roles and permissions
 - View the audit log of console actions (with live updates)
 
-The security policies and settings pages are static: nothing they show is saved or applied yet.
+The settings and security policies pages are read-only. They show what the console itself runs with: database, admin role, cookies, session lifetime, the password rules for admin password changes and the sign-in throttling. Change these with `AdminConfig` or the environment variables below, not in the console. Your application's own policies don't appear there.
 
 The bootstrap admin has the `superuser` role, which makes it a **superadmin**. A subject with the `admin` role is a plain **admin**: it manages users, sessions and groups, but only a superadmin can define roles and permissions, grant or remove `superuser`, act on a superadmin's account, or import a CSV that updates existing users. Every change made in the console is recorded in the audit log, with the admin who made it.
 

@@ -149,7 +149,7 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 
 ## Administration
 
-- **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its security policies and settings pages are not functional yet
+- **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its settings and security policies pages show the console's own configuration, read-only
 - **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)). The OpenID Connect, OAuth and SCIM endpoints are not mounted in it yet (planned for 0.11)
 
 ## Security
@@ -193,7 +193,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Flask, Litestar and Starlette adapters | |
 | SQLAlchemy storage and migrations | |
 | Rate limiting | |
-| Admin console: subjects, roles, groups, sessions, CSV import and export | The security policies and settings pages: see Sketch |
+| Admin console: subjects, roles, groups, sessions, CSV import and export; read-only settings and security policies pages | The settings and policies pages show the console's own configuration, not the host application's, and change nothing. The security dashboard's sign-in counts: see Sketch |
 | `neozen serve`: the admin console and health checks | The protocol endpoints: see Sketch |
 | i18n (English, French) | |
 
@@ -216,7 +216,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 
 | Feature | What is missing |
 |---------|-----------------|
-| Admin console security policies and settings pages | Static pages: nothing they show is saved or applied. The security dashboard's sign-in counts read `login` entries, which nothing in NeoZen writes |
+| Admin console security dashboard sign-in counts | They read `login` entries, which nothing in NeoZen writes |
 | OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |
 
 ---
@@ -570,7 +570,7 @@ You should land on the dashboard. From here you can:
 - Manage roles and permissions
 - View the audit log of console actions (with live updates)
 
-The security policies and settings pages are static: nothing they show is saved or applied yet.
+The settings and security policies pages are read-only. They show what the console itself runs with: database, admin role, cookies, session lifetime, the password rules for admin password changes and the sign-in throttling. Change these with `AdminConfig` or the environment variables below, not in the console. Your application's own policies don't appear there.
 
 The bootstrap admin has the `superuser` role, which makes it a **superadmin**. A subject with the `admin` role is a plain **admin**: it manages users, sessions and groups, but only a superadmin can define roles and permissions, grant or remove `superuser`, act on a superadmin's account, or import a CSV that updates existing users. Every change made in the console is recorded in the audit log, with the admin who made it.
 

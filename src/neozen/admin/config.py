@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
+
+# How long a console sign-in lasts.
+SESSION_MAX_AGE = timedelta(days=1)
 
 
 @dataclass
@@ -32,4 +36,4 @@ class AdminConfig:
     )
 
 
-__all__ = ["AdminConfig"]
+__all__ = ["SESSION_MAX_AGE", "AdminConfig"]

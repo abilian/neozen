@@ -42,6 +42,8 @@ from neozen.storage import DoesNotExist
 
 
 _password_hash = PasswordHash.recommended()
+# Applied when an admin changes their own password.
+ADMIN_PASSWORD_POLICY = PasswordPolicy()
 # Checked when the email is unknown, so every failed login costs one hash
 # and its timing doesn't reveal which accounts exist.
 _DUMMY_HASH = _password_hash.hash("not a real password")
@@ -148,7 +150,7 @@ async def change_password(request: Request, service: AdminService) -> Response:
         flash(request, "The current password is wrong.", "error")
         return redirect("/account/password")
     try:
-        await PasswordPolicyValidator(PasswordPolicy()).validate(new_password)
+        await PasswordPolicyValidator(ADMIN_PASSWORD_POLICY).validate(new_password)
     except PasswordPolicyViolation as e:
         flash(request, f"The new password was refused: {e}.", "error")
         return redirect("/account/password")

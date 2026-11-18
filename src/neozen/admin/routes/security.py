@@ -7,6 +7,8 @@ import dataclasses
 from jinja2 import Environment
 from litestar import Request, Response, get
 
+from neozen.admin.config import SESSION_MAX_AGE
+from neozen.admin.routes.auth import ADMIN_PASSWORD_POLICY
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
     render_template,
@@ -63,9 +65,14 @@ async def security_stats(request: Request, service: AdminService) -> Response:
 
 @get("/security/policies", sync_to_thread=False)
 def security_policies(request: Request) -> Response:
-    """Security policy configuration."""
+    """Show the security settings the console applies, read-only."""
     return render_template(
         request,
         "security/policies.html",
-        {},
+        {
+            "config": request.app.state.config,
+            "password": ADMIN_PASSWORD_POLICY,
+            "login_limits": request.app.state.login_limiter.config,
+            "session_max_age": SESSION_MAX_AGE,
+        },
     )

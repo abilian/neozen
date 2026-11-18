@@ -25,7 +25,7 @@ from neozen.admin.auth import (
     RotatingSessionConfig,
     redirect_to_login_handler,
 )
-from neozen.admin.config import AdminConfig
+from neozen.admin.config import SESSION_MAX_AGE, AdminConfig
 from neozen.admin.routes.audit import (
     audit_log_detail,
     audit_log_tail,
@@ -84,17 +84,7 @@ from neozen.admin.routes.sessions import (
     list_sessions,
     revoke_session,
 )
-from neozen.admin.routes.settings import (
-    api_keys,
-    branding,
-    email_templates,
-    identity_providers,
-    oauth_clients,
-    settings,
-    social_providers,
-    system_health,
-    webhooks,
-)
+from neozen.admin.routes.settings import settings
 from neozen.admin.routes.users import (
     activate_user,
     add_user_role,
@@ -197,14 +187,6 @@ ROUTE_HANDLERS: list[Any] = [
     security_policies,
     # Settings
     settings,
-    identity_providers,
-    social_providers,
-    api_keys,
-    webhooks,
-    oauth_clients,
-    branding,
-    email_templates,
-    system_health,
 ]
 
 # Authentication setup, shared with `neozen serve`. The session middleware
@@ -247,7 +229,7 @@ def session_config(config: AdminConfig) -> RotatingSessionConfig:
     """Session settings for the admin console (login state and flash messages)."""
     return RotatingSessionConfig(
         key=config.cookie_name,
-        max_age=86400,
+        max_age=int(SESSION_MAX_AGE.total_seconds()),
         secure=config.cookie_secure,
     )
 

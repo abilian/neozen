@@ -425,3 +425,22 @@ def test_workers_share_sign_ins_through_the_session_dir(tmp_path: Path) -> None:
 
     with TestClient(app=worker(), base_url=BASE_URL, cookies=cookies) as second:
         assert second.get("/users", follow_redirects=False).status_code == 200
+
+
+def test_settings_pages_show_the_configuration_read_only() -> None:
+    app = create_admin_app(
+        AdminConfig(
+            db_url="sqlite+aiosqlite:///:memory:",
+            secret_key="k",
+            require_role="staff",
+        )
+    )
+    with superadmin_client(app) as client:
+        settings = client.get("/settings").text
+        policies = client.get("/security/policies").text
+    assert "staff" in settings
+    assert "Not available for console sign-in" in policies
+    assert str(LOGIN_LIMITS.max_attempts) in policies
+    for page in (settings, policies):
+        assert "Save" not in page
+        assert 'type="number"' not in page

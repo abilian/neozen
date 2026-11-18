@@ -20,7 +20,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Flask, Litestar and Starlette adapters | |
 | SQLAlchemy storage and migrations | |
 | Rate limiting | |
-| Admin console: subjects, roles, groups, sessions, CSV import and export | The security policies and settings pages: see Sketch |
+| Admin console: subjects, roles, groups, sessions, CSV import and export; read-only settings and security policies pages | The settings and policies pages show the console's own configuration, not the host application's, and change nothing. The security dashboard's sign-in counts: see Sketch |
 | `neozen serve`: the admin console and health checks | The protocol endpoints: see Sketch |
 | i18n (English, French) | |
 
@@ -43,5 +43,5 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 
 | Feature | What is missing |
 |---------|-----------------|
-| Admin console security policies and settings pages | Static pages: nothing they show is saved or applied. The security dashboard's sign-in counts read `login` entries, which nothing in NeoZen writes |
+| Admin console security dashboard sign-in counts | They read `login` entries, which nothing in NeoZen writes |
 | OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |
