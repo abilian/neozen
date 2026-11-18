@@ -40,6 +40,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- A plain admin could deactivate, delete, sign out or strip roles from a holder of a custom role granting `*:*`: the console protected only the role named `superuser`
 - The admin console's CSV import granted the roles in its `roles` column without checking that the admin may grant them: a plain admin could import a `superuser`. Imported roles now record who granted them
 - The CSV import stored a `hashed_password` that wasn't a hash, plaintext included; it now refuses one that isn't an Argon2, bcrypt or Flask-Security hash
 - A team-scoped permission check without a team id counted the subject's roles in every team

@@ -246,6 +246,18 @@ class TestPlainAdmin:
             )
         assert "assigned successfully" in response.text
 
+    def test_cannot_touch_a_superuser_in_all_but_name(self, app: Litestar) -> None:
+        with admin_client(app) as client:
+            self._custom_role(app, client, "*:*")
+
+            async def boss(service: AdminService) -> str:
+                subject = await service.create_subject(email="boss@example.com")
+                await service.assign_role_to_subject(subject.id, "custom")
+                return subject.id
+
+            response = client.post(f"/users/{_run(client, app, boss)}/deactivate")
+        assert response.status_code == 403
+
     @pytest.mark.parametrize("role", ["superuser", "custom"])
     def test_cannot_attach_a_stronger_role_to_a_group(
         self, app: Litestar, role: str

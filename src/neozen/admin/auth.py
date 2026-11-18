@@ -293,6 +293,7 @@ def redirect_to_login_handler(
 
 
 SUPERADMIN_ONLY = "Only a superadmin can do this."
+_EVERYTHING = Permission.parse("*:*")
 
 
 def require_superadmin(admin: AdminUser | None) -> None:
@@ -310,10 +311,16 @@ def superadmin_only(connection: ASGIConnection, _: BaseRouteHandler) -> None:
 async def require_power_over(
     service: AdminService, admin: AdminUser | None, subject_id: str
 ) -> None:
-    """Refuse a plain admin's action on a superadmin's account."""
-    roles = await service.get_subject_roles(subject_id)
-    if SUPERUSER_ROLE in {r.name for r in roles}:
-        require_superadmin(admin)
+    """Refuse a plain admin's action on a superadmin's account.
+
+    A role granting ``*:*`` makes one, whatever it is called.
+    """
+    for role in await service.get_subject_roles(subject_id):
+        permissions = map(Permission.parse, role.get_permissions_list())
+        if role.name == SUPERUSER_ROLE or any(
+            permission.matches(_EVERYTHING) for permission in permissions
+        ):
+            require_superadmin(admin)
 
 
 def require_superadmin_for_role(admin: AdminUser | None, role_name: str) -> None:
