@@ -65,7 +65,7 @@ def webauthn_config() -> WebAuthnConfig:
         rp_id="example.com",
         rp_name="Example App",
         origin="https://example.com",
-        challenge_timeout_seconds=300,
+        challenge_timeout=timedelta(minutes=5),
     )
 
 
@@ -97,7 +97,7 @@ class TestWebAuthnConfig:
         assert config.rp_id == "example.com"
         assert config.rp_name == "Example App"
         assert config.origin == "https://example.com"
-        assert config.challenge_timeout_seconds == 300
+        assert config.challenge_timeout == timedelta(minutes=5)
         assert config.user_verification == "preferred"
 
 

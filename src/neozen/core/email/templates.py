@@ -7,13 +7,13 @@ plain text and HTML versions.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from neozen.core.email.base import EmailMessage
 
 
-def _format_minutes(seconds: float) -> str:
-    minutes = int(seconds // 60)
+def _format_minutes(duration: timedelta) -> str:
+    minutes = int(duration.total_seconds() // 60)
     if minutes == 1:
         return "1 minute"
     return f"{minutes} minutes"
@@ -110,22 +110,22 @@ def email_otp_email(
     *,
     to: str,
     code: str,
-    lifetime_seconds: int,
+    lifetime: timedelta,
     app_name: str = "NeoZen",
 ) -> EmailMessage:
     """Build an email containing a one-time password code."""
-    lifetime = _format_minutes(lifetime_seconds)
+    lifetime_text = _format_minutes(lifetime)
     body_text = (
         f"Your {app_name} verification code is:\n\n"
         f"    {code}\n\n"
-        f"This code expires in {lifetime}.\n"
+        f"This code expires in {lifetime_text}.\n"
         f"If you didn't request this, you can ignore this email."
     )
     body_html = (
         f"<p>Your {app_name} verification code is:</p>"
         f'<p style="font-size: 24px; font-weight: bold; '
         f'letter-spacing: 4px;">{code}</p>'
-        f"<p>This code expires in {lifetime}.</p>"
+        f"<p>This code expires in {lifetime_text}.</p>"
         f"<p>If you didn't request this, you can ignore this email.</p>"
     )
     return EmailMessage(

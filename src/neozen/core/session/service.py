@@ -53,10 +53,10 @@ class SessionService[S: SessionModel]:
     - Expiry: a fixed lifetime, or an inactivity window inside it
 
     Expiry. Without a sliding window, a session lasts
-    ``session_lifetime_seconds`` from sign-in, whatever its use. With one,
-    it expires after ``sliding_window_seconds`` without use: it starts with
+    ``lifetime`` from sign-in, whatever its use. With one,
+    it expires after ``inactivity_timeout`` without use: it starts with
     that much, and each validation extends it to that much from now, never
-    beyond ``session_lifetime_seconds`` after sign-in, the absolute maximum.
+    beyond ``lifetime`` after sign-in, the absolute maximum.
 
     Session tokens use the same secure generation as other NeoZen tokens:
     - CRC32 checksum for quick validation
@@ -91,8 +91,8 @@ class SessionService[S: SessionModel]:
         hash_key: str,
         *,
         token_prefix: str = "nz_session_",
-        session_lifetime_seconds: int = 86400 * 7,  # 7 days
-        sliding_window_seconds: int | None = None,
+        lifetime: timedelta = timedelta(days=7),
+        inactivity_timeout: timedelta | None = None,
         max_sessions_per_subject: int | None = None,
     ) -> None:
         """Initialize the session service.
@@ -101,9 +101,9 @@ class SessionService[S: SessionModel]:
             storage: Storage backend for sessions.
             hash_key: Secret key for HMAC hashing.
             token_prefix: Prefix for session tokens (default: "nz_session_").
-            session_lifetime_seconds: The longest a session lasts after
-                sign-in, in seconds (default: 7 days).
-            sliding_window_seconds: The inactivity timeout, in seconds: a
+            lifetime: The longest a session lasts after sign-in
+                (default: 7 days).
+            inactivity_timeout: The inactivity timeout: a
                 session unused this long expires. None (the default) for
                 none: the session lasts its whole lifetime.
             max_sessions_per_subject: Maximum active sessions per subject.
@@ -114,8 +114,8 @@ class SessionService[S: SessionModel]:
         self.storage = storage
         self.hash_key = hash_key
         self.token_prefix = token_prefix
-        self.session_lifetime_seconds = session_lifetime_seconds
-        self.sliding_window_seconds = sliding_window_seconds
+        self.lifetime = lifetime
+        self.inactivity_timeout = inactivity_timeout
         self.max_sessions_per_subject = max_sessions_per_subject
 
     async def create_session(
@@ -137,12 +137,7 @@ class SessionService[S: SessionModel]:
 
         """
         now = datetime.now(UTC)
-        expires_at = now + timedelta(
-            seconds=min(
-                self.session_lifetime_seconds,
-                self.sliding_window_seconds or self.session_lifetime_seconds,
-            )
-        )
+        expires_at = now + min(self.lifetime, self.inactivity_timeout or self.lifetime)
 
         if self.max_sessions_per_subject is not None:
             # Make room for the new session by ending the oldest ones.
@@ -215,16 +210,14 @@ class SessionService[S: SessionModel]:
         if update_activity:
             updates: dict[str, typing.Any] = {"last_activity_at": now}
 
-            if self.sliding_window_seconds:
-                new_expires = now + timedelta(seconds=self.sliding_window_seconds)
+            if self.inactivity_timeout:
+                new_expires = now + self.inactivity_timeout
                 # Don't extend beyond original max lifetime
                 created_at = session.created_at
                 # Handle timezone-naive datetimes from SQLite
                 if created_at.tzinfo is None:
                     created_at = created_at.replace(tzinfo=UTC)
-                max_expires = created_at + timedelta(
-                    seconds=self.session_lifetime_seconds
-                )
+                max_expires = created_at + self.lifetime
                 # Only ever extend: this session may have longer left already.
                 updates["expires_at"] = max(
                     ensure_utc(session.expires_at), min(new_expires, max_expires)

@@ -40,6 +40,7 @@ Embedding the OAuth 2.1 / OpenID Connect provider in a host application that kee
 
 ### Changed
 
+- Durations in the public API are `timedelta`, no longer int seconds or hours, with the same defaults: `SessionService(session_lifetime_seconds, sliding_window_seconds)` → `lifetime`, `inactivity_timeout` (and the attributes); `EmailVerificationService(expiration_hours, cooldown_seconds)` → `expiration`, `cooldown`; `OAuthClientService.state_expiry_seconds` → `state_expiry`; `WebAuthnConfig.challenge_timeout_seconds` → `challenge_timeout`; `email_otp_email(lifetime_seconds)` and `NotificationService.send_otp_email(lifetime_seconds)` → `lifetime`; `NeoZenFactory.get_session_lifetime_seconds()` → `get_session_lifetime()`, `get_sliding_window_seconds()` → `get_session_inactivity_timeout()`. The TOML configuration keys are unchanged
 - `PasswordResetService` and `AccountRecoveryService` require a `password_validator` (for example `PasswordPolicyValidator`); `complete_recovery` raises `PasswordPolicyViolation` for a refused password
 - Exchanged authorization codes are kept and marked with a new `used_at` column instead of being deleted (run `neozen db upgrade`). Custom authorization-code models need `used_at`, and the code repository passed to `OAuthTokenService` needs `claim`
 - The admin console's settings and security policies pages are read-only: they show the configuration the console runs with (database, admin role, cookies, session lifetime, the password rules for admin password changes, the sign-in throttling)

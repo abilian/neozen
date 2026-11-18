@@ -44,7 +44,7 @@ class OAuthClientService:
     state_repository: OAuthStateRepositoryProtocol[typing.Any]
     social_account_repository: SocialAccountRepositoryProtocol[typing.Any]
     http_client: typing.Any = field(default=None, repr=False)
-    state_expiry_seconds: int = 600  # 10 minutes
+    state_expiry: timedelta = timedelta(minutes=10)
     id_generator: typing.Callable[[], str] = hex_id
     _providers: dict[str, OAuthProvider] = field(default_factory=dict, repr=False)
 
@@ -122,7 +122,7 @@ class OAuthClientService:
         )
 
         # Store state for callback validation
-        expires_at = datetime.now(UTC) + timedelta(seconds=self.state_expiry_seconds)
+        expires_at = datetime.now(UTC) + self.state_expiry
         await self.state_repository.create(
             state=state,
             code_verifier=code_verifier,

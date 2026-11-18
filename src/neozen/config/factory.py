@@ -12,6 +12,8 @@ from .types import NeoZenConfig, OAuthServerConfig
 from .validation import MIN_SECRET_KEY_LENGTH
 
 if TYPE_CHECKING:
+    from datetime import timedelta
+
     from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
     from neozen.core.factors.password_policy import PasswordPolicy
@@ -150,7 +152,7 @@ class NeoZenFactory:
             rp_id=cfg.rp_id,
             rp_name=cfg.rp_name,
             origin=cfg.origin,
-            challenge_timeout_seconds=int(cfg.challenge_timeout.total_seconds()),
+            challenge_timeout=cfg.challenge_timeout,
             user_verification=cfg.user_verification,
         )
 
@@ -301,25 +303,13 @@ class NeoZenFactory:
             signing_algorithm=self._oauth_server().jwt_algorithm,
         )
 
-    def get_session_lifetime_seconds(self) -> int:
-        """Get session lifetime in seconds.
+    def get_session_lifetime(self) -> timedelta:
+        """Get the session lifetime."""
+        return self.config.session.lifetime
 
-        Returns:
-            Session lifetime as integer seconds.
-
-        """
-        return int(self.config.session.lifetime.total_seconds())
-
-    def get_sliding_window_seconds(self) -> int | None:
-        """Get sliding window in seconds.
-
-        Returns:
-            Sliding window as integer seconds, or None if disabled.
-
-        """
-        if self.config.session.sliding_window is None:
-            return None
-        return int(self.config.session.sliding_window.total_seconds())
+    def get_session_inactivity_timeout(self) -> timedelta | None:
+        """Get the session inactivity timeout (sliding window), None if off."""
+        return self.config.session.sliding_window
 
     def get_enabled_oauth_providers(self) -> list[str]:
         """Get list of enabled OAuth providers.

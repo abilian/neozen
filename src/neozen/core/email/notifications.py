@@ -12,7 +12,7 @@ console, custom) and gets all the notification types for free.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from neozen.core.email.base import EmailSenderProtocol
 from neozen.core.email.templates import (
@@ -117,12 +117,12 @@ class NotificationService:
         self,
         email: str,
         code: str,
-        lifetime_seconds: int,
+        lifetime: timedelta,
     ) -> bool:
         message = email_otp_email(
             to=email,
             code=code,
-            lifetime_seconds=lifetime_seconds,
+            lifetime=lifetime,
             app_name=self.app_name,
         )
         await self.sender.send(message)

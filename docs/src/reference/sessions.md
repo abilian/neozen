@@ -5,14 +5,16 @@
 ## SessionService
 
 ```python
+from datetime import timedelta
+
 from neozen.core.session.service import SessionService
 
 service = SessionService(
     storage=session_repo,
     hash_key="your-secret-key",
     token_prefix="nz_session_",
-    session_lifetime_seconds=604800,     # 7 days at most
-    sliding_window_seconds=None,          # no inactivity timeout
+    lifetime=timedelta(days=7),           # 7 days at most
+    inactivity_timeout=None,              # no inactivity timeout
     max_sessions_per_subject=None,        # unlimited
 )
 ```
@@ -92,7 +94,7 @@ A session has a lifetime, the longest it lasts after sign-in (7 days by default)
 - **Without a timeout**, a session expires its lifetime after sign-in, however much it is used.
 - **With one**, a session unused for the timeout expires. It starts with the timeout, and each validated request extends it to the timeout from now, never beyond the lifetime after sign-in. A 30-day lifetime with a 1-day timeout ends after a day without requests, and after 30 days whatever the use.
 
-`SessionServiceFactory` takes them as `lifetime` and `inactivity_timeout`; `SessionService` as `session_lifetime_seconds` and `sliding_window_seconds`. A request is a use only through `validate_session()` with `update_activity=True`, which the adapters' middleware does.
+`SessionService` and `SessionServiceFactory` take them as `lifetime` and `inactivity_timeout` (`timedelta`). A request is a use only through `validate_session()` with `update_activity=True`, which the adapters' middleware does.
 
 A persistent cookie has its own lifetime, `cookie_max_age` in the adapter's configuration (7 days by default): set it to the session's lifetime, or the browser drops the cookie of a session still valid.
 

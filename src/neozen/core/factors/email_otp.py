@@ -200,7 +200,7 @@ class EmailOTPFactor:
         message = email_otp_email(
             to=email,
             code=code,
-            lifetime_seconds=int(self.config.code_lifetime.total_seconds()),
+            lifetime=self.config.code_lifetime,
             app_name=self.config.app_name,
         )
         await self.email_sender.send(message)

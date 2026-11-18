@@ -100,12 +100,8 @@ def session_service(
     return SessionService(
         storage=repo,
         hash_key=secret_key,
-        session_lifetime_seconds=int(lifetime.total_seconds()),
-        sliding_window_seconds=(
-            None
-            if inactivity_timeout is None
-            else int(inactivity_timeout.total_seconds())
-        ),
+        lifetime=lifetime,
+        inactivity_timeout=inactivity_timeout,
     )
 
 

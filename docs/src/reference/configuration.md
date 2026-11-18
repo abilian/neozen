@@ -4,13 +4,13 @@
 
 ## Session Configuration
 
-Passed to `SessionService`. `SessionServiceFactory` takes the lifetime and timeout as `lifetime` and `inactivity_timeout` (`timedelta`). See "Expiry" in the [sessions reference](sessions.md).
+Passed to `SessionService` and `SessionServiceFactory`; durations are `timedelta`. See "Expiry" in the [sessions reference](sessions.md).
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `token_prefix` | `nz_session_` | Prefix for session tokens |
-| `session_lifetime_seconds` | `604800` (7 days) | The longest a session lasts after sign-in |
-| `sliding_window_seconds` | None | Inactivity timeout: a session unused this long expires, each use extends it up to the lifetime. None for none |
+| `lifetime` | `timedelta(days=7)` | The longest a session lasts after sign-in |
+| `inactivity_timeout` | None | Inactivity timeout: a session unused this long expires, each use extends it up to the lifetime. None for none |
 | `max_sessions_per_subject` | None (unlimited) | Maximum concurrent sessions |
 
 ## Password Factor

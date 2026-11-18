@@ -36,7 +36,7 @@ def storage() -> MockStorage[Token]:
 
 @pytest.fixture
 def service(storage: MockStorage[Token]) -> EmailVerificationService[Token]:
-    return EmailVerificationService(storage, KEY, cooldown_seconds=60)
+    return EmailVerificationService(storage, KEY, cooldown=timedelta(seconds=60))
 
 
 async def _record(storage: MockStorage[Token], token: str) -> Token:

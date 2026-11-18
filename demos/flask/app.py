@@ -12,6 +12,7 @@ import base64
 import io
 import os
 import secrets
+from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -235,7 +236,7 @@ WEBAUTHN_CONFIG = (
         rp_id="localhost",
         rp_name="NeoZen Demo",
         origin="http://localhost:8002",
-        challenge_timeout_seconds=300,
+        challenge_timeout=timedelta(minutes=5),
     )
     if WEBAUTHN_AVAILABLE
     else None

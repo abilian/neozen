@@ -114,8 +114,8 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
         hash_key: str,
         *,
         token_prefix: str = "nz_ev_",
-        expiration_hours: int = 24,
-        cooldown_seconds: int = 60,
+        expiration: timedelta = timedelta(hours=24),
+        cooldown: timedelta = timedelta(seconds=60),
     ) -> None:
         """Initialize the email verification service.
 
@@ -123,15 +123,15 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
             storage: Storage backend for verification tokens.
             hash_key: Secret key for HMAC hashing of tokens.
             token_prefix: Prefix for generated tokens (default: "nz_ev_").
-            expiration_hours: Hours until token expires (default: 24).
-            cooldown_seconds: Seconds between resend requests (default: 60).
+            expiration: How long a token lasts (default: 24 hours).
+            cooldown: Time between resend requests (default: 60 seconds).
 
         """
         self.storage = storage
         self.hash_key = hash_key
         self.token_prefix = token_prefix
-        self.expiration_hours = expiration_hours
-        self.cooldown_seconds = cooldown_seconds
+        self.expiration = expiration
+        self.cooldown = cooldown
 
     async def create_token(
         self,
@@ -166,7 +166,7 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
         )
 
         # Calculate expiration
-        expires_at = now + timedelta(hours=self.expiration_hours)
+        expires_at = now + self.expiration
 
         # Store token
         await self.storage.create(
@@ -256,7 +256,7 @@ class EmailVerificationService[T: EmailVerificationTokenModel]:
         if not tokens:
             return
         latest = max(ensure_utc(t.created_at) for t in tokens)
-        cooldown_end = latest + timedelta(seconds=self.cooldown_seconds)
+        cooldown_end = latest + self.cooldown
         if now < cooldown_end:
             raise VerificationCooldownError(int((cooldown_end - now).total_seconds()))
 

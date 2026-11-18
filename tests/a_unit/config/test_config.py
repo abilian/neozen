@@ -392,28 +392,28 @@ class TestNeoZenFactory:
         assert webauthn_config.rp_id == "example.com"
         assert webauthn_config.rp_name == "Example"
         assert webauthn_config.origin == "https://example.com"
-        assert webauthn_config.challenge_timeout_seconds == 600
+        assert webauthn_config.challenge_timeout == timedelta(minutes=10)
 
-    def test_get_session_lifetime_seconds(self) -> None:
+    def test_get_session_lifetime(self) -> None:
         config = NeoZenConfig(
             session=SessionConfig(lifetime=timedelta(days=7)),
         )
         factory = NeoZenFactory(config)
-        assert factory.get_session_lifetime_seconds() == 604800
+        assert factory.get_session_lifetime() == timedelta(days=7)
 
-    def test_get_sliding_window_seconds(self) -> None:
+    def test_get_session_inactivity_timeout(self) -> None:
         config = NeoZenConfig(
             session=SessionConfig(sliding_window=timedelta(hours=2)),
         )
         factory = NeoZenFactory(config)
-        assert factory.get_sliding_window_seconds() == 7200
+        assert factory.get_session_inactivity_timeout() == timedelta(hours=2)
 
     def test_get_sliding_window_none(self) -> None:
         config = NeoZenConfig(
             session=SessionConfig(sliding_window=None),
         )
         factory = NeoZenFactory(config)
-        assert factory.get_sliding_window_seconds() is None
+        assert factory.get_session_inactivity_timeout() is None
 
     def test_get_enabled_oauth_providers(self) -> None:
         config = NeoZenConfig(

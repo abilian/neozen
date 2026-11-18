@@ -591,7 +591,7 @@ async def test_email_verification_with_several_tokens_on_sqlite(
         service = EmailVerificationService(
             storage=EmailVerificationTokenRepository(session=session),
             hash_key="k",
-            cooldown_seconds=0,
+            cooldown=timedelta(0),
         )
         for _ in range(3):
             token = await service.create_token("a@example.com", subject_id)
@@ -600,7 +600,7 @@ async def test_email_verification_with_several_tokens_on_sqlite(
         await service.invalidate_tokens_for_email("a@example.com")
 
         cooling = EmailVerificationService(
-            storage=service.storage, hash_key="k", cooldown_seconds=60
+            storage=service.storage, hash_key="k", cooldown=timedelta(seconds=60)
         )
         with pytest.raises(VerificationCooldownError):
             await cooling.create_token("a@example.com", subject_id)

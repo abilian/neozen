@@ -51,7 +51,7 @@ class TestEmailTemplates:
         msg = email_otp_email(
             to="carol@example.com",
             code="123456",
-            lifetime_seconds=600,
+            lifetime=timedelta(minutes=10),
         )
         assert "123456" in msg.subject
         assert "123456" in msg.body_text
@@ -61,7 +61,7 @@ class TestEmailTemplates:
         msg = email_otp_email(
             to="d@example.com",
             code="999999",
-            lifetime_seconds=60,
+            lifetime=timedelta(minutes=1),
         )
         assert "1 minute" in msg.body_text
         assert "1 minutes" not in msg.body_text
@@ -147,7 +147,7 @@ class TestNotificationService:
         sender = MockEmailSender()
         service = NotificationService(sender=sender)
 
-        await service.send_otp_email("u@e.com", "999999", 600)
+        await service.send_otp_email("u@e.com", "999999", timedelta(minutes=10))
         assert "999999" in sender.sent[0].body_text
 
     @pytest.mark.anyio

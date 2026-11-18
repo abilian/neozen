@@ -73,7 +73,7 @@ def webauthn_config() -> WebAuthnConfig:
         rp_id="localhost",
         rp_name="Test App",
         origin="http://localhost:8000",
-        challenge_timeout_seconds=300,
+        challenge_timeout=timedelta(minutes=5),
     )
 
 

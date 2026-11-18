@@ -36,7 +36,9 @@ def storage() -> MockStorage[Session]:
     return MockStorage(Session, [])
 
 
-def _service(storage: MockStorage[Session], **options: int | None) -> SessionService:
+def _service(
+    storage: MockStorage[Session], **options: timedelta | None
+) -> SessionService:
     return SessionService(storage, KEY, **options)
 
 
@@ -86,7 +88,7 @@ class TestValidate:
         self, storage: MockStorage[Session]
     ) -> None:
         service = _service(
-            storage, session_lifetime_seconds=7200, sliding_window_seconds=3600
+            storage, lifetime=timedelta(hours=2), inactivity_timeout=timedelta(hours=1)
         )
         token = await service.create_session("s1")
         session = await _session(storage, token)
@@ -104,7 +106,7 @@ class TestValidate:
         self, storage: MockStorage[Session]
     ) -> None:
         service = _service(
-            storage, session_lifetime_seconds=7200, sliding_window_seconds=3600
+            storage, lifetime=timedelta(hours=2), inactivity_timeout=timedelta(hours=1)
         )
         token = await service.create_session("s1")
         session = await _session(storage, token)
@@ -117,7 +119,7 @@ class TestValidate:
     async def test_without_a_window_a_session_lasts_its_lifetime(
         self, storage: MockStorage[Session]
     ) -> None:
-        service = _service(storage, session_lifetime_seconds=7200)
+        service = _service(storage, lifetime=timedelta(hours=2))
         token = await service.create_session("s1")
         session = await _session(storage, token)
         expires_at = session.expires_at
@@ -130,9 +132,8 @@ class TestValidate:
     async def test_an_unused_session_expires_after_the_window(
         self, storage: MockStorage[Session]
     ) -> None:
-        day = 86400
         service = _service(
-            storage, session_lifetime_seconds=30 * day, sliding_window_seconds=day
+            storage, lifetime=timedelta(days=30), inactivity_timeout=timedelta(days=1)
         )
         token = await service.create_session("s1")
         session = await _session(storage, token)

@@ -288,7 +288,7 @@ class TestListSessions:
         storage = MockSessionStorage()
         # Very short session lifetime
         service = SessionService(
-            storage=storage, hash_key="test", session_lifetime_seconds=0
+            storage=storage, hash_key="test", lifetime=timedelta(0)
         )
 
         await service.create_session("user1")
@@ -302,7 +302,7 @@ class TestListSessions:
 
         storage = MockSessionStorage()
         service = SessionService(
-            storage=storage, hash_key="test", session_lifetime_seconds=0
+            storage=storage, hash_key="test", lifetime=timedelta(0)
         )
 
         await service.create_session("user1")

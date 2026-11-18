@@ -117,7 +117,7 @@ class WebAuthnConfig:
         rp_id: The relying party ID (usually the domain).
         rp_name: The relying party display name.
         origin: The expected origin (e.g., "https://example.com").
-        challenge_timeout_seconds: How long challenges are valid.
+        challenge_timeout: How long challenges are valid.
         user_verification: User verification requirement.
 
     """
@@ -125,7 +125,7 @@ class WebAuthnConfig:
     rp_id: str
     rp_name: str
     origin: str
-    challenge_timeout_seconds: int = 300  # 5 minutes
+    challenge_timeout: timedelta = timedelta(minutes=5)
     user_verification: str = "preferred"  # "required", "preferred", "discouraged"
 
 
@@ -244,9 +244,7 @@ class WebAuthnFactor[S: Subject]:
 
         # Store challenge
         challenge_b64 = self._webauthn_helpers.bytes_to_base64url(options.challenge)
-        expires_at = datetime.now(UTC) + timedelta(
-            seconds=self.config.challenge_timeout_seconds
-        )
+        expires_at = datetime.now(UTC) + self.config.challenge_timeout
 
         await self.challenge_repository.create(
             id=self.id_generator(),
@@ -402,9 +400,7 @@ class WebAuthnFactor[S: Subject]:
 
         # Store challenge
         challenge_b64 = self._webauthn_helpers.bytes_to_base64url(options.challenge)
-        expires_at = datetime.now(UTC) + timedelta(
-            seconds=self.config.challenge_timeout_seconds
-        )
+        expires_at = datetime.now(UTC) + self.config.challenge_timeout
 
         await self.challenge_repository.create(
             id=self.id_generator(),
