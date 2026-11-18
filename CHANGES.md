@@ -8,7 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations. See "Embedding in a Host Application" in the OIDC guide.
 
-**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients`, gives the OAuth tables' times a time zone on PostgreSQL and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` and `AccountRecoveryService` now require `sessions=`.
+**Upgrading from 0.9.1**: run `neozen db upgrade`. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table, adds two columns to `oauth_clients`, gives the OAuth tables' times a time zone on PostgreSQL, adds `used_at` to `oauth_authorization_codes` and lowercases subjects' emails, stopping with a list if two differ only by case. `neozen serve` refuses to start on a database that hasn't run it. `PasswordResetService` and `AccountRecoveryService` now require `sessions=` and `password_validator=`; durations are `timedelta`s (see Changed).
 
 ### Added
 

@@ -38,14 +38,15 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 ## Security
 
 - Timing-safe comparisons for secrets and tokens
-- Rate limiting, and account lockout your login handler calls ([configuration](reference/configuration.md))
+- Rate limiting, and account lockout your login handler calls ([configuration](reference/configuration.md)); TOTP and backup codes locked after repeated wrong ones ([TOTP](guides/totp.md#limiting-wrong-codes))
 - An audit log of admin console actions; sign-ins and token grants are not recorded yet
 - CSRF protection in the admin console and the OIDC consent form
-- Refresh-token rotation, with replay detection
+- Refresh-token rotation, with replay detection; a replayed authorization code revokes the tokens the client holds for that subject
+- Password reset and account recovery hold the new password to the password policy
 
 ## Integration
 
-- **Frameworks**: adapters for [Flask](guides/flask.md), [Litestar](guides/litestar.md) and Starlette
+- **Frameworks**: adapters for [Flask](guides/flask.md) (with sign-in and sign-out signals), [Litestar](guides/litestar.md) and Starlette
 - **Storage**: SQLAlchemy for everything; Peewee, Tortoise ORM and plain SQL for the generic repository only, not for sessions, OAuth, roles or the admin console ([architecture](developers/storage.md))
 - **Your own model**: factory functions and protocols instead of base classes ([guide](guides/bring-your-own-model.md))
 - **i18n**: catalog-based translations, with English and French built in

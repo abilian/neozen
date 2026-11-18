@@ -155,14 +155,15 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 ## Security
 
 - Timing-safe comparisons for secrets and tokens
-- Rate limiting, and account lockout your login handler calls ([configuration](https://neozen.lab.abilian.com/reference/configuration/))
+- Rate limiting, and account lockout your login handler calls ([configuration](https://neozen.lab.abilian.com/reference/configuration/)); TOTP and backup codes locked after repeated wrong ones ([TOTP](https://neozen.lab.abilian.com/guides/totp/#limiting-wrong-codes))
 - An audit log of admin console actions; sign-ins and token grants are not recorded yet
 - CSRF protection in the admin console and the OIDC consent form
-- Refresh-token rotation, with replay detection
+- Refresh-token rotation, with replay detection; a replayed authorization code revokes the tokens the client holds for that subject
+- Password reset and account recovery hold the new password to the password policy
 
 ## Integration
 
-- **Frameworks**: adapters for [Flask](https://neozen.lab.abilian.com/guides/flask/), [Litestar](https://neozen.lab.abilian.com/guides/litestar/) and Starlette
+- **Frameworks**: adapters for [Flask](https://neozen.lab.abilian.com/guides/flask/) (with sign-in and sign-out signals), [Litestar](https://neozen.lab.abilian.com/guides/litestar/) and Starlette
 - **Storage**: SQLAlchemy for everything; Peewee, Tortoise ORM and plain SQL for the generic repository only, not for sessions, OAuth, roles or the admin console ([architecture](https://neozen.lab.abilian.com/developers/storage/))
 - **Your own model**: factory functions and protocols instead of base classes ([guide](https://neozen.lab.abilian.com/guides/bring-your-own-model/))
 - **i18n**: catalog-based translations, with English and French built in
@@ -2209,6 +2210,36 @@ valid = await factor.authenticate(user, code="ABCD1234")
 # Backup codes are single-use -- consumed on verification
 ```
 
+## Limiting Wrong Codes
+
+A 6-digit code falls to guessing without a limit, so `TOTPFactor` counts wrong TOTP and backup codes per subject. After 5 wrong codes, by default, it refuses every code for that subject, the right one included, by raising `TOTPLockedError`, for 30 minutes, doubling at each new lock up to 24 hours. A right code resets the count.
+
+The count lives in the `LockoutManager` the factor is given as `lockout`. Applications usually build the factor per request (it takes repositories bound to the request's database session), so create the manager once, at startup, and pass the same one each time. With several worker processes, put it on a shared store:
+
+```python
+from neozen.core.factors.totp import TOTPFactor, TOTPLockedError
+from neozen.core.security.lockout import LockoutConfig, LockoutManager
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
+
+# Once, at startup
+totp_lockout = LockoutManager(LockoutConfig(), SQLAlchemyRateLimitStore(session_factory))
+
+# Per request
+factor = TOTPFactor(
+    config=totp_config,
+    subject_repository=user_repo_adapter,
+    backup_code_repository=backup_code_repo_adapter,
+    hasher=password_hasher,
+    lockout=totp_lockout,
+)
+try:
+    valid = await factor.authenticate(user, code=code)
+except TOTPLockedError:
+    ...  # tell the user to wait; don't reveal how long
+```
+
+The counts are kept under the key `totp:<subject id>`, apart from any password lockout.
+
 ## Login Flow with 2FA
 
 A typical two-step login flow looks like this:
@@ -2759,10 +2790,10 @@ The ID token and UserInfo contain the standard claims the granted scopes allow. 
 
 An application with its own user table, sign-in and HTTP handlers can use the provider services without NeoZen's subject table, session middleware or routes:
 
-- **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations. Their `subject_id` is a plain string, with no foreign key.
+- **Tables.** Import only `neozen.storage.sqlalchemy.oauth_models`: the five OAuth tables live on NeoZen's own `MetaData` (`neozen.storage.sqlalchemy.base.Base.metadata`), never in yours. Create them in your own migrations, and follow NeoZen's when a release changes them (0.10 adds a nullable `used_at` to `oauth_authorization_codes`). Their `subject_id` is a plain string, with no foreign key. A repository of your own for the authorization codes needs `claim(obj, field, value)` (`ClaimingRepositoryProtocol`), which sets the field only if it is still empty in the database and says whether it did.
 - **Subjects.** `AuthorizationEndpoint.handle_authorization_request(params, subject)` and `handle_consent(form, subject)` accept the signed-in subject's id as a string, or `None` for an anonymous request (`requires_login` is then set and `consent_data` holds the request to resume after your sign-in page).
 - **Tokens.** `TokenEndpoint(token_service, client_service, id_token_generator=..., claims_provider=...)` authenticates the client (HTTP Basic, or `client_secret` in the form) on every grant. Use the same key for the authorization endpoint's `code_hash_key` and the token service's `token_hash_key`.
-- **Transactions.** Commit when `TokenEndpoint` raises `TokenError`, not only on success: a used refresh token coming back revokes the client's tokens for that subject, and rolling back would keep them valid.
+- **Transactions.** Commit when `TokenEndpoint` raises `TokenError`, not only on success: a used refresh token or a used authorization code coming back revokes the client's tokens for that subject (RFC 6749 §4.1.2), and rolling back would keep them valid. Exchanged codes are marked used, not deleted.
 - **Disabled accounts.** `OAuthTokenService` requires `subject_status=`: any object with `async is_active(subject_id, *, client_id) -> bool` (`neozen.storage.sqlalchemy.ActiveSubjects` for NeoZen's subject table), so a disabled account, or one the host no longer lets into that client, can no longer redeem a code or refresh a token, and its tokens introspect as inactive. Pass `None` only if nothing can disable a subject.
 - **Claims per client.** `get_claims(subject_id, scopes, *, client_id)` receives the client the claims are for, so a host can give each app a different view of a subject (the role it has there); returning `None` refuses the subject to that client at userinfo.
 - **PKCE.** Required by default. A confidential client whose relying party sends no code challenge can be exempted with `create_client(..., require_pkce=False)` (or `update_client`), or all confidential clients at once with `AuthorizationEndpoint(..., require_pkce=False)`. An exempt client still authenticates with the client secret at the token endpoint. A code issued with a challenge always needs the matching verifier. A public client cannot be exempted.
@@ -3602,15 +3633,15 @@ Passed to `SessionService` and `SessionServiceFactory`; durations are `timedelta
 
 `PasswordFactor` accepts a `PasswordHasherProtocol` implementation. The recommended hasher is `pwdlib.PasswordHash.recommended()` which uses Argon2id.
 
-Password policy is enforced at the application level. NeoZen provides `PasswordPolicy` for validation:
+NeoZen provides `PasswordPolicy` for validation. Password reset and account recovery enforce it through the `password_validator` they take (`PasswordPolicyValidator(PasswordPolicy())`); elsewhere, sign-up and password change, the application calls it:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `min_length` | 8 | Minimum password length |
 | `max_length` | 128 | Maximum password length |
-| `require_uppercase` | false | Require uppercase letter |
-| `require_lowercase` | false | Require lowercase letter |
-| `require_digit` | false | Require digit |
+| `require_uppercase` | true | Require uppercase letter |
+| `require_lowercase` | true | Require lowercase letter |
+| `require_digit` | true | Require digit |
 | `require_special` | false | Require special character |
 
 ## Magic Link Configuration
@@ -3647,6 +3678,8 @@ Password policy is enforced at the application level. NeoZen provides `PasswordP
 | `max_pending_requests` | 3 | Max pending resets per subject |
 | `rate_limit_window` | 24 hours | Rate limit window |
 | `token_prefix` | `nz_pr_` | Token prefix |
+
+`PasswordResetService` and `AccountRecoveryService` also take the session service as `sessions` (they revoke every session of the subject) and a `password_validator`, usually `PasswordPolicyValidator(PasswordPolicy())`: the new password is checked before the reset token is spent, so a refused password leaves the link usable.
 
 ## Rate Limiting
 

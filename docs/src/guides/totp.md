@@ -67,6 +67,36 @@ valid = await factor.authenticate(user, code="ABCD1234")
 # Backup codes are single-use -- consumed on verification
 ```
 
+## Limiting Wrong Codes
+
+A 6-digit code falls to guessing without a limit, so `TOTPFactor` counts wrong TOTP and backup codes per subject. After 5 wrong codes, by default, it refuses every code for that subject, the right one included, by raising `TOTPLockedError`, for 30 minutes, doubling at each new lock up to 24 hours. A right code resets the count.
+
+The count lives in the `LockoutManager` the factor is given as `lockout`. Applications usually build the factor per request (it takes repositories bound to the request's database session), so create the manager once, at startup, and pass the same one each time. With several worker processes, put it on a shared store:
+
+```python
+from neozen.core.factors.totp import TOTPFactor, TOTPLockedError
+from neozen.core.security.lockout import LockoutConfig, LockoutManager
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
+
+# Once, at startup
+totp_lockout = LockoutManager(LockoutConfig(), SQLAlchemyRateLimitStore(session_factory))
+
+# Per request
+factor = TOTPFactor(
+    config=totp_config,
+    subject_repository=user_repo_adapter,
+    backup_code_repository=backup_code_repo_adapter,
+    hasher=password_hasher,
+    lockout=totp_lockout,
+)
+try:
+    valid = await factor.authenticate(user, code=code)
+except TOTPLockedError:
+    ...  # tell the user to wait; don't reveal how long
+```
+
+The counts are kept under the key `totp:<subject id>`, apart from any password lockout.
+
 ## Login Flow with 2FA
 
 A typical two-step login flow looks like this:

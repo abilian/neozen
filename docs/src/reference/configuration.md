@@ -17,15 +17,15 @@ Passed to `SessionService` and `SessionServiceFactory`; durations are `timedelta
 
 `PasswordFactor` accepts a `PasswordHasherProtocol` implementation. The recommended hasher is `pwdlib.PasswordHash.recommended()` which uses Argon2id.
 
-Password policy is enforced at the application level. NeoZen provides `PasswordPolicy` for validation:
+NeoZen provides `PasswordPolicy` for validation. Password reset and account recovery enforce it through the `password_validator` they take (`PasswordPolicyValidator(PasswordPolicy())`); elsewhere, sign-up and password change, the application calls it:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `min_length` | 8 | Minimum password length |
 | `max_length` | 128 | Maximum password length |
-| `require_uppercase` | false | Require uppercase letter |
-| `require_lowercase` | false | Require lowercase letter |
-| `require_digit` | false | Require digit |
+| `require_uppercase` | true | Require uppercase letter |
+| `require_lowercase` | true | Require lowercase letter |
+| `require_digit` | true | Require digit |
 | `require_special` | false | Require special character |
 
 ## Magic Link Configuration
@@ -62,6 +62,8 @@ Password policy is enforced at the application level. NeoZen provides `PasswordP
 | `max_pending_requests` | 3 | Max pending resets per subject |
 | `rate_limit_window` | 24 hours | Rate limit window |
 | `token_prefix` | `nz_pr_` | Token prefix |
+
+`PasswordResetService` and `AccountRecoveryService` also take the session service as `sessions` (they revoke every session of the subject) and a `password_validator`, usually `PasswordPolicyValidator(PasswordPolicy())`: the new password is checked before the reset token is spent, so a refused password leaves the link usable.
 
 ## Rate Limiting
 
