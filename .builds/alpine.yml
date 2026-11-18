@@ -10,15 +10,17 @@ secrets:
 sources:
   - git@git.sr.ht:~sfermigier/neozen
 
+# The clone is named after the repository, neozen or neozen-private:
+# hence `cd neozen*`.
 tasks:
   - install: |
-      cd neozen
+      cd neozen*
       # Playwright has no musl wheels; browser tests run on Ubuntu.
       uv sync --no-group playwright
   - test: |
-      cd neozen
+      cd neozen*
       uv run --no-group playwright pytest -q --tb=short
   - lint: |
-      cd neozen
+      cd neozen*
       uv run --no-group playwright ruff check
       uv run --no-group playwright ty check src

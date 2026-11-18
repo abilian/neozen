@@ -23,36 +23,38 @@ packages:
   # Extra
   - nodejs
 
+# The clone is named after the repository, neozen or neozen-private:
+# hence `cd neozen*`.
 tasks:
   - setup: |
       echo "Building on Ubuntu 2404"
       sudo pip install --break-system-packages -U uv nox
-      cd neozen
+      cd neozen*
       uv sync
       uv run playwright install --with-deps chromium
 
   - test: |
-      cd neozen
+      cd neozen*
       uv run pytest -q --tb=short
   - lint: |
-      cd neozen
+      cd neozen*
       uv run ruff check
       # uv run ty check src
   - audit: |
-      cd neozen
+      cd neozen*
       # Known vulnerabilities in the locked runtime dependencies.
       uv export --quiet --no-hashes --all-extras --no-dev --no-emit-project -o /tmp/requirements.txt
       uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt
   - docs: |
       # Zensical only: the committed deck and card need no marp or poppler.
-      cd neozen/docs
+      cd neozen*/docs
       uv run python llms_full.py --check
       uv run zensical build --strict
   - nox: |
-      cd neozen
+      cd neozen*
       uvx nox
   - package: |
-      cd neozen
+      cd neozen*
       uv build --out-dir /tmp/dist
       # The wheel must install and run with no extra.
       uv venv /tmp/wheel-venv
