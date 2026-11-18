@@ -509,6 +509,28 @@ class TestRegistrationEndpoint:
                 "grant_types": ["password"],  # Not allowed
             })
 
+    async def test_an_anonymous_client_gets_no_token_of_its_own(
+        self,
+        client_service: OAuthClientService[MockClient],
+    ) -> None:
+        """client_credentials would hand a token to whoever registers."""
+        with pytest.raises(InvalidClientMetadataError):
+            await RegistrationEndpoint(client_service)({
+                "redirect_uris": ["https://app.example.com/callback"],
+                "grant_types": ["client_credentials"],
+            })
+
+    async def test_an_empty_allowance_allows_nothing(
+        self,
+        client_service: OAuthClientService[MockClient],
+    ) -> None:
+        endpoint = RegistrationEndpoint(client_service, allowed_scopes=[])
+        with pytest.raises(InvalidClientMetadataError):
+            await endpoint({
+                "redirect_uris": ["https://app.example.com/callback"],
+                "scope": "openid",
+            })
+
     async def test_response_includes_response_types(
         self,
         client_service: OAuthClientService[MockClient],

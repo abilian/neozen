@@ -222,7 +222,7 @@ response = await endpoint({
 
 `registration_reply(endpoint, body)` gives the HTTP answer: 201 with the credentials and `Cache-Control: no-store`, or 400 with the RFC 7591 error.
 
-Registration accepts only the `code` response type and the `client_secret_basic` and `client_secret_post` authentication methods (`none` for native clients). It accepts https redirect URIs, and http ones only on a loopback host (`localhost`, `127.0.0.1`, `::1`). A native client (`"application_type": "native"`) can also use a private-use scheme in reverse-domain form, such as `com.example.app:/callback`. A client can register only for the scopes in `allowed_scopes` (by default `openid profile email`), and gets all of them when it asks for none.
+Registration accepts only the `code` response type and the `client_secret_basic` and `client_secret_post` authentication methods (`none` for native clients). It accepts https redirect URIs, and http ones only on a loopback host (`localhost`, `127.0.0.1`, `::1`). A native client (`"application_type": "native"`) can also use a private-use scheme in reverse-domain form, such as `com.example.app:/callback`. A client can register only for the scopes in `allowed_scopes` (by default `openid profile email`), and gets all of them when it asks for none. Likewise for grants: `allowed_grant_types` defaults to `authorization_code` and `refresh_token`. Allowing `client_credentials` hands tokens of their own to whoever registers.
 
 The endpoint is not authenticated: restrict access to it, for instance with an initial access token, before exposing it.
 

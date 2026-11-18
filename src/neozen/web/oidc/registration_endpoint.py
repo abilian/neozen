@@ -141,8 +141,10 @@ class RegistrationEndpoint:
 
         Args:
             client_service: For creating clients.
-            allowed_grant_types: Restrict which grant types clients
-                can request. None means all NeoZen-supported grants.
+            allowed_grant_types: The grant types a client may register for.
+                Defaults to ["authorization_code", "refresh_token"]: with
+                ``client_credentials``, whoever registers gets tokens of
+                their own.
             default_grant_types: Grants to assign when the request
                 doesn't specify any. Defaults to ["authorization_code",
                 "refresh_token"].
@@ -150,16 +152,18 @@ class RegistrationEndpoint:
                 to ``DEFAULT_REGISTRATION_SCOPES``.
         """
         self.client_service = client_service
-        self.allowed_grant_types = allowed_grant_types or [
-            "authorization_code",
-            "refresh_token",
-            "client_credentials",
-        ]
-        self.default_grant_types = default_grant_types or [
-            "authorization_code",
-            "refresh_token",
-        ]
-        self.allowed_scopes = allowed_scopes or list(DEFAULT_REGISTRATION_SCOPES)
+        user_grants = ["authorization_code", "refresh_token"]
+        self.allowed_grant_types = (
+            user_grants if allowed_grant_types is None else allowed_grant_types
+        )
+        self.default_grant_types = (
+            user_grants if default_grant_types is None else default_grant_types
+        )
+        self.allowed_scopes = (
+            list(DEFAULT_REGISTRATION_SCOPES)
+            if allowed_scopes is None
+            else allowed_scopes
+        )
 
     async def __call__(self, payload: dict[str, Any]) -> RegistrationResponse:
         """Process a registration request.
