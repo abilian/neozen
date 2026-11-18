@@ -502,6 +502,13 @@ class TestBuildMetadataFromBaseURL:
         assert meta.jwks_uri.endswith("/jwks.json")
         assert meta.registration_endpoint is None
 
+    def test_public_clients_authentication_is_listed(self) -> None:
+        """They authenticate with "none": a relying party checks it's there."""
+        meta = build_metadata_from_base_url(
+            issuer="https://auth.example.com", base_url="https://auth.example.com"
+        )
+        assert "none" in meta.token_endpoint_auth_methods_supported
+
     def test_with_registration(self) -> None:
         meta = build_metadata_from_base_url(
             issuer="https://auth.example.com",

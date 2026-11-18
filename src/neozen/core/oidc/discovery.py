@@ -63,6 +63,7 @@ class OIDCProviderMetadata:
         default_factory=lambda: [
             "client_secret_basic",
             "client_secret_post",
+            "none",  # public clients: PKCE, no secret
         ]
     )
 
