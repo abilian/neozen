@@ -45,7 +45,7 @@ async def sql_repository(database_url: str):
         CREATE TABLE sample_entity (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            value INTEGER NOT NULL
+            value INTEGER NOT NULL DEFAULT 7
         )
     """)
 
@@ -66,6 +66,14 @@ class TestSQLRepositoryProtocol:
     # -------------------------------------------------------------------------
     # create() tests
     # -------------------------------------------------------------------------
+
+    async def test_create_returns_the_stored_row(
+        self, sql_repository: SampleRepository
+    ) -> None:
+        """With the database's defaults: it used to return its arguments."""
+        created = await sql_repository.create(id="a", name="x")
+
+        assert created == SampleModel(id="a", name="x", value=7)
 
     @pytest.mark.parametrize(
         "filters", [{"name = '' OR 1=1 --": "x"}, {"missing": "x"}]

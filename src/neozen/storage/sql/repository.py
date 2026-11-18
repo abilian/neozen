@@ -19,6 +19,8 @@ from databases import Database
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 
 if typing.TYPE_CHECKING:
+    from databases.interfaces import Record
+
     from neozen.core.utils import DataclassInstance
 
 
@@ -55,9 +57,9 @@ class SQLRepository[Model: DataclassInstance]:
             raise ValueError(msg)
         return names
 
-    def _row_to_model(self, row: typing.Mapping[str, typing.Any]) -> Model:
+    def _row_to_model(self, row: Record) -> Model:
         """Convert a database row to a model instance."""
-        return self.model_type(**dict(row))
+        return self.model_type(**dict(row._mapping))
 
     def _build_where_clause(
         self, filters: dict[str, typing.Any]
@@ -85,7 +87,7 @@ class SQLRepository[Model: DataclassInstance]:
         row = await self.database.fetch_one(query, params)
         if row is None:
             raise DoesNotExist
-        return self._row_to_model(row)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return self._row_to_model(row)
 
     async def get_many_by(
         self,
@@ -111,7 +113,7 @@ class SQLRepository[Model: DataclassInstance]:
             params["__offset"] = offset
 
         rows = await self.database.fetch_all(query, params)
-        return [self._row_to_model(row) for row in rows]  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return [self._row_to_model(row) for row in rows]
 
     async def count(self, **filters: typing.Any) -> int:
         """Count models matching the given filters."""
@@ -130,13 +132,14 @@ class SQLRepository[Model: DataclassInstance]:
         return row is not None
 
     async def create(self, **data: typing.Any) -> Model:
-        """Create a new model instance."""
+        """Create a row; the stored one, with the database's defaults."""
         columns = ", ".join(self._columns(data))
         placeholders = ", ".join(f":{key}" for key in data)
-        query = f"INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders})"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
+        query = f"INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders}) RETURNING *"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
-        await self.database.execute(query, data)
-        return self.model_type(**data)
+        row = await self.database.fetch_one(query, data)
+        assert row is not None  # an INSERT ... RETURNING returns the row
+        return self._row_to_model(row)
 
     async def update_obj(self, obj: Model, **data: typing.Any) -> Model:
         """Update an existing model instance."""
