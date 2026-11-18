@@ -64,6 +64,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- SCIM filters: `co`, `sw` and `ew` compared case-sensitively while `eq` didn't, and an attribute named like `nullable` or `trueValue` read as a literal. The parser's documentation no longer promises value paths (`emails[type eq "work"]`), which it refuses
 - The plain-SQL repository's `create` returned its arguments, not the stored row, so the database's defaults were missing from it
 - `get_many_by` with `limit` or `offset` gave pages in no particular order on every storage backend, so they could repeat or skip rows (on PostgreSQL, say). Pages now follow the primary key
 - Two requests locking one rate-limit key at the same moment both inserted the SQL lock row, and the second failed with an integrity error

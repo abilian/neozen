@@ -2,7 +2,7 @@
 
 Parses SCIM filter strings like:
     userName eq "alice"
-    emails[type eq "work"].value sw "user"
+    emails.value sw "user"
     userName eq "alice" and active eq true
     not (userName eq "alice")
 
@@ -11,9 +11,9 @@ Logical: and, or, not
 Grouping: parentheses
 Values: strings, numbers, booleans, null
 
-This is a simple recursive-descent parser. Complex attribute paths
-(e.g., emails[...].value) are supported only at the leaf level
-(stored in the attribute name as `attr[expr].sub`).
+This is a simple recursive-descent parser. Value paths
+(`emails[type eq "work"].value`) are not supported: a filter with
+brackets is refused.
 """
 
 from __future__ import annotations
@@ -64,12 +64,14 @@ def _eval_string_op(op: FilterOp, actual: Any, expected: Any) -> bool:
         return _eq(actual, expected)
     if op == FilterOp.NE:
         return not _eq(actual, expected)
+    # Case-insensitive, as `eq`: the attributes NeoZen serves aren't caseExact.
+    actual_text, expected_text = str(actual).lower(), str(expected).lower()
     if op == FilterOp.CO:
-        return str(expected) in str(actual)
+        return expected_text in actual_text
     if op == FilterOp.SW:
-        return str(actual).startswith(str(expected))
+        return actual_text.startswith(expected_text)
     if op == FilterOp.EW:
-        return str(actual).endswith(str(expected))
+        return actual_text.endswith(expected_text)
     return False
 
 
@@ -262,8 +264,8 @@ _TOKEN_RE = re.compile(
         (?P<rparen>\)) |
         (?P<string>"(?:[^"\\]|\\.)*") |
         (?P<number>-?\d+(?:\.\d+)?) |
-        (?P<bool>true|false) |
-        (?P<null>null) |
+        (?P<bool>(?:true|false)\b) |
+        (?P<null>null\b) |
         (?P<word>[a-zA-Z_][a-zA-Z0-9_.]*)
     )
     """,

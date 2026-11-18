@@ -284,6 +284,18 @@ class TestFilterMatching:
         )
         assert parse_filter(filter_text).matches(user) is expected
 
+    @pytest.mark.parametrize("op", ["co", "sw", "ew"])
+    def test_every_string_operator_ignores_case(self, op: str) -> None:
+        """As `eq` does: userName is not caseExact (RFC 7643 §4.1.1)."""
+        value = {"co": "LIC", "sw": "ALI", "ew": "ICE"}[op]
+        assert parse_filter(f'userName {op} "{value}"').matches(User(user_name="alice"))
+
+    def test_an_attribute_named_like_a_literal_is_an_attribute(self) -> None:
+        """`nullable` used to read as null, then `able`."""
+        expr = parse_filter('nullable eq "x"')
+        assert isinstance(expr, SimpleExpression)
+        assert expr.attribute == "nullable"
+
     def test_eq_string_case_insensitive(self) -> None:
         expr = parse_filter('userName eq "ALICE"')
         user = User(user_name="alice")
