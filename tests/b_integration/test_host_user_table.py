@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import StaticPool
 
-import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.core.authz.models import ScopeType
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import create_password_factor

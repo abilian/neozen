@@ -23,7 +23,7 @@ COLUMNS = {
     "oauth_access_tokens": ("expires_at", "created_at", "revoked_at"),
     "oauth_refresh_tokens": ("expires_at", "created_at", "revoked_at"),
 }
-NOON = datetime(2026, 1, 1, 12)  # noqa: DTZ001  a time stored without a zone
+NOON = datetime(2026, 1, 1, 12)  # ruff: ignore[call-datetime-without-tzinfo]  a time stored without a zone
 
 
 def _time_zones(engine: Engine) -> set[bool]:

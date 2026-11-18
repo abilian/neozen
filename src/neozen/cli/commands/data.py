@@ -35,7 +35,7 @@ def _from_iso(value: str | None) -> datetime | None:
 
 
 async def _dump_subjects(session: AsyncSession) -> list[dict[str, Any]]:
-    from neozen.storage.sqlalchemy import Subject  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import Subject  # ruff: ignore[import-outside-top-level]
 
     result = await session.execute(select(Subject))
     return [
@@ -58,7 +58,7 @@ async def _dump_subjects(session: AsyncSession) -> list[dict[str, Any]]:
 
 
 async def _dump_roles(session: AsyncSession) -> list[dict[str, Any]]:
-    from neozen.storage.sqlalchemy.repositories import RoleRepository  # noqa: PLC0415
+    from neozen.storage.sqlalchemy.repositories import RoleRepository  # ruff: ignore[import-outside-top-level]
 
     repo = RoleRepository(session=session)
     roles = await repo.get_many_by()
@@ -75,7 +75,7 @@ async def _dump_roles(session: AsyncSession) -> list[dict[str, Any]]:
 
 
 async def _dump_role_assignments(session: AsyncSession) -> list[dict[str, Any]]:
-    from neozen.storage.sqlalchemy.repositories import (  # noqa: PLC0415
+    from neozen.storage.sqlalchemy.repositories import (  # ruff: ignore[import-outside-top-level]
         RoleAssignmentRepository,
     )
 
@@ -140,7 +140,7 @@ def dump(args: argparse.Namespace) -> int:
 async def _restore_subjects(
     session: AsyncSession, subjects: list[dict[str, Any]]
 ) -> int:
-    from neozen.storage.sqlalchemy import SubjectRepository  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import SubjectRepository  # ruff: ignore[import-outside-top-level]
 
     repo = SubjectRepository(session=session)
     count = 0
@@ -166,7 +166,7 @@ async def _restore_subjects(
 
 
 async def _restore_roles(session: AsyncSession, roles: list[dict[str, Any]]) -> int:
-    from neozen.storage.sqlalchemy.repositories import RoleRepository  # noqa: PLC0415
+    from neozen.storage.sqlalchemy.repositories import RoleRepository  # ruff: ignore[import-outside-top-level]
 
     repo = RoleRepository(session=session)
     count = 0
@@ -188,7 +188,7 @@ async def _restore_roles(session: AsyncSession, roles: list[dict[str, Any]]) -> 
 async def _restore_role_assignments(
     session: AsyncSession, assignments: list[dict[str, Any]]
 ) -> int:
-    from neozen.storage.sqlalchemy.repositories import (  # noqa: PLC0415
+    from neozen.storage.sqlalchemy.repositories import (  # ruff: ignore[import-outside-top-level]
         RoleAssignmentRepository,
     )
 
@@ -303,9 +303,9 @@ def _random_user(index: int) -> dict[str, Any]:
 
 
 async def _populate_users(session: AsyncSession, count: int) -> int:
-    from pwdlib import PasswordHash  # noqa: PLC0415
+    from pwdlib import PasswordHash  # ruff: ignore[import-outside-top-level]
 
-    from neozen.storage.sqlalchemy import SubjectRepository  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import SubjectRepository  # ruff: ignore[import-outside-top-level]
 
     repo = SubjectRepository(session=session)
     hasher = PasswordHash.recommended()

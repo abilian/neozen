@@ -51,6 +51,8 @@ lint.extend-ignore = [
     "FURB113", # repeated-append
     "PLW2901", # redefined-loop-name
     "UP049", #   private-type-parameter
+
+    "noqa-comments",
 ]
 
 [lint.extend-per-file-ignores]

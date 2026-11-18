@@ -26,7 +26,7 @@ from neozen.config.runtime import (
     secret_key,
 )
 
-DEFAULT_BIND_HOST = "0.0.0.0"  # noqa: S104 — intentional for container default
+DEFAULT_BIND_HOST = "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces] — intentional for container default
 DEFAULT_BIND_PORT = 8000
 DEFAULT_WORKERS = 1
 DEFAULT_LOG_LEVEL = "INFO"

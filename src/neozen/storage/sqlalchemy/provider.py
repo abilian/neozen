@@ -82,7 +82,7 @@ class SQLAlchemyProvider(dishka.Provider):
         self, sessionmaker: async_sessionmaker[AsyncSession]
     ) -> AsyncIterator[AsyncSession]:
         async with sessionmaker() as session:
-            yield session
+            yield session  # ruff: ignore[yield-in-context-manager-in-async-generator]  # ken: a dishka provider; dishka finalizes it when the request scope closes
 
     @dishka.provide(scope=dishka.Scope.REQUEST)
     def repository[M](

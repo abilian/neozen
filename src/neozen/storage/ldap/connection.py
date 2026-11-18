@@ -21,7 +21,7 @@ class LDAPConnectionError(Exception):
 
 def _build_server(config: LDAPConfig) -> Any:
     """Create an ldap3 Server from config (sync helper)."""
-    from ldap3 import Server, Tls  # noqa: PLC0415
+    from ldap3 import Server, Tls  # ruff: ignore[import-outside-top-level]
 
     # ldap3 doesn't verify certificates unless told to: anyone on the network
     # path could collect passwords and answer every bind with success.
@@ -38,12 +38,12 @@ def _bind(config: LDAPConfig, dn: str | None, password: str | None) -> Any:
 
     Returns the connection on success, raises LDAPConnectionError otherwise.
     """
-    from ldap3 import (  # noqa: PLC0415
+    from ldap3 import (  # ruff: ignore[import-outside-top-level]
         AUTO_BIND_DEFAULT,
         AUTO_BIND_TLS_BEFORE_BIND,
         Connection,
     )
-    from ldap3.core.exceptions import LDAPException  # noqa: PLC0415
+    from ldap3.core.exceptions import LDAPException  # ruff: ignore[import-outside-top-level]
 
     server = _build_server(config)
     try:
@@ -93,8 +93,8 @@ async def search_async(
     """
 
     def _search() -> list[Any]:
-        from ldap3 import SUBTREE  # noqa: PLC0415
-        from ldap3.core.exceptions import LDAPException  # noqa: PLC0415
+        from ldap3 import SUBTREE  # ruff: ignore[import-outside-top-level]
+        from ldap3.core.exceptions import LDAPException  # ruff: ignore[import-outside-top-level]
 
         try:
             conn.search(

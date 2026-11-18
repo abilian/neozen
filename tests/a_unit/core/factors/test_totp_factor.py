@@ -151,7 +151,7 @@ class TestBeginEnrollment:
         subject = await subject_storage.create(
             id="user1",
             email="user@example.com",
-            totp_secret="JBSWY3DPEHPK3PXP",
+            totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
             totp_enabled=True,
             totp_confirmed_at=datetime.now(UTC),
         )
@@ -221,12 +221,12 @@ class TestConfirmEnrollment:
         subject = await subject_storage.create(
             id="user1",
             email="user@example.com",
-            totp_secret="JBSWY3DPEHPK3PXP",
+            totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
             totp_enabled=True,
             totp_confirmed_at=datetime.now(UTC),
         )
 
-        totp = pyotp.TOTP("JBSWY3DPEHPK3PXP")
+        totp = pyotp.TOTP("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
         valid_code = totp.now()
 
         with pytest.raises(TOTPAlreadyEnabledError):

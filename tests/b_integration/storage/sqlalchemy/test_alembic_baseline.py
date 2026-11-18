@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
 # Ensure all model modules are imported so Base.metadata sees every table
-import neozen.storage.sqlalchemy  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.storage.sqlalchemy.base import Base, create_engine as neozen_engine
 from neozen.storage.sqlalchemy.schema import (
     MIGRATIONS,
@@ -152,7 +152,7 @@ class TestBaselineMetadata:
         # Pick out the helper between its def line and the next def line
         start = source.index("def _to_sync_url")
         end = source.index("def run_migrations_offline", start)
-        exec(source[start:end], ns)  # noqa: S102 — unit-extract helper
+        exec(source[start:end], ns)  # ruff: ignore[exec-builtin] — unit-extract helper
         f = ns["_to_sync_url"]
 
         assert f("sqlite+aiosqlite:///x.db") == "sqlite:///x.db"

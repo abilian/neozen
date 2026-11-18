@@ -38,7 +38,7 @@ class LogoutTokenGenerator:
     async def generate(self, subject_id: str, client_id: str) -> str:
         """A signed logout token for ``subject_id``, addressed to ``client_id``."""
         # Lazy import: pyjwt is an optional extra
-        import jwt  # noqa: PLC0415
+        import jwt  # ruff: ignore[import-outside-top-level]
 
         signing_key = await self.key_manager.get_active_signing_key()
         now = datetime.now(UTC)

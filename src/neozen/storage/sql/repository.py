@@ -80,7 +80,7 @@ class SQLRepository[Model: DataclassInstance]:
     async def get_one_by(self, **filters: typing.Any) -> Model:
         """Get one model by filters, raises DoesNotExist if not found."""
         where_clause, params = self._build_where_clause(filters)
-        query = f"SELECT * FROM {self.table_name}{where_clause} LIMIT 1"  # noqa: S608  # ken: names checked by _columns
+        query = f"SELECT * FROM {self.table_name}{where_clause} LIMIT 1"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
         row = await self.database.fetch_one(query, params)
         if row is None:
@@ -96,7 +96,7 @@ class SQLRepository[Model: DataclassInstance]:
     ) -> list[Model]:
         """Get multiple models by filters with pagination support."""
         where_clause, params = self._build_where_clause(filters)
-        query = f"SELECT * FROM {self.table_name}{where_clause}"  # noqa: S608  # ken: names checked by _columns
+        query = f"SELECT * FROM {self.table_name}{where_clause}"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
         # Bound, not written into the SQL; named so that no column can clash.
         if limit is not None:
@@ -114,7 +114,7 @@ class SQLRepository[Model: DataclassInstance]:
     async def count(self, **filters: typing.Any) -> int:
         """Count models matching the given filters."""
         where_clause, params = self._build_where_clause(filters)
-        query = f"SELECT COUNT(*) as cnt FROM {self.table_name}{where_clause}"  # noqa: S608  # ken: names checked by _columns
+        query = f"SELECT COUNT(*) as cnt FROM {self.table_name}{where_clause}"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
         row = await self.database.fetch_one(query, params)
         return row["cnt"] if row else 0
@@ -122,7 +122,7 @@ class SQLRepository[Model: DataclassInstance]:
     async def exists(self, **filters: typing.Any) -> bool:
         """Check if any model exists matching the given filters."""
         where_clause, params = self._build_where_clause(filters)
-        query = f"SELECT 1 FROM {self.table_name}{where_clause} LIMIT 1"  # noqa: S608  # ken: names checked by _columns
+        query = f"SELECT 1 FROM {self.table_name}{where_clause} LIMIT 1"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
         row = await self.database.fetch_one(query, params)
         return row is not None
@@ -131,7 +131,7 @@ class SQLRepository[Model: DataclassInstance]:
         """Create a new model instance."""
         columns = ", ".join(self._columns(data))
         placeholders = ", ".join(f":{key}" for key in data)
-        query = f"INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders})"  # noqa: S608  # ken: names checked by _columns
+        query = f"INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders})"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
 
         await self.database.execute(query, data)
         return self.model_type(**data)
@@ -147,7 +147,7 @@ class SQLRepository[Model: DataclassInstance]:
         # Add primary key to params
         params = {**data, "pk_value": pk_value}
 
-        query = f"UPDATE {self.table_name} SET {set_clause} WHERE {self.primary_key} = :pk_value"  # noqa: S608  # ken: names checked by _columns
+        query = f"UPDATE {self.table_name} SET {set_clause} WHERE {self.primary_key} = :pk_value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
         await self.database.execute(query, params)
 
         # Update the object in memory
@@ -160,7 +160,7 @@ class SQLRepository[Model: DataclassInstance]:
         """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
         [column] = self._columns([field])
         query = (
-            f"UPDATE {self.table_name} SET {column} = :value"  # noqa: S608  # ken: names checked by _columns
+            f"UPDATE {self.table_name} SET {column} = :value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
             f" WHERE {self.primary_key} = :pk_value AND {column} IS NULL"
             f" RETURNING {self.primary_key}"
         )
@@ -178,7 +178,7 @@ class SQLRepository[Model: DataclassInstance]:
         """
         pk_value = getattr(obj, self.primary_key)
         query = (
-            f"DELETE FROM {self.table_name} WHERE {self.primary_key} = :pk_value"  # noqa: S608  # ken: names checked by _columns
+            f"DELETE FROM {self.table_name} WHERE {self.primary_key} = :pk_value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
             f" RETURNING {self.primary_key}"
         )
         if await self.database.fetch_one(query, {"pk_value": pk_value}) is None:

@@ -134,7 +134,7 @@ class FlaskSecurityHasher:
         secret = base64.b64encode(digest)
         if Argon2Hasher.identify(inner):
             return Argon2Hasher().verify(secret, inner)
-        from pwdlib.hashers import bcrypt  # noqa: PLC0415  # ken: password extra
+        from pwdlib.hashers import bcrypt  # ruff: ignore[import-outside-top-level]  # ken: password extra
 
         if bcrypt.BcryptHasher.identify(inner):
             # bcrypt reads at most 72 bytes; Flask-Security truncated to that

@@ -163,9 +163,9 @@ def _load_webauthn_modules() -> tuple[typing.Any, typing.Any, typing.Any]:
     Returns ``(webauthn, webauthn_structs, webauthn_helpers)``. Raises
     ``ImportError`` if the package isn't installed.
     """
-    import webauthn  # noqa: PLC0415
-    from webauthn import helpers as webauthn_helpers  # noqa: PLC0415
-    from webauthn.helpers import structs as webauthn_structs  # noqa: PLC0415
+    import webauthn  # ruff: ignore[import-outside-top-level]
+    from webauthn import helpers as webauthn_helpers  # ruff: ignore[import-outside-top-level]
+    from webauthn.helpers import structs as webauthn_structs  # ruff: ignore[import-outside-top-level]
 
     return webauthn, webauthn_structs, webauthn_helpers
 

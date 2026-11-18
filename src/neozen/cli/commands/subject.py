@@ -20,9 +20,9 @@ async def _create_subject(
     username: str | None,
 ) -> dict:
     """Create a new subject in the database."""
-    from pwdlib import PasswordHash  # noqa: PLC0415
+    from pwdlib import PasswordHash  # ruff: ignore[import-outside-top-level]
 
-    from neozen.storage.sqlalchemy import SubjectRepository  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import SubjectRepository  # ruff: ignore[import-outside-top-level]
 
     storage = SubjectRepository(session=session)
 
@@ -64,7 +64,7 @@ async def _create_subject(
 
 async def _list_subjects(session: AsyncSession, output_format: str) -> list[dict]:
     """List all subjects from the database."""
-    from neozen.storage.sqlalchemy import Subject  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import Subject  # ruff: ignore[import-outside-top-level]
 
     result = await session.execute(select(Subject).order_by(Subject.created_at.desc()))
     subjects = result.scalars().all()

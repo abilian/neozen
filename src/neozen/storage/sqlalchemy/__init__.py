@@ -43,7 +43,7 @@ if TYPE_CHECKING:
         get_subject_repository,
     )
 
-_LAZY = {  # noqa: RUF067  lazy re-exports, see module docstring
+_LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module docstring
     "ActiveSubjects": "factories",
     "RoleServiceFactory": "factories",
     "SessionServiceFactory": "factories",

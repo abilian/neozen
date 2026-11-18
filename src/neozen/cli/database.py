@@ -9,9 +9,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import TracebackType
-from typing import Any
 
-from sqlalchemy import Result, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -58,7 +57,7 @@ async def init_database(db_url: str | None = None) -> AsyncEngine:
     engine = create_engine(db_url, echo=False)
 
     # Register every model with Base
-    import neozen.storage.sqlalchemy.schema  # noqa: F401, PLC0415
+    import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import, import-outside-top-level]
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -132,8 +131,7 @@ async def list_all(session: AsyncSession, model: type) -> list:
     Returns:
         List of all records.
     """
-    result: Result[tuple[Any, ...]] = await session.execute(select(model))
-    return list(result.scalars().all())
+    return list((await session.scalars(select(model))).all())
 
 
 __all__ = [

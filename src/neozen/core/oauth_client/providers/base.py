@@ -19,7 +19,7 @@ from neozen.core.oauth_client.models import (
 
 def _transport_errors() -> tuple[type[Exception], ...]:
     """What the HTTP client raises when the provider can't be reached."""
-    import httpx  # noqa: PLC0415  # ken: optional dependency (oauth-client extra)
+    import httpx  # ruff: ignore[import-outside-top-level]  # ken: optional dependency (oauth-client extra)
 
     return (httpx.HTTPError,)
 

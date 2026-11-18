@@ -280,7 +280,7 @@ class InvalidGrantTypeError(OAuthError):
         super().__init__(f"Grant type '{grant_type}' is not allowed for this client.")
 
 
-__all__ = [  # noqa: RUF022
+__all__ = [  # ruff: ignore[unsorted-dunder-all]
     # Base
     "OAuthError",
     # Authorization

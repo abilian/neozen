@@ -152,7 +152,7 @@ class NeoZen:
 
     def _get_state(self) -> NeoZenState:
         """Get NeoZen state from current app."""
-        from flask import current_app  # noqa: PLC0415
+        from flask import current_app  # ruff: ignore[import-outside-top-level]
 
         if "neozen" not in current_app.extensions:
             msg = (
@@ -304,14 +304,14 @@ class NeoZen:
             )
 
         # Default: return 401
-        from flask import abort  # noqa: PLC0415
+        from flask import abort  # ruff: ignore[import-outside-top-level]
 
         abort(401)
 
 
 def _get_neozen() -> NeoZen:
     """Get NeoZen extension from current app."""
-    from flask import current_app  # noqa: PLC0415
+    from flask import current_app  # ruff: ignore[import-outside-top-level]
 
     if "neozen" not in current_app.extensions:
         msg = "NeoZen extension not initialized."

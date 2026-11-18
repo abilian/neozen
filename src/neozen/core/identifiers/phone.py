@@ -62,7 +62,7 @@ class PhoneIdentifier[S: PhoneSubjectModel](IdentifierProtocol[S]):
 
     async def verify_identifier(self, identifier: str) -> str:
         # Lazy import: phonenumbers is an optional extra (`neozen[phone]`)
-        import phonenumbers  # noqa: PLC0415
+        import phonenumbers  # ruff: ignore[import-outside-top-level]
 
         try:
             parsed = phonenumbers.parse(identifier, self.default_region)

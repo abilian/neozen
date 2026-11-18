@@ -76,7 +76,7 @@ class NeoZenFactory:
             Configured AsyncEngine instance.
 
         """
-        from neozen.storage.sqlalchemy.base import create_engine  # noqa: PLC0415
+        from neozen.storage.sqlalchemy.base import create_engine  # ruff: ignore[import-outside-top-level]
 
         if self._engine is None:
             database = self.config.database
@@ -90,7 +90,7 @@ class NeoZenFactory:
             Configured async_sessionmaker instance.
 
         """
-        from sqlalchemy.ext.asyncio import async_sessionmaker  # noqa: PLC0415
+        from sqlalchemy.ext.asyncio import async_sessionmaker  # ruff: ignore[import-outside-top-level]
 
         if self._session_factory is None:
             engine = self.create_engine()
@@ -104,7 +104,7 @@ class NeoZenFactory:
             Configured PasswordPolicy instance.
 
         """
-        from neozen.core.factors.password_policy import PasswordPolicy  # noqa: PLC0415
+        from neozen.core.factors.password_policy import PasswordPolicy  # ruff: ignore[import-outside-top-level]
 
         cfg = self.config.password
         return PasswordPolicy(
@@ -126,7 +126,7 @@ class NeoZenFactory:
             Configured TOTPConfig instance for the TOTP factor.
 
         """
-        from neozen.core.factors.totp import TOTPConfig  # noqa: PLC0415
+        from neozen.core.factors.totp import TOTPConfig  # ruff: ignore[import-outside-top-level]
 
         cfg = self.config.totp
         return TOTPConfig(
@@ -145,7 +145,7 @@ class NeoZenFactory:
             Configured WebAuthnConfig instance for the WebAuthn factor.
 
         """
-        from neozen.core.factors.webauthn import WebAuthnConfig  # noqa: PLC0415
+        from neozen.core.factors.webauthn import WebAuthnConfig  # ruff: ignore[import-outside-top-level]
 
         cfg = self.config.webauthn
         return WebAuthnConfig(
@@ -171,7 +171,7 @@ class NeoZenFactory:
         return self._key_manager
 
     def _key_manager_from_config(self) -> KeyManager:
-        from neozen.core.oidc.keys import FileKeyManager  # noqa: PLC0415
+        from neozen.core.oidc.keys import FileKeyManager  # ruff: ignore[import-outside-top-level]
 
         cfg = self._oauth_server()
         # No silent in-memory default: each worker would sign with its own
@@ -226,10 +226,10 @@ class NeoZenFactory:
         With `oauth_server.jwt_access_tokens`, access tokens are JWTs signed
         by `key_manager`.
         """
-        from neozen.core.oauth.jwt_access_token import (  # noqa: PLC0415
+        from neozen.core.oauth.jwt_access_token import (  # ruff: ignore[import-outside-top-level]
             JWTAccessTokenSigner,
         )
-        from neozen.core.oauth.services import OAuthTokenService  # noqa: PLC0415
+        from neozen.core.oauth.services import OAuthTokenService  # ruff: ignore[import-outside-top-level]
 
         cfg = self._oauth_server()
         signer = None
@@ -266,7 +266,7 @@ class NeoZenFactory:
         authorization_code_repository: RepositoryProtocol[OAC],
     ) -> AuthorizationEndpoint[OC, OG, OAC]:
         """Create the authorization endpoint with the configured code lifetime and PKCE rule."""
-        from neozen.web.oauth.authorization_endpoint import (  # noqa: PLC0415
+        from neozen.web.oauth.authorization_endpoint import (  # ruff: ignore[import-outside-top-level]
             AuthorizationEndpoint,
         )
 
@@ -282,13 +282,13 @@ class NeoZenFactory:
 
     def create_id_token_generator(self) -> IDTokenGenerator:
         """Create the OIDC ID token generator (issuer and keys from the config)."""
-        from neozen.core.oidc.id_token import IDTokenGenerator  # noqa: PLC0415
+        from neozen.core.oidc.id_token import IDTokenGenerator  # ruff: ignore[import-outside-top-level]
 
         return IDTokenGenerator(key_manager=self.key_manager, issuer=self._issuer())
 
     def create_discovery_metadata(self, base_url: str) -> OIDCProviderMetadata:
         """Create the discovery document for a server reachable at `base_url`."""
-        from neozen.core.oidc.discovery import (  # noqa: PLC0415
+        from neozen.core.oidc.discovery import (  # ruff: ignore[import-outside-top-level]
             build_metadata_from_base_url,
         )
 

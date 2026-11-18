@@ -44,7 +44,7 @@ from tests.b_integration.admin.conftest import SECRET_KEY, superadmin_client
 class TestServeConfig:
     def test_defaults(self) -> None:
         config = ServeConfig.from_env(env={})
-        assert config.bind_host == "0.0.0.0"  # noqa: S104
+        assert config.bind_host == "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]
         assert config.bind_port == 8000
         assert config.workers == 1
         assert config.log_level == "INFO"

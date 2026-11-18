@@ -162,7 +162,7 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,64}$")
 
 
-def _parse_bool(value: str | bool) -> bool:  # noqa: FBT001
+def _parse_bool(value: str | bool) -> bool:  # ruff: ignore[boolean-type-hint-positional-argument]
     """Parse a CSV cell as a boolean."""
     if isinstance(value, bool):
         return value
@@ -224,7 +224,7 @@ def _is_password_hash(value: str) -> bool:
     """Whether a hasher the password factor can use recognizes `value`."""
     hashers: list[typing.Any] = [Argon2Hasher, FlaskSecurityHasher]
     with contextlib.suppress(HasherNotAvailable):  # bcrypt: neozen[password]
-        from pwdlib.hashers.bcrypt import BcryptHasher  # noqa: PLC0415
+        from pwdlib.hashers.bcrypt import BcryptHasher  # ruff: ignore[import-outside-top-level]
 
         hashers.append(BcryptHasher)
     return any(hasher.identify(value) for hasher in hashers)

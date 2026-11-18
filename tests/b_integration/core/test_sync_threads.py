@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.core.sync import run_sync
 from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
 from neozen.storage.sqlalchemy.base import Base

@@ -11,8 +11,10 @@ from neozen.storage.sqlalchemy import Subject
 
 from .conftest import run_json
 
+pytestmark = pytest.mark.usefixtures("subject")
 
-@pytest.fixture(autouse=True)
+
+@pytest.fixture
 def subject() -> None:
     """The subject the assignments below are for."""
 

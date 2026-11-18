@@ -135,7 +135,7 @@ class IDTokenGenerator:
             The signed JWT as a compact-serialized string.
         """
         # Lazy import: pyjwt is an optional extra
-        import jwt  # noqa: PLC0415
+        import jwt  # ruff: ignore[import-outside-top-level]
 
         if "openid" not in scopes:
             msg = "ID token requires the 'openid' scope"
@@ -202,7 +202,7 @@ class IDTokenVerifier:
         Raises:
             jwt.InvalidTokenError: If verification fails.
         """
-        import jwt  # noqa: PLC0415
+        import jwt  # ruff: ignore[import-outside-top-level]
 
         # Get key id from header
         unverified_header = jwt.get_unverified_header(token)
@@ -218,7 +218,7 @@ class IDTokenVerifier:
 
         # Build public key from JWK for verification.
         # PyJWT can verify with a PEM-encoded public key directly.
-        from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
+        from cryptography.hazmat.primitives import serialization  # ruff: ignore[import-outside-top-level]
 
         private_key = serialization.load_pem_private_key(
             signing_key.private_pem,

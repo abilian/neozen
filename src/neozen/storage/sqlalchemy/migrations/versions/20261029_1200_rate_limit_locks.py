@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from alembic import op
 
 from neozen.storage.sqlalchemy import (
-    security_models,  # noqa: F401  side-effect: registers the table
+    security_models,  # ruff: ignore[unused-import]  side-effect: registers the table
 )
 from neozen.storage.sqlalchemy.base import Base
 

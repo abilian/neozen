@@ -132,8 +132,8 @@ def _generate_rsa_private_pem() -> bytes:
     `pyjwt[crypto]`.
     """
     # Lazy import: pyjwt[crypto] / cryptography is an optional extra.
-    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
+    from cryptography.hazmat.primitives import serialization  # ruff: ignore[import-outside-top-level]
+    from cryptography.hazmat.primitives.asymmetric import rsa  # ruff: ignore[import-outside-top-level]
 
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return private_key.private_bytes(
@@ -151,8 +151,8 @@ def _signing_key_from_pem(
     Without an explicit `kid`, the key ID is the RFC 7638 thumbprint of
     the public key, so it is stable across process restarts.
     """
-    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: PLC0415
+    from cryptography.hazmat.primitives import serialization  # ruff: ignore[import-outside-top-level]
+    from cryptography.hazmat.primitives.asymmetric import rsa  # ruff: ignore[import-outside-top-level]
 
     private_key = serialization.load_pem_private_key(private_pem, password=None)
     if not isinstance(private_key, rsa.RSAPrivateKey):
@@ -179,8 +179,8 @@ def _generate_signing_key(alg: SigningAlgorithm) -> SigningKey:
         return _signing_key_from_pem(_generate_rsa_private_pem(), kid)
 
     # Lazy import: pyjwt[crypto] / cryptography is an optional extra.
-    from cryptography.hazmat.primitives import serialization  # noqa: PLC0415
-    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
+    from cryptography.hazmat.primitives import serialization  # ruff: ignore[import-outside-top-level]
+    from cryptography.hazmat.primitives.asymmetric import ec  # ruff: ignore[import-outside-top-level]
 
     private_key = ec.generate_private_key(ec.SECP256R1())
     ec_numbers = private_key.public_key().public_numbers()

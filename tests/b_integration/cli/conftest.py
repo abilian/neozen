@@ -10,7 +10,7 @@ import pytest
 from neozen.cli.main import main
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture(autouse=True)  # ruff: ignore[pytest-fixture-autouse]  # ken: a CLI test that forgot it would write to the developer's database
 def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     db = tmp_path / "neozen.db"
     monkeypatch.chdir(tmp_path)

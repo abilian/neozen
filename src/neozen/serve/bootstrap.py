@@ -62,7 +62,7 @@ async def bootstrap_admin_if_needed(
     """
     # Lazy import to keep this module importable without sqlalchemy
     # extras if a future caller wants just generate_bootstrap_password.
-    from neozen.admin.services import AdminService  # noqa: PLC0415
+    from neozen.admin.services import AdminService  # ruff: ignore[import-outside-top-level]
 
     async with session_factory() as session:
         service = AdminService(session)

@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-import neozen.storage.sqlalchemy.schema  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.admin.services import AdminService
 from neozen.ext import (
     flask as nz_flask,

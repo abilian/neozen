@@ -26,7 +26,7 @@ def serve(args: argparse.Namespace) -> int:
     Returns the exit code (0 for clean shutdown, non-zero on error).
     """
     try:
-        import uvicorn  # noqa: PLC0415
+        import uvicorn  # ruff: ignore[import-outside-top-level]
     except ImportError:
         print(
             "uvicorn is not installed. Install it with "

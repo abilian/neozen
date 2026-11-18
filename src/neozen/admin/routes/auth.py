@@ -50,7 +50,7 @@ def _console_hasher() -> PasswordHash:
     the password factor, not here.
     """
     try:
-        from pwdlib.hashers.bcrypt import BcryptHasher  # noqa: PLC0415
+        from pwdlib.hashers.bcrypt import BcryptHasher  # ruff: ignore[import-outside-top-level]
     except ImportError:
         return PasswordHash((Argon2Hasher(),))
     return PasswordHash((Argon2Hasher(), BcryptHasher()))

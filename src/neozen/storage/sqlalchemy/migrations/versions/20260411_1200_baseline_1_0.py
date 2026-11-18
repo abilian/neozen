@@ -30,7 +30,7 @@ from collections.abc import Sequence
 
 from alembic import op
 
-import neozen.storage.sqlalchemy  # noqa: F401  side-effect: registers every table
+import neozen.storage.sqlalchemy  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.storage.sqlalchemy.base import Base
 
 # revision identifiers, used by Alembic.

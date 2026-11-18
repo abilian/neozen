@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 def _role_service(session: AsyncSession) -> RoleService:
     """A role service on the CLI's database session."""
-    from neozen.storage.sqlalchemy import role_service  # noqa: PLC0415
+    from neozen.storage.sqlalchemy import role_service  # ruff: ignore[import-outside-top-level]
 
     return role_service(session)
 
@@ -78,7 +78,7 @@ async def _assign_role(
     scope_id: str | None,
 ) -> dict:
     """Assign a role to a subject."""
-    from neozen.core.authz.models import ScopeType  # noqa: PLC0415
+    from neozen.core.authz.models import ScopeType  # ruff: ignore[import-outside-top-level]
 
     service = _role_service(session)
 
@@ -108,7 +108,7 @@ async def _revoke_role(
     scope_id: str | None,
 ) -> None:
     """Revoke a role from a subject."""
-    from neozen.core.authz.models import ScopeType  # noqa: PLC0415
+    from neozen.core.authz.models import ScopeType  # ruff: ignore[import-outside-top-level]
 
     service = _role_service(session)
 

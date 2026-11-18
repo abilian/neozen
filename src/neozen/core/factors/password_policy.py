@@ -120,11 +120,11 @@ class DefaultHIBPChecker:
             return False
 
         # SHA1 is required by HIBP API - not used for security
-        sha1_hash = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()  # noqa: S324
+        sha1_hash = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()  # ruff: ignore[hashlib-insecure-hash-function]
         prefix = sha1_hash[:5]
         suffix = sha1_hash[5:]
 
-        import httpx  # noqa: PLC0415  # ken: optional dependency
+        import httpx  # ruff: ignore[import-outside-top-level]  # ken: optional dependency
 
         try:
             response = await self.http_client.get(f"{self.api_url}{prefix}")

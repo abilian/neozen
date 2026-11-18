@@ -161,7 +161,7 @@ def _render_qr_data_uri(provisioning_uri: str) -> str:
     installed; callers decide whether that's a hard failure or a soft
     "no QR code today" outcome.
     """
-    import qrcode  # noqa: PLC0415
+    import qrcode  # ruff: ignore[import-outside-top-level]
 
     qr = qrcode.QRCode(
         version=1,
@@ -206,7 +206,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
     def __post_init__(self) -> None:
         """Import pyotp, an optional dependency (the ``totp`` extra)."""
         try:
-            import pyotp  # noqa: PLC0415
+            import pyotp  # ruff: ignore[import-outside-top-level]
         except ImportError as e:
             raise TOTPError(_PYOTP_REQUIRED) from e
         self._pyotp = pyotp

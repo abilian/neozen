@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 from typing import Any
 
 from sqlalchemy import Date
@@ -11,7 +11,7 @@ from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.functions import FunctionElement
 
 
-class utc_date(FunctionElement[datetime.date]):  # noqa: N801  # used like func.date
+class utc_date(FunctionElement[dt.date]):  # ruff: ignore[invalid-class-name]  # used like func.date
     """The UTC day of a timestamp: ``utc_date(AuditLog.timestamp)``."""
 
     type = Date()

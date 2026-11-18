@@ -31,7 +31,7 @@ from neozen.storage.sqlalchemy.oauth_models import (
 from neozen.storage.sqlalchemy.provider import SQLAlchemyProvider
 
 if typing.TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
 pytestmark = pytest.mark.anyio
 
@@ -56,7 +56,7 @@ class PhoneUser(PhoneBase, PhoneSubjectModel):
 @contextlib.asynccontextmanager
 async def make_container(
     db_url: str, *providers: dishka.Provider
-) -> AsyncIterator[dishka.AsyncContainer]:
+) -> AsyncGenerator[dishka.AsyncContainer, None]:
     container = dishka.make_async_container(SQLAlchemyProvider(db_url), *providers)
     try:
         yield container

@@ -11,8 +11,10 @@ from neozen.cli.main import main
 
 SECRET = "a-real-secret-of-at-least-thirty-two-characters"
 
+pytestmark = pytest.mark.usefixtures("no_secret")
 
-@pytest.fixture(autouse=True)
+
+@pytest.fixture
 def no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NEOZEN_SECRET_KEY", raising=False)
 

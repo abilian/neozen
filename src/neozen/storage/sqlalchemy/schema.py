@@ -21,7 +21,7 @@ from sqlalchemy import (
 )
 
 # Every model module, so Base.metadata holds NeoZen's whole schema.
-from neozen.storage.sqlalchemy import (  # noqa: F401  side-effect: register models
+from neozen.storage.sqlalchemy import (  # ruff: ignore[unused-import]  side-effect: register models
     models,
     oauth_models,
     security_models,

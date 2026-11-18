@@ -280,7 +280,7 @@ class RateLimitGuard:
         connection.state.rate_limit_result = result
 
         if not result.allowed:
-            from litestar.exceptions import HTTPException  # noqa: PLC0415
+            from litestar.exceptions import HTTPException  # ruff: ignore[import-outside-top-level]
 
             headers = too_many_requests(result, self.limiter.config.max_attempts)[1]
             raise HTTPException(status_code=429, detail=LIMIT_EXCEEDED, headers=headers)

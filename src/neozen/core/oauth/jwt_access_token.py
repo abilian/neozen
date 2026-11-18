@@ -36,7 +36,7 @@ class JWTAccessTokenSigner:
     ) -> str:
         """Return a signed `at+jwt` access token."""
         # Lazy import: pyjwt is an optional extra
-        import jwt  # noqa: PLC0415
+        import jwt  # ruff: ignore[import-outside-top-level]
 
         signing_key = await self.key_manager.get_active_signing_key()
         claims: dict[str, typing.Any] = {
