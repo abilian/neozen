@@ -29,7 +29,7 @@ class AdminConfig:
     secret_key: str
     require_role: str = "admin"
     cookie_name: str = "neozen_admin_session"
-    cookie_secure: bool = False
+    cookie_secure: bool = True
     session_dir: Path | None = None
     templates_dir: Path = field(
         default_factory=lambda: Path(__file__).parent / "templates"
