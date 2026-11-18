@@ -158,10 +158,6 @@ class SCIMUserService:
         self.base_url = base_url
 
     async def create_user(self, user: User) -> User:
-        if not user.user_name:
-            msg = "userName is required"
-            raise SCIMValidationError(msg)
-
         _require(user.user_name, "userName")
         user.id = None  # RFC 7644 §3.3: the service provider assigns it
 

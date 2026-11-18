@@ -10,6 +10,8 @@ from neozen.core.repository import DoesNotExist, RepositoryProtocol
 from neozen.core.session.models import SessionModel
 from neozen.core.utils import ensure_utc
 
+DEFAULT_SESSION_LIFETIME = timedelta(days=7)
+
 
 class SessionError(Exception):
     """Base exception for session errors."""
@@ -91,7 +93,7 @@ class SessionService[S: SessionModel]:
         hash_key: str,
         *,
         token_prefix: str = "nz_session_",
-        lifetime: timedelta = timedelta(days=7),
+        lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
         inactivity_timeout: timedelta | None = None,
         max_sessions_per_subject: int | None = None,
     ) -> None:
@@ -213,15 +215,9 @@ class SessionService[S: SessionModel]:
             if self.inactivity_timeout:
                 new_expires = now + self.inactivity_timeout
                 # Don't extend beyond original max lifetime
-                created_at = session.created_at
-                # Handle timezone-naive datetimes from SQLite
-                if created_at.tzinfo is None:
-                    created_at = created_at.replace(tzinfo=UTC)
-                max_expires = created_at + self.lifetime
+                max_expires = ensure_utc(session.created_at) + self.lifetime
                 # Only ever extend: this session may have longer left already.
-                updates["expires_at"] = max(
-                    ensure_utc(session.expires_at), min(new_expires, max_expires)
-                )
+                updates["expires_at"] = max(expires_at, min(new_expires, max_expires))
 
             await self.storage.update_obj(session, **updates)
 
@@ -321,6 +317,7 @@ class SessionService[S: SessionModel]:
 
 
 __all__ = [
+    "DEFAULT_SESSION_LIFETIME",
     "SessionError",
     "SessionExpiredError",
     "SessionNotFoundError",
