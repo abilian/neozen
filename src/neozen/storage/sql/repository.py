@@ -97,6 +97,8 @@ class SQLRepository[Model: DataclassInstance]:
         """Get multiple models by filters with pagination support."""
         where_clause, params = self._build_where_clause(filters)
         query = f"SELECT * FROM {self.table_name}{where_clause}"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
+        # In key order: pages neither repeat nor skip rows.
+        query += f" ORDER BY {self.primary_key}"
 
         # Bound, not written into the SQL; named so that no column can clash.
         if limit is not None:

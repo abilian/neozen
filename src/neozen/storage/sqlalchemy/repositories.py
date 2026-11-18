@@ -7,7 +7,7 @@ import typing
 import sqlalchemy
 from advanced_alchemy.base import ModelProtocol
 from advanced_alchemy.exceptions import NotFoundError
-from advanced_alchemy.filters import LimitOffset
+from advanced_alchemy.filters import LimitOffset, OrderBy
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import class_mapper
@@ -59,11 +59,19 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
         limit: int | None = None,
         **filters: typing.Any,
     ) -> list[Model]:
-        """Get multiple models by filters; ``limit=None`` returns every match."""
+        """Get multiple models by filters; ``limit=None`` returns every match.
+
+        In primary key order: pages neither repeat nor skip rows.
+        """
+        mapper = class_mapper(self.model_type)
+        order = [
+            OrderBy(field_name=mapper.get_property_by_column(column).key)
+            for column in mapper.primary_key
+        ]
         if limit is None:
-            return list(await self.get_many(**filters))[offset:]
+            return list(await self.get_many(*order, **filters))[offset:]
         pagination = LimitOffset(limit=limit, offset=offset)
-        return list(await self.get_many(pagination, **filters))
+        return list(await self.get_many(*order, pagination, **filters))
 
     async def count(self, **filters: typing.Any) -> int:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         """Count models matching the given filters."""

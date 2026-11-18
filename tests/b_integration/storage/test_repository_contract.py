@@ -196,3 +196,21 @@ async def test_claim_leaves_other_rows_alone(repository: Any) -> None:
     await repository.claim(a, "used_at", USED)
 
     assert [t.id for t in await repository.get_many_by(used_at=None)] == ["b"]
+
+
+@pytest.mark.anyio
+async def test_pages_follow_the_primary_key(repository: Any) -> None:
+    """Without an order, pages could repeat or skip rows."""
+    for key in ("d", "b", "e", "a", "c"):
+        await repository.create(id=key, name="x", used_at=None)
+
+    pages = [
+        await repository.get_many_by(name="x", limit=2, offset=offset)
+        for offset in (0, 2, 4)
+    ]
+
+    assert [[t.id for t in page] for page in pages] == [["a", "b"], ["c", "d"], ["e"]]
+    assert [t.id for t in await repository.get_many_by(name="x", offset=3)] == [
+        "d",
+        "e",
+    ]

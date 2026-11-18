@@ -67,6 +67,8 @@ class PeeweeRepository[Model: peewee.Model]:
                 for key, value in filters.items():
                     field = getattr(self.model_type, key)
                     query = query.where(field == value)
+            # In key order: pages neither repeat nor skip rows.
+            query = query.order_by(self.model_type._meta.primary_key)
             if offset > 0:
                 query = query.offset(offset)
             if limit is not None:

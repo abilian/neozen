@@ -36,7 +36,10 @@ class TortoiseRepository[ModelT: Model]:
         **filters: typing.Any,
     ) -> list[ModelT]:
         """Get multiple models by filters with pagination support."""
-        query = self.model_type.filter(**filters)
+        # In key order: pages neither repeat nor skip rows.
+        query = self.model_type.filter(**filters).order_by(
+            self.model_type._meta.pk_attr
+        )
         if offset > 0:
             query = query.offset(offset)
         if limit is not None:
