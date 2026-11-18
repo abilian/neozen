@@ -10,7 +10,7 @@ from neozen.core.models import NeoZenModel
 from neozen.core.oauth.types import CodeChallengeMethod
 
 
-class OAuthClientModel(NeoZenModel):
+class OAuthClientModel(typing.Protocol):
     """Base model for OAuth client implementations.
 
     Attributes:

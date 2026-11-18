@@ -5,10 +5,8 @@ from __future__ import annotations
 import typing
 from datetime import datetime
 
-from neozen.core.models import NeoZenModel
 
-
-class SessionModel(NeoZenModel):
+class SessionModel(typing.Protocol):
     """Base model for session implementations.
 
     Sessions represent authenticated user sessions and track:

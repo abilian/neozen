@@ -58,6 +58,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen client create` and `rotate-secret` printed the secret before storing it; a failed commit left the user with a secret that didn't work. A failed commit also leaked the CLI's database connection
 - An LDAP search matching several entries was reported as a connection error
 - The plain-SQL repository (`databases`) failed on PostgreSQL for `get_many_by(offset=...)` without a limit: it sent SQLite's `LIMIT -1`. The limit and offset are now bound parameters, and its tests run on PostgreSQL too
+- Type checkers refused `SessionService` and `OAuthClientService` on NeoZen's own SQLAlchemy repositories: the SQL `Session` and `OAuthClient` don't derive from `SessionModel` and `OAuthClientModel`. Those are now protocols, which the SQL models satisfy; a class deriving from them still works, but they no longer derive from `NeoZenModel`
 
 ## [0.10.0rc1] - 2026-11-18
 
