@@ -479,6 +479,34 @@ class TestAuthenticate:
         with pytest.raises(TOTPLockedError):
             await totp_factor.authenticate(subject, "000000x")
 
+    async def test_a_right_fifth_code_locks_nothing(
+        self, subject_storage: MockStorage[MockTOTPSubject]
+    ) -> None:
+        """It used to lock and send "account locked" before being checked."""
+        locked: list[str] = []
+
+        class Notifier:
+            async def on_lockout(self, subject_id: str, **_: object) -> None:
+                locked.append(subject_id)
+
+        lockout = LockoutManager(
+            LockoutConfig(max_failed_attempts=5), InMemoryRateLimitStore(), Notifier()
+        )
+        factor = TOTPFactor(
+            config=TOTPConfig(), subject_repository=subject_storage, lockout=lockout
+        )
+        secret = pyotp.random_base32()
+        subject = await subject_storage.create(
+            id="user1", email="user@example.com", totp_secret=secret, totp_enabled=True
+        )
+        for _ in range(4):
+            with pytest.raises(InvalidTOTPCodeError):
+                await factor.authenticate(subject, "000000x")
+
+        assert await factor.authenticate(subject, pyotp.TOTP(secret).now())
+        assert locked == []
+        assert not (await lockout.is_locked("totp:user1")).is_locked
+
     async def test_authenticate_invalid_code(
         self,
         subject_storage: MockStorage[MockTOTPSubject],

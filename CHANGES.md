@@ -51,9 +51,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `DefaultHIBPChecker` requires `http_client`: without one it passed every password, as if none had ever been breached
 - Token introspection answers a confidential client about its own tokens only; another client's read as inactive (RFC 7662 §2.2). Resource servers that check any client's tokens are listed in `introspectors`, taken by `IntrospectionEndpoint`, `oauth_endpoints` and the three adapters' OAuth routers
 - `EndSessionEndpoint` takes the signed-in subject as `subject_id`, and skips the logout confirmation only for an `id_token_hint` issued to that subject. Without it, every logout asks for confirmation
+- `LockoutManager.record_failed_attempt` is `count_attempt` then `lock_if_reached`, both public: an attempt can be counted before its outcome is known, and lock only once it failed
 
 ### Fixed
 
+- The attempt that reached the TOTP limit locked the account and sent the "account locked" email before its code was checked, so a right code on the last attempt signed in and still sent it. The lock now waits for a wrong code
 - The notification emails put their values into the HTML unescaped: the address in the lockout email, which can come from a forwarded header, could add markup or a link. Every value is now escaped, links included
 - Any `id_token_hint` NeoZen had signed skipped the logout confirmation, whoever it was issued to: a site could log anyone out with a link carrying a hint from its own account
 - A token, introspection or revocation request could authenticate the client twice, with HTTP Basic and a `client_secret` in the body; RFC 6749 §2.3 allows one method per request, and it is now `invalid_client`. The registered `token_endpoint_auth_method` is still not enforced: either way of sending the secret is accepted

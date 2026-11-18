@@ -6,7 +6,7 @@ Provides account lockout functionality after multiple failed login attempts.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
@@ -200,6 +200,18 @@ class LockoutManager:
         Returns:
             Updated lockout status.
         """
+        status = await self.count_attempt(subject_id)
+        if status.is_locked:
+            return status
+        return await self.lock_if_reached(subject_id, ip_address=ip_address)
+
+    async def count_attempt(self, subject_id: str) -> LockoutStatus:
+        """Count an attempt whose outcome isn't known yet; lock nothing.
+
+        Counted before a code is checked, concurrent guesses can't all
+        pass a count none of them is in yet. `lock_if_reached` locks once
+        the attempt turns out to have failed; `record_success` clears.
+        """
         now = datetime.now(UTC)
         key = self._make_key(subject_id)
         entry = await self.store.get(key)
@@ -213,48 +225,59 @@ class LockoutManager:
                     remaining_lockout=entry.locked_until - now,
                 )
             await self.store.delete(key)  # the lock ended: count afresh
-
         entry = await self.store.increment(key)
+        return LockoutStatus(is_locked=False, failed_attempts=entry.attempts)
 
-        if entry.attempts >= self.config.max_failed_attempts:
-            # Locks since the last success, kept across locks for progression
-            locks = await self.store.increment(self._make_locks_key(subject_id))
-            lockout_count = locks.attempts
-            duration = self._calculate_lockout_duration(lockout_count)
-            locked_until = now + duration
+    async def lock_if_reached(
+        self, subject_id: str, *, ip_address: str | None = None
+    ) -> LockoutStatus:
+        """Lock, and notify, if the counted failures reached the limit.
 
-            new_entry = RateLimitEntry(
-                attempts=entry.attempts,
-                first_attempt_at=entry.first_attempt_at,
-                last_attempt_at=entry.last_attempt_at,
-                locked_until=locked_until,
-            )
-            await self.store.set(key, new_entry, ttl=duration)
-
-            # Fire notifier on the locking transition. Failures here
-            # never block the lockout itself.
-            if self.notifier is not None:
-                try:
-                    await self.notifier.on_lockout(
-                        subject_id,
-                        locked_until=locked_until,
-                        failed_attempts=entry.attempts,
-                        ip_address=ip_address,
-                    )
-                except Exception:
-                    _log.exception("Lockout notifier failed for subject %s", subject_id)
-
+        Args:
+            subject_id: Subject identifier.
+            ip_address: Requester IP, forwarded to the notifier.
+        """
+        now = datetime.now(UTC)
+        key = self._make_key(subject_id)
+        entry = await self.store.get(key) or RateLimitEntry()
+        if entry.locked_until and entry.locked_until > now:  # locked already
             return LockoutStatus(
                 is_locked=True,
                 failed_attempts=entry.attempts,
-                locked_until=locked_until,
-                remaining_lockout=duration,
-                lockout_count=lockout_count,
+                locked_until=entry.locked_until,
+                remaining_lockout=entry.locked_until - now,
             )
+        if entry.attempts < self.config.max_failed_attempts:
+            return LockoutStatus(is_locked=False, failed_attempts=entry.attempts)
+
+        # Locks since the last success, kept across locks for progression
+        locks = await self.store.increment(self._make_locks_key(subject_id))
+        lockout_count = locks.attempts
+        duration = self._calculate_lockout_duration(lockout_count)
+        locked_until = now + duration
+        await self.store.set(
+            key, replace(entry, locked_until=locked_until), ttl=duration
+        )
+
+        # Fire notifier on the locking transition. Failures here
+        # never block the lockout itself.
+        if self.notifier is not None:
+            try:
+                await self.notifier.on_lockout(
+                    subject_id,
+                    locked_until=locked_until,
+                    failed_attempts=entry.attempts,
+                    ip_address=ip_address,
+                )
+            except Exception:
+                _log.exception("Lockout notifier failed for subject %s", subject_id)
 
         return LockoutStatus(
-            is_locked=False,
+            is_locked=True,
             failed_attempts=entry.attempts,
+            locked_until=locked_until,
+            remaining_lockout=duration,
+            lockout_count=lockout_count,
         )
 
     async def record_success(self, subject_id: str) -> None:

@@ -421,10 +421,14 @@ class TOTPFactor[S: TOTPSubjectModel]:
             raise TOTPNotEnabledError
 
         key = await self._count_attempt(subject)
-        counter = self._accepted_counter(
-            subject.totp_secret, code, subject.totp_last_counter
-        )
-        await self._spend(subject, counter)
+        try:
+            counter = self._accepted_counter(
+                subject.totp_secret, code, subject.totp_last_counter
+            )
+            await self._spend(subject, counter)
+        except InvalidTOTPCodeError:
+            await self.lockout.lock_if_reached(key)
+            raise
         await self.lockout.record_success(key)
         return True
 
@@ -445,10 +449,11 @@ class TOTPFactor[S: TOTPSubjectModel]:
             raise InvalidTOTPCodeError
 
     async def _count_attempt(self, subject: S) -> str:
-        """Count an attempt as failed before its code is checked; its key.
+        """Count an attempt before its code is checked; its key.
 
         Counted first, so that concurrent guesses can't all pass a check
-        none of them is counted in yet; a right code then clears the count.
+        none of them is counted in yet; a right code then clears the count,
+        a wrong one locks once the count reaches the limit (`_failed`).
 
         Raises:
             TOTPLockedError: If locked, or this attempt is past the limit.
@@ -456,8 +461,11 @@ class TOTPFactor[S: TOTPSubjectModel]:
         key = f"totp:{subject.id}"
         if (await self.lockout.is_locked(key)).is_locked:
             raise TOTPLockedError
-        status = await self.lockout.record_failed_attempt(key)
+        status = await self.lockout.count_attempt(key)
+        if status.is_locked:
+            raise TOTPLockedError
         if status.failed_attempts > self.lockout.config.max_failed_attempts:
+            await self.lockout.lock_if_reached(key)
             raise TOTPLockedError
         return key
 
@@ -504,31 +512,31 @@ class TOTPFactor[S: TOTPSubjectModel]:
             raise TOTPNotEnabledError
 
         key = await self._count_attempt(subject)
+        if await self._spend_backup_code(subject, code):
+            await self.lockout.record_success(key)
+            return True
+        await self.lockout.lock_if_reached(key)
+        raise InvalidBackupCodeError
+
+    async def _spend_backup_code(self, subject: S, code: str) -> bool:
+        """Mark the subject's matching unused backup code used, if there is one."""
         if self.backup_code_repository is None or self.hasher is None:
-            raise InvalidBackupCodeError
-
+            return False
         normalized = self._normalize_backup_code(code)
-
-        # Find matching unused backup code
         backup_codes = await self.backup_code_repository.get_many_by(
             subject_id=subject.id,
             used_at=None,
         )
-
         for backup_code in backup_codes:
             is_match, _ = await verify_hash(
                 self.hasher, normalized, backup_code.code_hash
             )
             if is_match:
                 # Of two concurrent uses, one gets through.
-                if await self.backup_code_repository.claim(
+                return await self.backup_code_repository.claim(
                     backup_code, "used_at", datetime.now(UTC)
-                ):
-                    await self.lockout.record_success(key)
-                    return True
-                break
-
-        raise InvalidBackupCodeError
+                )
+        return False
 
     async def disable(self, subject: S) -> S:
         """Disable TOTP for a subject.
