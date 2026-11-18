@@ -31,7 +31,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Flask's `roles_required` and `permissions_required` without a role service ask the user's `has_role()` method, as Starlette and Litestar do
 - `has_permission` and the other authorization checks, `RoleService.assign_role` and `revoke_role` raise `ValueError` for a non-global `scope_type` without `scope_id`
 - `RoleService.assign_role` of a role the subject already holds in that scope renews the assignment (who granted it, when, its expiry) instead of adding another
-- `RecoverySessionRepository` needs `claim(session_id, field, at)`, and the recovery session model `code_tried_at`. `RecoveryInitiation.verification_required` is removed
+- `RecoverySessionRepository` needs `claim(session_id, field, at)` and `count_started(subject_id, since)`, and the recovery session model `code_tried_at`. `RecoveryInitiation.verification_required` is removed
 - The OAuth token, introspection and revocation handlers are built once, in `neozen.web.oauth.http` (`OAuthEndpoints`, `oauth_endpoints()`), for the three adapters; `in_transaction` takes a callable. Same URLs and responses
 - `RolePolicy` holds a subject's roles only during the check that sets them
 - The admin console's security policies page shows the breach check, the password history and what sign-in attempts are counted per, from the configuration
@@ -46,6 +46,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Concurrent sign-ins on one account were all checked against the same count before any was recorded, so parallel guesses got past the limit. The account's count is now taken before the password is checked; a success still doesn't count against the address
 - `neozen config show` printed the database URL's password, the SendGrid and Postmark API keys and the provider settings outside the known keys (an Apple `private_key`). It now masks every key ending in `secret`, `password`, `api_key` or `private_key`, every extra provider setting and URL passwords
 - Email OTP codes could be guessed without limit: a code spent by wrong guesses no longer counted against `max_pending_per_subject`, so each new code bought `max_attempts` more guesses. A spent code now stays pending until it expires. `EmailOTPCodeRepository.increment_attempts` must count in one statement
+- Account recovery let anyone start any number of sessions on an account, each with a guess at its emailed code, and a backup code could be guessed without limit in one session. A subject may now start `max_requests` recoveries (5) per `rate_limit_window` (24 hours), and a backup code, like an emailed one, gets one guess per session
 - A role assigned twice couldn't be revoked: `revoke_role` failed on the two assignments, and the subject kept the role. It now removes every copy
 - `prepare_schema` (the admin console, `neozen serve`) stamped a database made by NeoZen 0.9.0, which stamped nothing, as current without adding the columns added since; every query on subjects then failed. It now runs the migrations on it. A 0.9.0 stamp is also adopted without 0.9.1's `rate_limit_locks` table
 - A group admin could remove an owner of the group

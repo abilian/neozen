@@ -157,6 +157,12 @@ class FakeRecoverySessionRepository:
         setattr(session, field, at)
         return True
 
+    async def count_started(self, subject_id: str, since: datetime) -> int:
+        return sum(
+            s.subject_id == subject_id and s.created_at >= since
+            for s in self.sessions.values()
+        )
+
     async def update(self, session_id: str, **kwargs: Any) -> None:
         if session_id in self.sessions:
             session = self.sessions[session_id]
@@ -458,6 +464,37 @@ class TestVerifyRecovery:
 
         assert verification.verified is False
         assert verification.error is not None
+
+    @pytest.mark.anyio
+    async def test_a_wrong_backup_code_ends_the_session(
+        self, recovery_service: AccountRecoveryService
+    ) -> None:
+        """One guess per session, as for the emailed code."""
+        initiation = await recovery_service.initiate_recovery(
+            identifier="totp@example.com", method=RecoveryMethod.BACKUP_CODES
+        )
+        await recovery_service.verify_recovery(initiation.session_id, "wrong")
+
+        result = await recovery_service.verify_recovery(
+            initiation.session_id, "12345678"
+        )
+
+        assert not result.verified
+
+    @pytest.mark.anyio
+    async def test_a_subject_starts_a_few_recoveries_a_day(
+        self,
+        recovery_service: AccountRecoveryService,
+        session_repository: FakeRecoverySessionRepository,
+    ) -> None:
+        """Each session is one guess: their number bounds the guesses."""
+        config = recovery_service.config
+        for _ in range(config.max_requests + 5):
+            await recovery_service.initiate_recovery(
+                identifier="totp@example.com", method=RecoveryMethod.BACKUP_CODES
+            )
+
+        assert len(session_repository.sessions) == config.max_requests
 
     @pytest.mark.anyio
     async def test_verify_invalid_session(

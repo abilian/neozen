@@ -44,7 +44,7 @@ class RecoverySessionModel(Protocol):
     created_at: datetime
     expires_at: datetime
     verified_at: datetime | None
-    code_tried_at: datetime | None  # the emailed code allows one try
+    code_tried_at: datetime | None  # an emailed or backup code gets one try
     completed_at: datetime | None
     ip_address: str | None
 
@@ -82,6 +82,10 @@ class RecoverySessionRepository(Protocol):
 
     async def get_by_id(self, session_id: str) -> RecoverySessionModel | None:
         """Get recovery session by ID."""
+        ...
+
+    async def count_started(self, subject_id: str, since: datetime) -> int:
+        """Count the subject's sessions created since `since`, in any state."""
         ...
 
     async def update(
@@ -139,6 +143,10 @@ class EmailSender(Protocol):
         ...
 
 
+# The methods whose codes are short enough to guess.
+_ONE_GUESS = {RecoveryMethod.EMAIL, RecoveryMethod.BACKUP_CODES}
+
+
 @dataclass(frozen=True)
 class AccountRecoveryConfig:
     """Configuration for account recovery.
@@ -147,11 +155,17 @@ class AccountRecoveryConfig:
         session_lifetime: How long recovery sessions are valid.
         email_code_length: Length of email verification codes.
         recovery_key_prefix: Prefix for generated recovery keys.
+        max_requests: Recoveries a subject may start per `rate_limit_window`.
+            A session allows one guess at an emailed or backup code, so
+            this bounds the guesses, and the emails sent.
+        rate_limit_window: The window `max_requests` counts in.
     """
 
     session_lifetime: timedelta = timedelta(hours=1)
     email_code_length: int = 6
     recovery_key_prefix: str = "nz_rk_"
+    max_requests: int = 5
+    rate_limit_window: timedelta = timedelta(hours=24)
 
 
 @dataclass(frozen=True)
@@ -353,18 +367,17 @@ class AccountRecoveryService:
             RecoveryInitiation with session details.
         """
         subject = await self.subject_lookup.get_by_email(identifier)
-        if subject is None:
-            # Create fake session to prevent enumeration
+        now = datetime.now(UTC)
+        expires_at = now + self.config.session_lifetime
+        if subject is None or await self._too_many_started(subject.id, now):
+            # A session stored nowhere, for an unknown or a limited account.
             return RecoveryInitiation(
                 session_id=secrets.token_urlsafe(32),
                 method=method,
-                expires_at=datetime.now(UTC) + self.config.session_lifetime,
+                expires_at=expires_at,
             )
 
         subject_id = subject.id
-
-        now = datetime.now(UTC)
-        expires_at = now + self.config.session_lifetime
 
         # Create recovery session
         session = await self.session_repository.create(
@@ -405,6 +418,11 @@ class AccountRecoveryService:
             expires_at=expires_at,
             hint=hint,
         )
+
+    async def _too_many_started(self, subject_id: str, now: datetime) -> bool:
+        since = now - self.config.rate_limit_window
+        started = await self.session_repository.count_started(subject_id, since)
+        return started >= self.config.max_requests
 
     async def verify_recovery(
         self,
@@ -459,14 +477,15 @@ class AccountRecoveryService:
         self, session: RecoverySessionModel, code: str, now: datetime
     ) -> bool:
         """Whether ``code`` proves the session's recovery method."""
-        match RecoveryMethod(session.method):
+        method = RecoveryMethod(session.method)
+        # One guess per session at a short code, even for guesses sent at
+        # once, and `max_requests` sessions: it can't be brute-forced.
+        if method in _ONE_GUESS and not await self.session_repository.claim(
+            session.id, "code_tried_at", now
+        ):
+            return False
+        match method:
             case RecoveryMethod.EMAIL:
-                # One guess per code, even for guesses sent at once: a short
-                # code can't be brute-forced.
-                if not await self.session_repository.claim(
-                    session.id, "code_tried_at", now
-                ):
-                    return False
                 expected = self._email_code(session.id)
                 return hmac.compare_digest(code.encode(), expected.encode())
             case RecoveryMethod.BACKUP_CODES:
