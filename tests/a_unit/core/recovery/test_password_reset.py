@@ -283,6 +283,22 @@ class TestPasswordResetService:
         assert len(email_sender.sent_emails) == 1
 
     @pytest.mark.anyio
+    async def test_the_link_goes_to_the_stored_address(
+        self,
+        service: PasswordResetService,
+        subject_lookup: MockSubjectLookup,
+        email_sender: MockEmailSender,
+    ) -> None:
+        """Not to what was typed: a loose lookup could match a look-alike."""
+        subject_lookup._subjects["USER@example.com"] = subject_lookup._subjects[
+            "user@example.com"
+        ]
+
+        await service.request_reset("USER@example.com")
+
+        assert [e["email"] for e in email_sender.sent_emails] == ["user@example.com"]
+
+    @pytest.mark.anyio
     async def test_request_reset_nonexistent_user(
         self,
         service: PasswordResetService,

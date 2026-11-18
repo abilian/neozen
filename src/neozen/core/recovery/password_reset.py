@@ -357,9 +357,10 @@ class PasswordResetService:
             ip_address=ip_address,
         )
 
-        # Send email if sender configured
-        if self.email_sender:
-            await self.email_sender.send_reset_email(email, token, expires_at)
+        # To the stored address, not the one typed: a lookup that folds
+        # case or Unicode would otherwise send it to a look-alike.
+        if self.email_sender and subject.email:
+            await self.email_sender.send_reset_email(subject.email, token, expires_at)
 
         return success_result
 

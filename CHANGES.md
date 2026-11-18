@@ -59,6 +59,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- A password reset link went to the address as typed, not the account's: with a subject lookup folding case or Unicode, a look-alike address could receive it
 - The admin console's change-password form checked the current password without a limit, so a stolen console session could guess it. It now counts with the sign-ins on that account
 - Starlette's `LoginRateLimitMiddleware` didn't count a sign-in whose handler raised, so a request that made it fail was a free guess
 - `logout_other_sessions()` with nobody signed in failed with an `AttributeError`; it now says it needs a signed-in user
