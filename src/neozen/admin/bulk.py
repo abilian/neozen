@@ -26,13 +26,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from advanced_alchemy.exceptions import RepositoryError
-from pwdlib.exceptions import HasherNotAvailable
-from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.exc import SQLAlchemyError
 
 from neozen.admin.auth import AdminUser, require_power_to_grant
 from neozen.admin.services import AdminService, LastSuperadminError
-from neozen.core.crypto import FlaskSecurityHasher
+from neozen.core.crypto import is_password_hash
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Subject
 
@@ -204,7 +202,7 @@ def validate_row(row: Mapping[str, typing.Any]) -> tuple[str, dict[str, typing.A
         fields["is_verified"] = _parse_bool(row["is_verified"])
     if hashed_password := str(row.get("hashed_password") or "").strip():
         # Stored as it is: a password in plain text would stay one.
-        if not _is_password_hash(hashed_password):
+        if not is_password_hash(hashed_password):
             msg = "hashed_password is not a password hash NeoZen can verify"
             raise ValueError(msg)
         fields["hashed_password"] = hashed_password
@@ -218,16 +216,6 @@ def _role_names(row: Mapping[str, typing.Any]) -> list[str]:
     if isinstance(roles, str):
         roles = re.split(r"[,\s]+", roles.strip())
     return [role for role in roles if role]
-
-
-def _is_password_hash(value: str) -> bool:
-    """Whether a hasher the password factor can use recognizes `value`."""
-    hashers: list[typing.Any] = [Argon2Hasher, FlaskSecurityHasher]
-    with contextlib.suppress(HasherNotAvailable):  # bcrypt: neozen[password]
-        from pwdlib.hashers.bcrypt import BcryptHasher  # ruff: ignore[import-outside-top-level]
-
-        hashers.append(BcryptHasher)
-    return any(hasher.identify(value) for hasher in hashers)
 
 
 # =============================================================================

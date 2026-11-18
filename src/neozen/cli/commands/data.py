@@ -111,6 +111,20 @@ async def _restore_table(
     return added
 
 
+def _unusable_secrets(subjects: list[dict[str, Any]]) -> list[str]:
+    """What the CSV import also refuses: a password that isn't a hash, say."""
+    from neozen.core.crypto import is_password_hash  # ruff: ignore[import-outside-top-level]
+    from neozen.core.factors.totp import is_usable_totp_secret  # ruff: ignore[import-outside-top-level]
+
+    problems = []
+    for subject in subjects:
+        if (hashed := subject.get("hashed_password")) and not is_password_hash(hashed):
+            problems.append(f"{subject['id']}: hashed_password is not a hash")
+        if (secret := subject.get("totp_secret")) and not is_usable_totp_secret(secret):
+            problems.append(f"{subject['id']}: totp_secret is not usable")
+    return problems
+
+
 def restore(args: argparse.Namespace) -> int:
     """Restore a dump, adding the rows the database doesn't have."""
     input_path = Path(args.input)
@@ -130,6 +144,13 @@ def restore(args: argparse.Namespace) -> int:
         )
         return 1
     dumped = data["tables"] if data["version"] == DUMP_VERSION else data
+    if problems := _unusable_secrets(dumped.get("subjects", [])):
+        print(
+            "Error: nothing restored, these secrets can't be used:\n  "
+            + "\n  ".join(problems),
+            file=sys.stderr,
+        )
+        return 1
 
     async def run(session: AsyncSession) -> int:
         added = {

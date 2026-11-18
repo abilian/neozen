@@ -10,6 +10,7 @@ from pathlib import Path
 
 import anyio
 import pytest
+from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.commands import data
@@ -48,6 +49,9 @@ class TestPopulate:
         assert "Created 5 test users" in captured.out
 
 
+HASH = PasswordHash.recommended().hash("pw")
+
+
 def _dump(tmp_path: Path, name: str) -> dict:
     path = tmp_path / name
     assert main(["data", "dump", "--output", str(path)]) == 0
@@ -68,8 +72,8 @@ async def _seed(session: AsyncSession) -> None:
         Subject(
             id="s1",
             email="s1@example.com",
-            hashed_password="$argon2id$hash",
-            totp_secret="JBSWY3DPEHPK3PXP",
+            hashed_password=HASH,
+            totp_secret="JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
             totp_enabled=True,
             totp_last_counter=42,
             created_at=now,
@@ -182,4 +186,23 @@ def test_the_dump_is_private(tmp_path: Path) -> None:
     tables = _dump(tmp_path, "dump.json")["tables"]
 
     assert stat.S_IMODE((tmp_path / "dump.json").stat().st_mode) == 0o600
-    assert tables["subjects"][0]["totp_secret"] == "JBSWY3DPEHPK3PXP"
+    assert tables["subjects"][0]["totp_secret"] == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("hashed_password", "plaintext"), ("totp_secret", "not-base32!")],
+)
+def test_a_restore_refuses_secrets_neozen_cant_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], field: str, value: str
+) -> None:
+    """The CSV import checked them; a restore stored them as they came."""
+    dump_file = tmp_path / "bad.json"
+    subject = {"id": "s1", "email": "s1@example.com", "is_active": True}
+    subject |= {"is_verified": False, "totp_enabled": False, field: value}
+    subject["created_at"] = subject["updated_at"] = "2026-01-02T03:04:05+00:00"
+    dump_file.write_text(json.dumps({"version": 2, "tables": {"subjects": [subject]}}))
+
+    assert main(["data", "restore", "--input", str(dump_file)]) == 1
+    assert f"s1: {field}" in capsys.readouterr().err
+    assert _dump(tmp_path, "after.json")["tables"]["subjects"] == []

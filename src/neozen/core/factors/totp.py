@@ -137,6 +137,16 @@ class SubjectRepositoryProtocol[S: TOTPSubjectModel](typing.Protocol):
 _DIGESTS = {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA512": hashlib.sha512}
 
 
+def is_usable_totp_secret(secret: str) -> bool:
+    """Base32, and at least 112 bits (RFC 4226 §4), whatever pyotp accepts."""
+    padded = secret + "=" * (-len(secret) % 8)
+    try:
+        decoded = base64.b32decode(padded, casefold=True)
+    except binascii.Error:
+        return False
+    return len(decoded) >= _MIN_SECRET_BYTES
+
+
 @dataclass(frozen=True)
 class TOTPConfig:
     """Configuration for TOTP factor.
@@ -251,12 +261,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
             UnusableTOTPSecretError: If the secret is not base32 or too short,
                 whatever pyotp's version accepts.
         """
-        padded = secret + "=" * (-len(secret) % 8)
-        try:
-            decoded = base64.b32decode(padded, casefold=True)
-        except binascii.Error:
-            raise UnusableTOTPSecretError from None
-        if len(decoded) < _MIN_SECRET_BYTES:
+        if not is_usable_totp_secret(secret):
             raise UnusableTOTPSecretError
         return self._pyotp.TOTP(
             secret,
@@ -629,4 +634,5 @@ __all__ = [
     "TOTPNotEnabledError",
     "TOTPSubjectModel",
     "UnusableTOTPSecretError",
+    "is_usable_totp_secret",
 ]

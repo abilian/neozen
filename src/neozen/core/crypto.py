@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import secrets
 import string
 import unicodedata
 import zlib
-from typing import Literal
+from typing import Any, Literal
 
-from pwdlib.exceptions import UnknownHashError
+from pwdlib.exceptions import HasherNotAvailable, UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.base import ensure_str
 
@@ -145,10 +146,24 @@ class FlaskSecurityHasher:
         return True
 
 
+def is_password_hash(value: str) -> bool:
+    """Whether a hasher the password factor can use recognizes `value`.
+
+    Argon2, Flask-Security, and bcrypt when installed (``neozen[password]``).
+    """
+    hashers: list[Any] = [Argon2Hasher, FlaskSecurityHasher]
+    with contextlib.suppress(HasherNotAvailable):
+        from pwdlib.hashers.bcrypt import BcryptHasher  # ruff: ignore[import-outside-top-level]
+
+        hashers.append(BcryptHasher)
+    return any(hasher.identify(value) for hasher in hashers)
+
+
 __all__ = [
     "FLASK_SECURITY_MARKER",
     "FlaskSecurityHasher",
     "generate_token",
     "generate_token_hash_pair",
     "get_token_hash",
+    "is_password_hash",
 ]
