@@ -59,7 +59,7 @@
     <h3>Permissions</h3>
     {% if role.permissions %}
     <div>
-        {% for perm in role.permissions %}
+        {% for perm in role.get_permissions_list() %}
         <span class="badge">{{ perm }}</span>
         {% endfor %}
     </div>

@@ -32,11 +32,12 @@
                 {% endif %}
             </td>
             <td>
-                {% for perm in role.permissions[:3] %}
+                {% set permissions = role.get_permissions_list() %}
+                {% for perm in permissions[:3] %}
                 <span class="badge">{{ perm }}</span>
                 {% endfor %}
-                {% if role.permissions|length > 3 %}
-                <span class="text-muted">+{{ role.permissions|length - 3 }} more</span>
+                {% if permissions|length > 3 %}
+                <span class="text-muted">+{{ permissions|length - 3 }} more</span>
                 {% endif %}
             </td>
             <td>

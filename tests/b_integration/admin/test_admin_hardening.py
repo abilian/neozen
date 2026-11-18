@@ -204,3 +204,14 @@ def test_deletions_are_audited_even_of_oneself(tmp_path: Path) -> None:
 
     # Gone, the admin is no longer named as the actor of either.
     assert logged == {(None, None, user), (None, None, admin.subject_id)}
+
+
+def test_roles_pages_show_whole_permissions(tmp_path: Path) -> None:
+    """They used to show the stored string one character at a time."""
+    with superadmin_client(_app(tmp_path)) as client:
+        listing = client.get("/roles").text
+        detail = client.get("/roles/admin").text
+
+    for page in (listing, detail):
+        assert '<span class="badge">user:*</span>' in page
+        assert '<span class="badge">u</span>' not in page
