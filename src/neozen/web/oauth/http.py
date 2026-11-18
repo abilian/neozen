@@ -15,7 +15,7 @@ import typing
 from collections.abc import Collection
 from dataclasses import dataclass, field
 
-from neozen.core.oauth.exceptions import TokenError
+from neozen.core.oauth.exceptions import TokenError, TokenInvalidClientError
 from neozen.web.auth.responses import unauthorized_body
 from neozen.web.oauth.introspection_endpoint import IntrospectionEndpoint
 from neozen.web.oauth.revocation_endpoint import RevocationEndpoint
@@ -111,8 +111,18 @@ class HttpReply:
 def client_credentials(
     authorization: str | None, form: Mapping[str, typing.Any]
 ) -> tuple[str | None, str | None]:
-    """Client ID and secret, from Basic auth or else from the form."""
+    """Client ID and secret, from Basic auth or else from the form.
+
+    Raises:
+        TokenInvalidClientError: Both are used (RFC 6749 §2.3).
+    """
     client_id, client_secret = parse_basic_auth(authorization)
+    if client_id and "client_secret" in form:
+        msg = (
+            "Use one client authentication method: "
+            "HTTP Basic or client_secret in the body, not both."
+        )
+        raise TokenInvalidClientError(msg)
     if client_id:
         return client_id, client_secret
     return _text(form.get("client_id")), _text(form.get("client_secret"))
@@ -153,8 +163,8 @@ async def _answer(
     Called inside the request's transaction: an OAuth error is a reply, so
     what led to it commits (see `Transaction`).
     """
-    client_id, client_secret = client_credentials(authorization, form)
     try:
+        client_id, client_secret = client_credentials(authorization, form)
         response = await endpoint(
             _fields(form), client_id=client_id, client_secret=client_secret
         )
@@ -194,8 +204,8 @@ async def revocation_reply(
     """Revocation endpoint (RFC 7009): an empty 200 unless the request fails."""
 
     async def revoke() -> HttpReply:
-        client_id, client_secret = client_credentials(authorization, form)
         try:
+            client_id, client_secret = client_credentials(authorization, form)
             await endpoints.revocation(
                 _fields(form), client_id=client_id, client_secret=client_secret
             )

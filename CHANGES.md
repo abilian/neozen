@@ -53,6 +53,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- A token, introspection or revocation request could authenticate the client twice, with HTTP Basic and a `client_secret` in the body; RFC 6749 §2.3 allows one method per request, and it is now `invalid_client`. The registered `token_endpoint_auth_method` is still not enforced: either way of sending the secret is accepted
 - Any confidential client, an anonymously registered one included, could introspect any token and read its subject and scopes
 - `neozen data dump` and `restore` kept 3 tables of 26 and dropped `created_at`, so a restored database lost passkeys, backup codes, social accounts, OAuth clients and groups; passkey-only users were locked out
 - The admin console's role pages listed each role's permissions one character at a time

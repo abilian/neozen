@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from contextlib import nullcontext
 from typing import Any, cast
 
@@ -229,3 +230,23 @@ async def test_no_work_is_started_when_the_transaction_cannot_begin() -> None:
     with pytest.raises(RuntimeError, match="database down"):
         await in_transaction(broken, work)
     assert started == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("reply", [token_reply, revocation_reply])
+async def test_two_client_authentication_methods_are_refused(
+    reply: FormReply,
+) -> None:
+    """RFC 6749 §2.3: a client uses one method per request."""
+    stub = cast("Any", StubTokenEndpoint())
+    endpoints = OAuthEndpoints(stub, stub, stub, transaction=nullcontext)
+    basic = "Basic " + base64.b64encode(b"app:secret").decode()
+
+    answer = await reply(endpoints, {"token": "x", "client_secret": "secret"}, basic)
+
+    assert answer.status == 401
+    assert answer.body == {
+        "error": "invalid_client",
+        "error_description": "Use one client authentication method: "
+        "HTTP Basic or client_secret in the body, not both.",
+    }
