@@ -159,6 +159,8 @@ class EmailChangeService[T: EmailVerificationTokenModel, S: EmailOwner]:
     async def _check_cooldown(self, subject_id: str, now: datetime) -> None:
         """Per subject, not per address: it limits the emails one subject
         sends, and tells nothing of another subject's requests."""
+        # ponytail: loads the subject's every token, spent ones too; the
+        # repository protocol has no "created since", add one if it grows.
         tokens = await self.tokens.get_many_by(subject_id=subject_id)
         if not tokens:
             return

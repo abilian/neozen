@@ -69,7 +69,11 @@ def request_sessions(session_factory: async_sessionmaker) -> async_scoped_sessio
 
 def _current_task() -> asyncio.Task[Any] | None:
     """The running task; None before any loop runs, when an app built at
-    import time constructs its repositories (they read the dialect)."""
+    import time constructs its repositories (they read the dialect).
+
+    Every caller outside a loop shares that one session: fine for building
+    repositories, wrong for queries from threads without a loop.
+    """
     try:
         return asyncio.current_task()
     except RuntimeError:
