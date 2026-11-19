@@ -3991,9 +3991,9 @@ service = SessionService(
     storage=session_repo,
     hash_key="your-secret-key",
     token_prefix="nz_session_",
-    lifetime=timedelta(days=7),           # 7 days at most
-    inactivity_timeout=None,              # no inactivity timeout
-    max_sessions_per_subject=None,        # unlimited
+    lifetime=timedelta(days=7),  # 7 days at most
+    inactivity_timeout=None,  # no inactivity timeout
+    max_sessions_per_subject=None,  # unlimited
 )
 ```
 
@@ -4028,7 +4028,7 @@ from neozen.storage.sqlalchemy import SessionServiceFactory
 factory = SessionServiceFactory(
     session_factory,
     secret_key,
-    lifetime=timedelta(days=30),           # at most 30 days after sign-in
+    lifetime=timedelta(days=30),  # at most 30 days after sign-in
     inactivity_timeout=timedelta(days=1),  # ends after a day without use
 )
 
