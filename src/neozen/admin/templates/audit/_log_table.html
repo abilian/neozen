@@ -39,6 +39,7 @@
             <tr>
                 <th scope="col" class="py-3.5 pl-4 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 sm:pl-6">Timestamp</th>
                 <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Event</th>
+                <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">By</th>
                 <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Subject</th>
                 <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Resource</th>
                 <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Outcome</th>
@@ -61,6 +62,15 @@
                         <span class="font-medium text-gray-900">{{ log.event_type }}</span>
                         <span class="text-xs text-gray-500">{{ log.action }}</span>
                     </div>
+                </td>
+                <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
+                    {% if log.actor_id %}
+                    <a href="users/{{ log.actor_id }}" class="text-indigo-600 hover:text-indigo-500">
+                        {{ log.actor_id[:8] }}...
+                    </a>
+                    {% else %}
+                    <span class="text-gray-400">-</span>
+                    {% endif %}
                 </td>
                 <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
                     {% if log.subject_id %}

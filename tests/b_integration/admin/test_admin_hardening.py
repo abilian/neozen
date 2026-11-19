@@ -183,3 +183,32 @@ def test_roles_pages_show_whole_permissions(db_url: str) -> None:
     for page in (listing, detail):
         assert '<span class="badge">user:*</span>' in page
         assert '<span class="badge">u</span>' not in page
+
+
+def test_the_audit_pages_say_who_did_what(db_url: str) -> None:
+    """The detail page answered 500 to every entry, and neither page named
+    the admin who acted."""
+    app = _app(db_url)
+
+    async def create_user() -> str:
+        async with app.state.session_factory() as session:
+            subject = await AdminService(session).create_subject(email="u@x.org")
+            await session.commit()
+            return subject.id
+
+    async def entry_id() -> str:
+        async with app.state.session_factory() as session:
+            logs = await AdminService(session).list_audit_logs(event_type="admin")
+            return next(e.id for e in logs if e.action == "admin_deactivate_user")
+
+    admin = superadmin_client(app)
+    with admin as client, client.portal() as portal:
+        user = portal.call(create_user)
+        client.post(f"/users/{user}/deactivate")
+        listing = client.get("/audit")
+        detail = client.get(f"/audit/{portal.call(entry_id)}")
+
+    assert admin.subject_id[:8] in listing.text
+    assert detail.status_code == 200
+    assert "admin@example.com" in detail.text  # by
+    assert "u@x.org" in detail.text  # on
