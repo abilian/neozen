@@ -1,4 +1,4 @@
-"""Shared pytest fixtures and configuration for Prezo tests.
+"""Shared pytest fixtures and configuration for NeoZen's tests.
 
 Test Pyramid Structure:
 - tests/a_unit/        - Unit tests (fast, isolated, no I/O)
@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import os
 import sysconfig
+import tempfile
 from collections.abc import Generator
 from pathlib import Path
 
@@ -25,6 +27,22 @@ from _pytest._code.code import ExceptionInfo, Traceback
 
 # Playwright has no musl wheels, so Alpine CI syncs without it.
 collect_ignore = [] if importlib.util.find_spec("playwright") else ["d_playwright"]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Read none of the developer's NeoZen settings, for the whole run.
+
+    The configuration is looked for in `NEOZEN_CONFIG` and in
+    `~/.config/neozen/`, and the database in `NEOZEN_DATABASE_URL`: from the
+    developer's environment, a CLI test would run against their database.
+    Only the test database's own variable is kept. Here rather than in a
+    fixture, so session fixtures and the servers they start see it too.
+    """
+    for name in list(os.environ):
+        if name.startswith("NEOZEN_") and name != "NEOZEN_TEST_DATABASE_URL":
+            del os.environ[name]
+    os.environ["HOME"] = tempfile.mkdtemp(prefix="neozen-tests-home-")
+
 
 # Quiet INFO-level lifecycle logs from `tortoise` and `databases`.
 #

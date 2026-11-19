@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -296,6 +297,14 @@ class TestFindConfigFile:
         monkeypatch.setenv("NEOZEN_CONFIG", "/nonexistent/config.toml")
         with pytest.raises(ConfigError, match="Config file not found"):
             find_config_file()
+
+    def test_the_suite_reads_no_settings_from_this_machine(self) -> None:
+        """The home directory and NEOZEN_* variables are the suite's own:
+        a developer's ~/.config/neozen/config.toml named their database."""
+        user_config = Path.home() / ".config" / "neozen" / "config.toml"
+        assert not user_config.exists()
+        assert "NEOZEN_CONFIG" not in os.environ
+        assert "NEOZEN_DATABASE_URL" not in os.environ
 
     def test_no_config_returns_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("NEOZEN_CONFIG", raising=False)
