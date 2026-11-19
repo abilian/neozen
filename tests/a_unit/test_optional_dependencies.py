@@ -1,4 +1,4 @@
-"""asyncpg, ldap3 and phonenumbers are extras: no module may need them unasked."""
+"""asyncpg, ldap3, bcrypt and phonenumbers are extras: no module may need them unasked."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import textwrap
 import pytest
 
 
-@pytest.mark.parametrize("blocked", ["asyncpg", "ldap3"])
+@pytest.mark.parametrize("blocked", ["asyncpg", "ldap3", "bcrypt"])
 def test_every_module_imports_without(blocked: str) -> None:
     code = textwrap.dedent(
         f"""

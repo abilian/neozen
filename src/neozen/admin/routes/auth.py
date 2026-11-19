@@ -9,6 +9,7 @@ import anyio.to_thread
 from litestar import Request, Response, get, post
 from litestar.di import NamedDependency
 from pwdlib import PasswordHash
+from pwdlib.exceptions import HasherNotAvailable
 from pwdlib.hashers.argon2 import Argon2Hasher
 
 from neozen.admin.auth import (
@@ -52,7 +53,7 @@ def _console_hasher() -> PasswordHash:
     """
     try:
         from pwdlib.hashers.bcrypt import BcryptHasher  # ruff: ignore[import-outside-top-level]
-    except ImportError:
+    except HasherNotAvailable:
         return PasswordHash((Argon2Hasher(),))
     return PasswordHash((Argon2Hasher(), BcryptHasher()))
 
