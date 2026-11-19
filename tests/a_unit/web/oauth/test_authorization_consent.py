@@ -268,6 +268,30 @@ async def test_defaulted_redirect_uri_is_not_recorded(
 
 
 @pytest.mark.anyio
+async def test_a_consent_page_without_redirect_uri_posts_back(
+    codes: MockStorage[AuthCode],
+) -> None:
+    """The page echoed the registered URI, which the token wasn't signed
+    over: every client leaving redirect_uri out was refused."""
+    endpoint = _endpoint(Client("app"), codes)
+    query = {
+        k: v for k, v in _consent().items() if k not in {"approved", "redirect_uri"}
+    }
+    page = await endpoint.handle_authorization_request(
+        {"response_type": "code", **query}, User()
+    )
+    assert page.consent_data is not None
+    echoed = {k: v or "" for k, v in dataclasses.asdict(page.consent_data).items()}
+
+    response = await endpoint.handle_consent({**echoed, "approved": "true"}, User())
+
+    assert response.error is None, response.error_description
+    assert response.redirect_uri == REGISTERED_URI
+    [code] = await codes.get_many_by()
+    assert code.redirect_uri is None
+
+
+@pytest.mark.anyio
 async def test_redirect_uri_is_required_with_several_registered(
     codes: MockStorage[AuthCode],
 ) -> None:

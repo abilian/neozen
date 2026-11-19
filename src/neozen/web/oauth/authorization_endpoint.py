@@ -289,7 +289,9 @@ class AuthorizationEndpoint[
             client_id=client.client_id,
             client_name=client.client_name,
             scope=request.scope,
-            redirect_uri=redirect_uri,
+            # As the client sent it, absent included: the form echoes it,
+            # and the consent token is signed over the request as sent.
+            redirect_uri=request.redirect_uri,
             state=request.state,
             code_challenge=request.code_challenge,
             code_challenge_method=_challenge_method(request),
