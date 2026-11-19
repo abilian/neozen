@@ -8,7 +8,7 @@ import operator
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast, overload
+from typing import Any, overload
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -241,8 +241,8 @@ class AdminService:
         self.organization_repo = OrganizationRepository(session=session)
         self.audit_log_repo = AuditLogRepository(session=session)
         self.role_service = RoleService(
-            role_repository=self.role_repo,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
-            role_assignment_repository=self.role_assignment_repo,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+            role_repository=self.role_repo,
+            role_assignment_repository=self.role_assignment_repo,
         )
 
     # -------------------------------------------------------------------------
@@ -653,12 +653,11 @@ class AdminService:
         Returns:
             The created role
         """
-        role = await self.role_service.create_role(
+        return await self.role_service.create_role(
             name=name,
             permissions=permissions,
             description=description,
         )
-        return cast(Role, role)
 
     async def delete_role(self, name: str) -> None:
         """Delete a role.

@@ -29,12 +29,24 @@ from neozen.core.repository import DoesNotExist, RepositoryProtocol
 class RoleModelProtocol(typing.Protocol):
     """Protocol for role storage models."""
 
-    id: str
-    name: str
-    description: str
-    permissions: str  # Comma-separated permission strings
-    is_system: bool
-    created_at: datetime
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def description(self) -> str: ...
+
+    # Comma-separated permission strings
+    @property
+    def permissions(self) -> str: ...
+
+    @property
+    def is_system(self) -> bool: ...
+
+    @property
+    def created_at(self) -> datetime: ...
 
     def get_permissions_list(self) -> list[str]:
         """Return permissions as a list."""
@@ -44,14 +56,29 @@ class RoleModelProtocol(typing.Protocol):
 class RoleAssignmentModelProtocol(typing.Protocol):
     """Protocol for role assignment storage models."""
 
-    id: str
-    subject_id: str
-    role_id: str
-    scope_type: ScopeType
-    scope_id: str | None
-    granted_by: str | None
-    granted_at: datetime
-    expires_at: datetime | None
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
+    def role_id(self) -> str: ...
+
+    @property
+    def scope_type(self) -> ScopeType: ...
+
+    @property
+    def scope_id(self) -> str | None: ...
+
+    @property
+    def granted_by(self) -> str | None: ...
+
+    @property
+    def granted_at(self) -> datetime: ...
+
+    @property
+    def expires_at(self) -> datetime | None: ...
 
 
 def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> None:
@@ -61,7 +88,7 @@ def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> Non
         raise ValueError(msg)
 
 
-class RoleService:
+class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
     """Service for managing roles.
 
     Provides CRUD operations for roles and role assignments.
@@ -69,8 +96,8 @@ class RoleService:
 
     def __init__(
         self,
-        role_repository: RepositoryProtocol[RoleModelProtocol],
-        role_assignment_repository: RepositoryProtocol[RoleAssignmentModelProtocol],
+        role_repository: RepositoryProtocol[R],
+        role_assignment_repository: RepositoryProtocol[A],
         *,
         id_generator: typing.Callable[[], str] | None = None,
     ) -> None:
@@ -95,7 +122,7 @@ class RoleService:
         permissions: list[str],
         *,
         description: str = "",
-    ) -> RoleModelProtocol:
+    ) -> R:
         """Create a new role.
 
         Args:
@@ -126,7 +153,7 @@ class RoleService:
         )
         return role
 
-    async def get_role(self, name: str) -> RoleModelProtocol:
+    async def get_role(self, name: str) -> R:
         """Get a role by name.
 
         Args:
@@ -143,7 +170,7 @@ class RoleService:
         except DoesNotExist as e:
             raise RoleNotFound(name) from e
 
-    async def get_role_by_id(self, role_id: str) -> RoleModelProtocol:
+    async def get_role_by_id(self, role_id: str) -> R:
         """Get a role by ID.
 
         Args:
@@ -160,7 +187,7 @@ class RoleService:
         except DoesNotExist as e:
             raise RoleNotFound(role_id) from e
 
-    async def list_roles(self) -> list[RoleModelProtocol]:
+    async def list_roles(self) -> list[R]:
         """List all roles.
 
         Returns:
@@ -174,7 +201,7 @@ class RoleService:
         *,
         permissions: list[str] | None = None,
         description: str | None = None,
-    ) -> RoleModelProtocol:
+    ) -> R:
         """Update a role.
 
         Args:
@@ -237,7 +264,7 @@ class RoleService:
         scope_id: str | None = None,
         granted_by: str | None = None,
         expires_at: datetime | None = None,
-    ) -> RoleAssignmentModelProtocol:
+    ) -> A:
         """Assign a role to a subject.
 
         A subject holds a role once per scope: assigning it again renews
@@ -310,7 +337,7 @@ class RoleService:
         role_id: str,
         scope_type: ScopeType,
         scope_id: str | None,
-    ) -> list[RoleAssignmentModelProtocol]:
+    ) -> list[A]:
         """The subject's assignments of the role in exactly this scope."""
         _require_scope_id(scope_type, scope_id)
         return await self.role_assignment_repository.get_many_by(
@@ -392,7 +419,7 @@ class RoleService:
     async def get_subject_role_assignments(
         self,
         subject_id: str,
-    ) -> list[RoleAssignmentModelProtocol]:
+    ) -> list[A]:
         """Get all role assignments for a subject.
 
         Args:
@@ -429,7 +456,7 @@ class AuthorizationService:
 
     def __init__(
         self,
-        role_service: RoleService,
+        role_service: RoleService[typing.Any, typing.Any],
         *,
         policies: list[Policy] | None = None,
         default_deny: bool = True,

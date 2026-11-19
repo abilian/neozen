@@ -256,8 +256,8 @@ def role_service(session: AsyncSession) -> RoleService:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""
     # RoleService isn't generic over its repositories yet (planned for 0.10).
     return RoleService(
-        role_repository=RoleRepository(session=session),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
-        role_assignment_repository=RoleAssignmentRepository(session=session),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        role_repository=RoleRepository(session=session),
+        role_assignment_repository=RoleAssignmentRepository(session=session),
     )
 
 
