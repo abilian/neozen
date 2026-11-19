@@ -42,6 +42,8 @@ Configuration:
     - NEOZEN_COOKIE_SECURE: Set Secure flag (default: True)
     - NEOZEN_COOKIE_HTTPONLY: Set HttpOnly flag (default: True)
     - NEOZEN_COOKIE_SAMESITE: SameSite policy (default: "Lax")
+    - NEOZEN_COOKIE_PATH: Cookie path (default: "/")
+    - NEOZEN_COOKIE_DOMAIN: Cookie domain (default: None, the current host)
     - NEOZEN_LOGIN_VIEW: Endpoint for login redirect (default: None)
     - NEOZEN_LOGIN_MESSAGE: Flash message for unauthorized access
     - NEOZEN_LOGIN_MESSAGE_CATEGORY: Flash category (default: "error")

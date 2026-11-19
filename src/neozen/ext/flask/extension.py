@@ -26,6 +26,21 @@ SubjectLoader = Callable[[str], "Subject | None"]
 AsyncSubjectLoader = Callable[[str], Awaitable["Subject | None"]]
 
 
+# Flask configuration keys, and the attribute each sets.
+_CONFIG_KEYS = {
+    "NEOZEN_COOKIE_NAME": "cookie_name",
+    "NEOZEN_COOKIE_MAX_AGE": "cookie_max_age",
+    "NEOZEN_COOKIE_SECURE": "cookie_secure",
+    "NEOZEN_COOKIE_HTTPONLY": "cookie_httponly",
+    "NEOZEN_COOKIE_SAMESITE": "cookie_samesite",
+    "NEOZEN_COOKIE_PATH": "cookie_path",
+    "NEOZEN_COOKIE_DOMAIN": "cookie_domain",
+    "NEOZEN_LOGIN_VIEW": "login_view",
+    "NEOZEN_LOGIN_MESSAGE": "login_message",
+    "NEOZEN_LOGIN_MESSAGE_CATEGORY": "login_message_category",
+}
+
+
 @dataclass
 class NeoZenState:
     """Internal state stored on Flask app."""
@@ -65,6 +80,8 @@ class NeoZen:
         cookie_secure: bool = True,
         cookie_httponly: bool = True,
         cookie_samesite: str = "Lax",
+        cookie_path: str = "/",
+        cookie_domain: str | None = None,
         login_view: str | None = None,
         login_message: str = "Please log in to access this page.",
         login_message_category: str = "error",
@@ -84,6 +101,8 @@ class NeoZen:
             cookie_secure: Set Secure flag on cookie
             cookie_httponly: Set HttpOnly flag on cookie
             cookie_samesite: SameSite cookie policy
+            cookie_path: Cookie path
+            cookie_domain: Cookie domain (None for the current host only)
             login_view: Endpoint name to redirect unauthenticated users
             login_message: Flash message for unauthenticated access
             login_message_category: Flash category for login message
@@ -95,6 +114,8 @@ class NeoZen:
         self.cookie_secure = cookie_secure
         self.cookie_httponly = cookie_httponly
         self.cookie_samesite = cookie_samesite
+        self.cookie_path = cookie_path
+        self.cookie_domain = cookie_domain
         self.login_view = login_view
         self.login_message = login_message
         self.login_message_category = login_message_category
@@ -130,29 +151,14 @@ class NeoZen:
         app.after_request(self._handle_session_cookie)
 
     def _load_config(self, app: Flask) -> None:
-        """Load configuration from Flask app.config."""
-        config = app.config
-
-        # Override defaults with config values
-        if "NEOZEN_COOKIE_NAME" in config:
-            self.cookie_name = config["NEOZEN_COOKIE_NAME"]
-        if "NEOZEN_COOKIE_MAX_AGE" in config:
-            max_age = config["NEOZEN_COOKIE_MAX_AGE"]
-            if not isinstance(max_age, timedelta):
-                max_age = timedelta(seconds=max_age)
-            self.cookie_max_age = max_age
-        if "NEOZEN_COOKIE_SECURE" in config:
-            self.cookie_secure = config["NEOZEN_COOKIE_SECURE"]
-        if "NEOZEN_COOKIE_HTTPONLY" in config:
-            self.cookie_httponly = config["NEOZEN_COOKIE_HTTPONLY"]
-        if "NEOZEN_COOKIE_SAMESITE" in config:
-            self.cookie_samesite = config["NEOZEN_COOKIE_SAMESITE"]
-        if "NEOZEN_LOGIN_VIEW" in config:
-            self.login_view = config["NEOZEN_LOGIN_VIEW"]
-        if "NEOZEN_LOGIN_MESSAGE" in config:
-            self.login_message = config["NEOZEN_LOGIN_MESSAGE"]
-        if "NEOZEN_LOGIN_MESSAGE_CATEGORY" in config:
-            self.login_message_category = config["NEOZEN_LOGIN_MESSAGE_CATEGORY"]
+        """Load configuration from Flask app.config: it overrides the
+        constructor's arguments."""
+        for key, attribute in _CONFIG_KEYS.items():
+            if key in app.config:
+                setattr(self, attribute, app.config[key])
+        # A timedelta, or seconds.
+        if isinstance(self.cookie_max_age, int | float):
+            self.cookie_max_age = timedelta(seconds=self.cookie_max_age)
 
     def _get_state(self) -> NeoZenState:
         """Get NeoZen state from current app."""
@@ -271,12 +277,17 @@ class NeoZen:
                 secure=self.cookie_secure,
                 httponly=self.cookie_httponly,
                 samesite=self.cookie_samesite,
+                path=self.cookie_path,
+                domain=self.cookie_domain,
             )
 
         elif g.get("_neozen_logout"):
+            # On the same path and domain, or the browser keeps the cookie.
             response.delete_cookie(
                 self.cookie_name,
                 samesite=self.cookie_samesite,
+                path=self.cookie_path,
+                domain=self.cookie_domain,
             )
 
         return response

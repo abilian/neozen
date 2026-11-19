@@ -634,6 +634,34 @@ def test_a_remembered_cookie_lasts_as_long_as_the_session(
         assert max_age in cookie
 
 
+def test_the_cookie_is_set_and_cleared_on_its_path_and_domain() -> None:
+    app = _app()
+    app.config.update(NEOZEN_COOKIE_PATH="/app", NEOZEN_COOKIE_DOMAIN="example.com")
+    neozen = NeoZen(app, session_service=_SessionsToCreate())
+    neozen.subject_loader(_User)
+
+    @app.route("/app/login")
+    def login():
+        login_user(_User("123"))
+        return ""
+
+    @app.route("/app/logout")
+    def logout():
+        logout_user()
+        return ""
+
+    client = app.test_client()
+    set_cookie = client.get("/app/login").headers["Set-Cookie"]
+    # The browser would send it to example.com; the test client is on localhost.
+    client.set_cookie("neozen_session", "the-token", path="/app")
+    cleared = client.get("/app/logout").headers["Set-Cookie"]
+
+    for cookie in (set_cookie, cleared):
+        assert "Path=/app" in cookie
+        assert "Domain=example.com" in cookie
+    assert "Max-Age=0" in cleared
+
+
 def test_logout_other_sessions_needs_a_signed_in_user() -> None:
     """It used to fail with an AttributeError."""
     app = _app()
