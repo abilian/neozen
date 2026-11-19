@@ -6,13 +6,13 @@
 {% block title %}Create Group - NeoZen Admin{% endblock %}
 
 {% block page_header %}
-{% call page_header("Create Group", subtitle="Add a new user group", breadcrumbs=[{"label": "Groups", "href": "/groups"}, {"label": "Create"}]) %}
+{% call page_header("Create Group", subtitle="Add a new user group", breadcrumbs=[{"label": "Groups", "href": "groups"}, {"label": "Create"}]) %}
 {% endcall %}
 {% endblock %}
 
 {% block content %}
 <div class="max-w-2xl">
-    <form action="/groups/create" method="POST" class="space-y-6">
+    <form action="groups/create" method="POST" class="space-y-6">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <div class="bg-white shadow sm:rounded-lg">
             <div class="px-4 py-5 sm:p-6">
@@ -42,7 +42,7 @@
         </div>
 
         <div class="flex justify-end gap-3">
-            <a href="/groups"
+            <a href="groups"
                class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                 Cancel
             </a>

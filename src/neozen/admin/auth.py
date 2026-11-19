@@ -26,6 +26,7 @@ from neozen.storage import DoesNotExist
 if TYPE_CHECKING:
     from litestar.types import Message, ScopeSession
 
+    from neozen.admin.config import AdminConfig
     from neozen.storage.sqlalchemy.models import Subject
 
 
@@ -173,12 +174,22 @@ def clear_current_admin(request: Request) -> None:
     request.session.pop(ADMIN_SESSION_KEY, None)
 
 
-def redirect_to_login() -> Response:
+def base_path(connection: ASGIConnection[Any, Any, Any, Any]) -> str:
+    """Where the console is mounted: "" at the root of its host.
+
+    The configured `mount_path`, else the ASGI `root_path` that a mount or
+    a proxy sets. Every URL the console emits starts with it.
+    """
+    config: AdminConfig = connection.app.state.config
+    return config.mount_path or connection.scope.get("root_path", "")
+
+
+def redirect_to_login(connection: ASGIConnection[Any, Any, Any, Any]) -> Response:
     """Create redirect response to login page."""
     return Response(
         content=None,
         status_code=HTTP_303_SEE_OTHER,
-        headers={"Location": "/login"},
+        headers={"Location": f"{base_path(connection)}/login"},
     )
 
 
@@ -243,9 +254,11 @@ def redirect_to_login_handler(
     """
     if request.headers.get("HX-Request") == "true":
         return Response(
-            content=None, status_code=204, headers={"HX-Redirect": "/login"}
+            content=None,
+            status_code=204,
+            headers={"HX-Redirect": f"{base_path(request)}/login"},
         )
-    return redirect_to_login()
+    return redirect_to_login(request)
 
 
 SUPERADMIN_ONLY = "Only a superadmin can do this."
@@ -323,6 +336,7 @@ __all__ = [
     "RotatingSessionConfig",
     "admin_for_subject",
     "admin_role_for",
+    "base_path",
     "clear_current_admin",
     "get_current_admin",
     "password_stamp",

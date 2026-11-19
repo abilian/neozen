@@ -2,10 +2,12 @@
 <html lang="en" data-theme="light">
 <head>
     <meta charset="UTF-8">
+    <!-- Every URL below is relative to where the console is mounted. -->
+    <base href="{{ root }}/">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}NeoZen Admin{% endblock %}</title>
-    <link rel="stylesheet" href="/static/pico.css?v={{ asset_version }}">
-    <script type="module" src="/static/admin.js?v={{ asset_version }}"></script>
+    <link rel="stylesheet" href="static/pico.css?v={{ asset_version }}">
+    <script type="module" src="static/admin.js?v={{ asset_version }}"></script>
     <style>
         :root {
             --nav-height: 4rem;
@@ -207,7 +209,7 @@
 <body hx-headers='{"x-csrftoken": "{{ csrf_token }}"}'>
     <nav class="admin-nav container-fluid">
         <ul>
-            <li><a href="/" class="brand">NeoZen Admin</a></li>
+            <li><a href="./" class="brand">NeoZen Admin</a></li>
         </ul>
         <ul>
             <li><span class="text-muted">Administration Panel</span></li>
@@ -217,13 +219,13 @@
     <div class="admin-layout">
         <aside class="admin-sidebar">
             <ul>
-                <li><a href="/" {% if request.url.path == '/' %}class="active"{% endif %}>Dashboard</a></li>
+                <li><a href="./" {% if request.url.path == '/' %}class="active"{% endif %}>Dashboard</a></li>
             </ul>
             <h4>Management</h4>
             <ul>
-                <li><a href="/subjects" {% if '/subjects' in request.url.path %}class="active"{% endif %}>Subjects</a></li>
-                <li><a href="/roles" {% if '/roles' in request.url.path %}class="active"{% endif %}>Roles</a></li>
-                <li><a href="/sessions" {% if '/sessions' in request.url.path %}class="active"{% endif %}>Sessions</a></li>
+                <li><a href="subjects" {% if 'subjects' in request.url.path %}class="active"{% endif %}>Subjects</a></li>
+                <li><a href="roles" {% if 'roles' in request.url.path %}class="active"{% endif %}>Roles</a></li>
+                <li><a href="sessions" {% if 'sessions' in request.url.path %}class="active"{% endif %}>Sessions</a></li>
             </ul>
         </aside>
 

@@ -8,6 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Added
 
+- The admin console can be mounted at any path: under Starlette's `Mount`, behind a proxy's root path, or in Litestar with `AdminConfig.mount_path`. Its links, forms, assets and redirects follow the mount, it prepares its schema on the first request when the host doesn't forward startup events, and its session no longer replaces the host's. See "Admin Console in Your Application"
 - SQL stores for groups, invitations and email OTP codes: `GroupRepository` and `GroupMembershipRepository` implement the core protocols, and `InvitationRepository` (an `invitations` table) and `SQLAlchemyEmailOTPCodeRepository` (an `email_otp_codes` table) are new; `groups` gains `created_by`. Run `neozen db upgrade`
 - `OAuthClientService.revoke_grant(client_id, subject_id)` withdraws a user's consent to a client, with the codes and tokens it gave; the client's next request asks for consent again
 - `report_login` in the Flask and Litestar adapters: the login handler tells the sign-in rate limit how the attempt went
@@ -67,6 +68,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The admin console's sign-in page had a "Forgot password?" link that went nowhere
 - The admin console checked only adding a role to a group: a plain admin could remove a group's `superuser` role or delete the group holding it, and give a member any made-up membership role. Removing and deleting now need the power to grant the roles, and a membership role is owner, admin or member
 - The Peewee repository left a connection open in every worker thread it used; each operation now opens and closes its own. An in-memory SQLite database, which got a different database per thread, is documented as unsupported
 - LDAP: a search the server failed read as "no such user", `count` and an unbounded `get_many_by` stopped at 1000 entries without saying so, and a `None` filter looked for the text "None". Failed or cut-off searches now raise `LDAPConnectionError`, and `None` matches an absent attribute

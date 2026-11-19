@@ -4,7 +4,7 @@
 {% block title %}Audit Log Detail - NeoZen Admin{% endblock %}
 
 {% block page_header %}
-{% call page_header("Audit Log Entry", subtitle=log.id[:16] ~ "...", breadcrumbs=[{"label": "Audit Logs", "href": "/audit"}, {"label": "Entry"}]) %}
+{% call page_header("Audit Log Entry", subtitle=log.id[:16] ~ "...", breadcrumbs=[{"label": "Audit Logs", "href": "audit"}, {"label": "Entry"}]) %}
 {% endcall %}
 {% endblock %}
 
@@ -99,7 +99,7 @@
                         <dt class="text-sm font-medium text-gray-500">Subject ID</dt>
                         <dd class="mt-1 text-sm text-gray-900 font-mono">
                             {% if log.subject_id %}
-                            <a href="/users/{{ log.subject_id }}" class="text-indigo-600 hover:text-indigo-500">
+                            <a href="users/{{ log.subject_id }}" class="text-indigo-600 hover:text-indigo-500">
                                 {{ log.subject_id }}
                             </a>
                             {% else %}
@@ -207,7 +207,7 @@
 
     <!-- Navigation -->
     <div class="flex justify-between">
-        <a href="/audit" class="inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
+        <a href="audit" class="inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
             <svg class="mr-1.5 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" />
             </svg>

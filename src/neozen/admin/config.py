@@ -23,6 +23,10 @@ class AdminConfig:
         session_dir: Where sign-in sessions are kept. None keeps them in
             memory, which suits one process; give a directory when several
             workers serve the console, or to keep sessions across restarts.
+        mount_path: The path the console is mounted at, for a host that
+            doesn't say so in the ASGI `root_path` (Litestar's mounts).
+            Starlette's `Mount` and a proxy's `--root-path` do: leave it
+            empty for them.
     """
 
     db_url: str
@@ -31,6 +35,7 @@ class AdminConfig:
     cookie_name: str = "neozen_admin_session"
     cookie_secure: bool = True
     session_dir: Path | None = None
+    mount_path: str = ""
     templates_dir: Path = field(
         default_factory=lambda: Path(__file__).parent / "templates"
     )

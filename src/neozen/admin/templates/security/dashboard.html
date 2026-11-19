@@ -7,8 +7,8 @@
 {% block page_header %}
 {% call page_header("Security Dashboard", subtitle="Monitor security metrics and configure policies", breadcrumbs=[{"label": "Security"}]) %}
     <div class="flex gap-2">
-        {{ button("Audit Logs", variant="secondary", href="/audit") }}
-        {{ button("Security Policies", variant="secondary", href="/security/policies") }}
+        {{ button("Audit Logs", variant="secondary", href="audit") }}
+        {{ button("Security Policies", variant="secondary", href="security/policies") }}
     </div>
 {% endcall %}
 {% endblock %}
@@ -96,7 +96,7 @@
                 <p class="mt-4 text-sm text-gray-600">
                     {{ mfa_enabled_users }} of {{ total_users }} users have MFA enabled.
                 </p>
-                <a href="/users?filter=no_mfa" class="mt-2 inline-block text-sm text-indigo-600 hover:text-indigo-500">
+                <a href="users?filter=no_mfa" class="mt-2 inline-block text-sm text-indigo-600 hover:text-indigo-500">
                     View users without MFA &rarr;
                 </a>
             </div>
@@ -167,19 +167,19 @@
             </div>
             <div class="border-t border-gray-200 px-4 py-5 sm:p-6">
                 <div class="space-y-3">
-                    <a href="/audit?outcome=failure" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
+                    <a href="audit?outcome=failure" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
                         <span class="text-sm text-gray-900">View failed events</span>
                         <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                         </svg>
                     </a>
-                    <a href="/sessions" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
+                    <a href="sessions" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
                         <span class="text-sm text-gray-900">Manage sessions</span>
                         <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                         </svg>
                     </a>
-                    <a href="/security/policies" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
+                    <a href="security/policies" class="flex items-center justify-between rounded-md bg-gray-50 px-3 py-2 hover:bg-gray-100">
                         <span class="text-sm text-gray-900">Configure policies</span>
                         <svg class="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
@@ -194,7 +194,7 @@
     <div class="overflow-hidden bg-white shadow sm:rounded-lg">
         <div class="px-4 py-5 sm:px-6 flex justify-between items-center">
             <h3 class="text-base font-semibold leading-6 text-gray-900">Recent Security Events</h3>
-            <a href="/audit" class="text-sm text-indigo-600 hover:text-indigo-500">View all &rarr;</a>
+            <a href="audit" class="text-sm text-indigo-600 hover:text-indigo-500">View all &rarr;</a>
         </div>
         <div class="border-t border-gray-200">
             {% if recent_events %}
@@ -239,7 +239,7 @@
                                 <p class="text-sm leading-6 text-gray-900">{{ event.timestamp.strftime('%H:%M:%S') }}</p>
                                 <p class="mt-1 text-xs leading-5 text-gray-500">{{ event.timestamp.strftime('%Y-%m-%d') }}</p>
                             </div>
-                            <a href="/audit/{{ event.id }}" class="text-indigo-600 hover:text-indigo-500">
+                            <a href="audit/{{ event.id }}" class="text-indigo-600 hover:text-indigo-500">
                                 <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                                 </svg>

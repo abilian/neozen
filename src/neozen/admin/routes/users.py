@@ -112,7 +112,7 @@ async def user_detail(
         )
     except ADMIN_ERRORS:
         flash(request, f"User not found: {user_id}", "error")
-        return redirect("/users")
+        return redirect(request, "/users")
 
 
 @post("/users/{user_id:str}/activate")
@@ -127,7 +127,7 @@ async def activate_user(
         flash(request, "User activated successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error activating user: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}")
+    return redirect(request, f"/users/{user_id}")
 
 
 @post("/users/{user_id:str}/deactivate")
@@ -142,7 +142,7 @@ async def deactivate_user(
         flash(request, "User deactivated successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error deactivating user: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}")
+    return redirect(request, f"/users/{user_id}")
 
 
 @get("/users/create", sync_to_thread=False)
@@ -164,7 +164,7 @@ async def create_user(
         email = validate_email(email, check_deliverability=False).normalized
     except EmailNotValidError as e:
         flash(request, f"Invalid email: {e}", "error")
-        return redirect("/users/create")
+        return redirect(request, "/users/create")
 
     try:
         user = await service.create_subject(
@@ -175,10 +175,10 @@ async def create_user(
         )
         await commit_audited(request, service)
         flash(request, f"User '{email}' created successfully.", "success")
-        return redirect(f"/users/{user.id}")
+        return redirect(request, f"/users/{user.id}")
     except ADMIN_ERRORS as e:
         flash(request, f"Error creating user: {describe_error(e)}", "error")
-        return redirect("/users/create")
+        return redirect(request, "/users/create")
 
 
 @post("/users/{user_id:str}/delete")
@@ -195,7 +195,7 @@ async def delete_user(
         flash(request, "User deleted successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error deleting user: {describe_error(e)}", "error")
-    return redirect("/users")
+    return redirect(request, "/users")
 
 
 @post("/users/{user_id:str}/revoke-sessions")
@@ -210,7 +210,7 @@ async def revoke_user_sessions(
         flash(request, f"Revoked {count} session(s) successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error revoking sessions: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}?tab=sessions")
+    return redirect(request, f"/users/{user_id}?tab=sessions")
 
 
 @post("/users/{user_id:str}/roles/add")
@@ -223,7 +223,7 @@ async def add_user_role(
 
     if not role_name:
         flash(request, "Role name is required.", "error")
-        return redirect(f"/users/{user_id}?tab=roles")
+        return redirect(request, f"/users/{user_id}?tab=roles")
 
     admin = get_current_admin(request)
     await require_power_to_grant(service, admin, role_name)
@@ -236,7 +236,7 @@ async def add_user_role(
         flash(request, f"Role '{role_name}' assigned successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error assigning role: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}?tab=roles")
+    return redirect(request, f"/users/{user_id}?tab=roles")
 
 
 @post("/users/{user_id:str}/roles/{role_name:str}/remove")
@@ -256,7 +256,7 @@ async def remove_user_role(
         flash(request, f"Role '{role_name}' removed successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error removing role: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}?tab=roles")
+    return redirect(request, f"/users/{user_id}?tab=roles")
 
 
 @get("/users/import", sync_to_thread=False)
@@ -313,13 +313,13 @@ async def import_users(
 
     if not csv_file or not hasattr(csv_file, "read"):
         flash(request, "Please upload a CSV file.", "error")
-        return redirect("/users/import")
+        return redirect(request, "/users/import")
 
     try:
         content = (await csv_file.read()).decode("utf-8")
     except UnicodeDecodeError:
         flash(request, "Could not decode CSV: file is not UTF-8.", "error")
-        return redirect("/users/import")
+        return redirect(request, "/users/import")
 
     dry_run = action != "apply"
     result = await import_subjects_from_csv(
@@ -365,4 +365,4 @@ async def export_users(
 @get("/subjects", sync_to_thread=False)
 def list_subjects(request: Request) -> Response:
     """Redirect to users list."""
-    return redirect("/users")
+    return redirect(request, "/users")

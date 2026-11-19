@@ -18,7 +18,7 @@
 <div id="security-stats"
      class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4"
      {% if live %}
-     hx-get="/security/stats"
+     hx-get="security/stats"
      hx-trigger="every 15s"
      hx-swap="outerHTML"
      {% endif %}

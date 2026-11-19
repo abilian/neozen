@@ -112,7 +112,7 @@ async def audit_log_detail(
 
     if entry is None:
         flash(request, "Audit log entry not found.", "error")
-        return redirect("/audit")
+        return redirect(request, "/audit")
 
     # Get subject info if available
     subject = None

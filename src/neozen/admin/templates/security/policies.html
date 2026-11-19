@@ -14,9 +14,9 @@
 {% macro yes_no(flag) %}{{ "Yes" if flag else "No" }}{% endmacro %}
 
 {% block page_header %}
-{% call page_header("Security Policies", subtitle="What the console applies to its own sign-ins. Read-only: set in code.", breadcrumbs=[{"label": "Security", "href": "/security"}, {"label": "Policies"}]) %}
+{% call page_header("Security Policies", subtitle="What the console applies to its own sign-ins. Read-only: set in code.", breadcrumbs=[{"label": "Security", "href": "security"}, {"label": "Policies"}]) %}
     <div class="flex gap-2">
-        {{ button("Back to Dashboard", variant="secondary", href="/security") }}
+        {{ button("Back to Dashboard", variant="secondary", href="security") }}
     </div>
 {% endcall %}
 {% endblock %}

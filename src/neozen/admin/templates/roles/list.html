@@ -6,7 +6,7 @@
 <h1>Roles</h1>
 
 <p>
-    <a href="/roles/create" role="button">Create Role</a>
+    <a href="roles/create" role="button">Create Role</a>
 </p>
 
 <table>
@@ -22,7 +22,7 @@
     <tbody>
         {% for role in roles %}
         <tr>
-            <td><a href="/roles/{{ role.name }}">{{ role.name }}</a></td>
+            <td><a href="roles/{{ role.name }}">{{ role.name }}</a></td>
             <td>{{ role.description or '-' }}</td>
             <td>
                 {% if role.is_system %}
@@ -41,7 +41,7 @@
                 {% endif %}
             </td>
             <td>
-                <a href="/roles/{{ role.name }}" role="button" class="outline">View</a>
+                <a href="roles/{{ role.name }}" role="button" class="outline">View</a>
             </td>
         </tr>
         {% else %}

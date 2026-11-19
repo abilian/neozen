@@ -18,7 +18,7 @@
 <div id="audit-log-table"
      class="overflow-hidden bg-white shadow ring-1 ring-black ring-opacity-5 sm:rounded-lg"
      {% if live_tail %}
-     hx-get="/audit/tail"
+     hx-get="audit/tail"
      hx-trigger="every 10s"
      hx-swap="outerHTML"
      {% endif %}
@@ -64,7 +64,7 @@
                 </td>
                 <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
                     {% if log.subject_id %}
-                    <a href="/users/{{ log.subject_id }}" class="text-indigo-600 hover:text-indigo-500">
+                    <a href="users/{{ log.subject_id }}" class="text-indigo-600 hover:text-indigo-500">
                         {{ log.subject_id[:8] }}...
                     </a>
                     {% else %}
@@ -96,7 +96,7 @@
                     {% endif %}
                 </td>
                 <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
-                    <a href="/audit/{{ log.id }}" class="text-indigo-600 hover:text-indigo-900">
+                    <a href="audit/{{ log.id }}" class="text-indigo-600 hover:text-indigo-900">
                         View<span class="sr-only">, {{ log.id }}</span>
                     </a>
                 </td>

@@ -59,6 +59,7 @@ nav = [
         ]},
         { "Authorization (RBAC)" = "guides/authorization.md" },
         { "Groups & Invitations" = "guides/groups.md" },
+        { "Admin Console in Your Application" = "guides/admin-console.md" },
         { "Identity Provider" = [
             { "OpenID Connect Provider" = "guides/oidc.md" },
             { "SCIM 2.0" = "guides/scim.md" },

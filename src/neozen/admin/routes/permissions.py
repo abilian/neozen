@@ -85,7 +85,7 @@ async def toggle_permission(
     return Response(
         content=f"""<input type="checkbox" {checked}
             class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-            hx-post="/permissions/toggle"
+            hx-post="permissions/toggle"
             hx-vals="{escape(hx_vals)}"
             hx-swap="outerHTML">""",
         status_code=200,
@@ -123,7 +123,7 @@ async def create_custom_role(
 
     if not name:
         flash(request, "Role name is required.", "error")
-        return redirect("/permissions/role-builder")
+        return redirect(request, "/permissions/role-builder")
 
     # Parse permissions from form (comma-separated or multiple values)
     permissions: list[str]
@@ -134,16 +134,16 @@ async def create_custom_role(
 
     if not permissions:
         flash(request, "At least one permission is required.", "error")
-        return redirect("/permissions/role-builder")
+        return redirect(request, "/permissions/role-builder")
 
     try:
         await service.create_role(name, permissions, description)
         await commit_audited(request, service)
         flash(request, f"Role '{name}' created successfully.", "success")
-        return redirect("/roles")
+        return redirect(request, "/roles")
     except ADMIN_ERRORS as e:
         flash(request, f"Error creating role: {describe_error(e)}", "error")
-        return redirect("/permissions/role-builder")
+        return redirect(request, "/permissions/role-builder")
 
 
 @get("/permissions/access-analyzer")

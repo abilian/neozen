@@ -5,7 +5,7 @@
 {% block content %}
 <nav aria-label="breadcrumb">
     <ul>
-        <li><a href="/roles">Roles</a></li>
+        <li><a href="roles">Roles</a></li>
         <li>Create</li>
     </ul>
 </nav>
@@ -13,7 +13,7 @@
 <h1>Create Role</h1>
 
 <article>
-    <form method="post" action="/roles/create">
+    <form method="post" action="roles/create">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <label for="name">
             Role Name
@@ -33,7 +33,7 @@
 
         <div class="grid">
             <button type="submit">Create Role</button>
-            <a href="/roles" role="button" class="secondary outline">Cancel</a>
+            <a href="roles" role="button" class="secondary outline">Cancel</a>
         </div>
     </form>
 </article>
@@ -73,5 +73,5 @@
     </table>
 </article>
 
-<p><a href="/roles">&larr; Back to Roles</a></p>
+<p><a href="roles">&larr; Back to Roles</a></p>
 {% endblock %}

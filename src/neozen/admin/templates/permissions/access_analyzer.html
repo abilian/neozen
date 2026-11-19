@@ -5,7 +5,7 @@
 {% block title %}Access Analyzer - NeoZen Admin{% endblock %}
 
 {% block page_header %}
-{% call page_header("Access Analyzer", subtitle="Analyze who has access to what", breadcrumbs=[{"label": "Permissions", "href": "/permissions"}, {"label": "Access Analyzer"}]) %}
+{% call page_header("Access Analyzer", subtitle="Analyze who has access to what", breadcrumbs=[{"label": "Permissions", "href": "permissions"}, {"label": "Access Analyzer"}]) %}
 {% endcall %}
 {% endblock %}
 
@@ -22,7 +22,7 @@
                     </svg>
                     Who has access to...?
                 </h3>
-                <form action="/permissions/access-analyzer" method="GET" class="space-y-4">
+                <form action="permissions/access-analyzer" method="GET" class="space-y-4">
                     <input type="hidden" name="type" value="permission">
                     <div>
                         <label for="permission_query" class="block text-sm font-medium leading-6 text-gray-900">Permission</label>
@@ -50,7 +50,7 @@
                     </svg>
                     What can this user do?
                 </h3>
-                <form action="/permissions/access-analyzer" method="GET" class="space-y-4">
+                <form action="permissions/access-analyzer" method="GET" class="space-y-4">
                     <input type="hidden" name="type" value="user">
                     <div>
                         <label for="user_query" class="block text-sm font-medium leading-6 text-gray-900">User</label>
@@ -102,7 +102,7 @@
                                         </span>
                                     </div>
                                     <div class="ml-3">
-                                        <a href="/users/{{ item.subject.id }}" class="font-medium text-gray-900 hover:text-indigo-600">{{ item.subject.email }}</a>
+                                        <a href="users/{{ item.subject.id }}" class="font-medium text-gray-900 hover:text-indigo-600">{{ item.subject.email }}</a>
                                     </div>
                                 </div>
                             </td>

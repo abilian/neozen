@@ -59,4 +59,4 @@ async def revoke_session(
         flash(request, "Session revoked successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error revoking session: {describe_error(e)}", "error")
-    return redirect("/sessions")
+    return redirect(request, "/sessions")

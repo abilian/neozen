@@ -22,7 +22,7 @@
         <tr>
             <td>
                 {% if subject %}
-                <a href="/subjects/{{ subject.id }}">{{ subject.email }}</a>
+                <a href="subjects/{{ subject.id }}">{{ subject.email }}</a>
                 {% else %}
                 <span class="text-muted">{{ session.subject_id }}</span>
                 {% endif %}
@@ -34,7 +34,7 @@
             <td>{{ session.created_at.strftime('%Y-%m-%d %H:%M') if session.created_at else '-' }}</td>
             <td>{{ session.expires_at.strftime('%Y-%m-%d %H:%M') if session.expires_at else '-' }}</td>
             <td>
-                <form method="post" action="/sessions/{{ session.token_hash }}/revoke" data-confirm="Revoke this session?">
+                <form method="post" action="sessions/{{ session.token_hash }}/revoke" data-confirm="Revoke this session?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="secondary outline">Revoke</button>
                 </form>

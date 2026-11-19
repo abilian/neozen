@@ -13,8 +13,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pytest
-
 from .conftest import generate_test_email, login_user, logout_user, register_user
 
 if TYPE_CHECKING:
@@ -282,10 +280,6 @@ class TestStarletteLogout:
 class TestStarletteAdmin:
     """Tests for admin functionality."""
 
-    @pytest.mark.skip(
-        reason="The console works at the root of its host only: mounted at /admin, "
-        "its links and assets point outside the mount"
-    )
     def test_admin_requires_login(
         self, starlette_page: Page, starlette_server: str
     ) -> None:
@@ -297,10 +291,6 @@ class TestStarletteAdmin:
         content = starlette_page.content()
         assert "/login" in starlette_page.url or "login" in content.lower()
 
-    @pytest.mark.skip(
-        reason="The console works at the root of its host only: mounted at /admin, "
-        "its links and assets point outside the mount"
-    )
     def test_first_user_is_admin(
         self, starlette_page: Page, starlette_server: str
     ) -> None:

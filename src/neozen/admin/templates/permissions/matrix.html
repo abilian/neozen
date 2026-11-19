@@ -7,8 +7,8 @@
 {% block page_header %}
 {% call page_header("Permission Matrix", subtitle="View and manage role permissions", breadcrumbs=[{"label": "Permissions"}]) %}
     <div class="flex gap-2">
-        {{ button("Role Builder", variant="secondary", href="/permissions/role-builder") }}
-        {{ button("Access Analyzer", variant="secondary", href="/permissions/access-analyzer") }}
+        {{ button("Role Builder", variant="secondary", href="permissions/role-builder") }}
+        {{ button("Access Analyzer", variant="secondary", href="permissions/access-analyzer") }}
     </div>
 {% endcall %}
 {% endblock %}
@@ -59,7 +59,7 @@
                             <div class="flex items-center">
                                 <div>
                                     <div class="font-medium text-gray-900">
-                                        <a href="/roles/{{ role.name }}" class="hover:text-indigo-600">{{ role.name }}</a>
+                                        <a href="roles/{{ role.name }}" class="hover:text-indigo-600">{{ role.name }}</a>
                                     </div>
                                     <div class="text-gray-500 text-xs">
                                         {% if role.is_system %}
@@ -86,7 +86,7 @@
                             {% else %}
                                 <input type="checkbox" {% if has_permission %}checked{% endif %}
                                     class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600"
-                                    hx-post="/permissions/toggle"
+                                    hx-post="permissions/toggle"
                                     hx-vals='{"role_name": "{{ role.name }}", "permission": "{{ permission }}", "enabled": "{% if has_permission %}false{% else %}true{% endif %}"}'
                                     hx-swap="outerHTML">
                             {% endif %}

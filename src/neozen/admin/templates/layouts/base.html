@@ -2,11 +2,13 @@
 <html lang="en" class="h-full bg-gray-50">
 <head>
     <meta charset="UTF-8">
+    <!-- Every URL below is relative to where the console is mounted. -->
+    <base href="{{ root }}/">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}NeoZen Admin{% endblock %}</title>
 
-    <link rel="stylesheet" href="/static/admin.css?v={{ asset_version }}">
-    <script type="module" src="/static/admin.js?v={{ asset_version }}"></script>
+    <link rel="stylesheet" href="static/admin.css?v={{ asset_version }}">
+    <script type="module" src="static/admin.js?v={{ asset_version }}"></script>
 
     {% block head %}{% endblock %}
 </head>

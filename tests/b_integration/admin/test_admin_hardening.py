@@ -31,11 +31,11 @@ def test_the_sign_in_page_gets_its_assets_from_the_console(db_url: str) -> None:
     """Bundled and served by the console: a compromised CDN can't run there."""
     with TestClient(app=_app(db_url), base_url=BASE_URL) as client:
         page = client.get("/login").text
-        assets = re.findall(r'(?:href|src)="(/static/[^"?]+)', page)
+        assets = re.findall(r'(?:href|src)="(static/[^"?]+)', page)
 
-        assert {"/static/admin.css", "/static/admin.js"} <= set(assets)
+        assert {"static/admin.css", "static/admin.js"} <= set(assets)
         for asset in assets:  # before signing in
-            assert client.get(asset).status_code == 200
+            assert client.get(f"/{asset}").status_code == 200
     assert "script-src 'self'" in SECURITY_HEADERS["Content-Security-Policy"]
 
 

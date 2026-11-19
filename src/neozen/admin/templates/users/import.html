@@ -5,7 +5,7 @@
 {% block title %}Import Users - NeoZen Admin{% endblock %}
 
 {% block page_header %}
-{% call page_header("Import / Export Users", subtitle="Bulk import users from CSV", breadcrumbs=[{"label": "Users", "href": "/users"}, {"label": "Import"}]) %}
+{% call page_header("Import / Export Users", subtitle="Bulk import users from CSV", breadcrumbs=[{"label": "Users", "href": "users"}, {"label": "Import"}]) %}
 {% endcall %}
 {% endblock %}
 
@@ -48,7 +48,7 @@ bob@example.com,bob,true,false
 charlie@example.com,,false,false</pre>
                     </div>
                 </div>
-                <a href="/users/export"
+                <a href="users/export"
                    class="ml-4 inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                     <svg class="h-4 w-4 mr-2" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
@@ -60,7 +60,7 @@ charlie@example.com,,false,false</pre>
     </div>
 
     <!-- Upload form -->
-    <form action="/users/import" method="POST" enctype="multipart/form-data" class="space-y-6">
+    <form action="users/import" method="POST" enctype="multipart/form-data" class="space-y-6">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <div class="bg-white shadow ring-1 ring-gray-900/5 rounded-lg">
             <div class="px-4 py-5 sm:p-6">
@@ -109,7 +109,7 @@ charlie@example.com,,false,false</pre>
         </div>
 
         <div class="flex justify-end gap-3">
-            <a href="/users"
+            <a href="users"
                class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                 Cancel
             </a>

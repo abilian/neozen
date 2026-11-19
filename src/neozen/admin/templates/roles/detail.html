@@ -5,7 +5,7 @@
 {% block content %}
 <nav aria-label="breadcrumb">
     <ul>
-        <li><a href="/roles">Roles</a></li>
+        <li><a href="roles">Roles</a></li>
         <li>{{ role.name }}</li>
     </ul>
 </nav>
@@ -47,7 +47,7 @@
 
     {% if not role.is_system %}
     <div class="actions">
-        <form method="post" action="/roles/{{ role.name }}/delete" data-confirm="Are you sure you want to delete this role?">
+        <form method="post" action="roles/{{ role.name }}/delete" data-confirm="Are you sure you want to delete this role?">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="secondary">Delete Role</button>
         </form>
@@ -84,7 +84,7 @@
             <tr>
                 <td>
                     {% if subject %}
-                    <a href="/subjects/{{ subject.id }}">{{ subject.email }}</a>
+                    <a href="subjects/{{ subject.id }}">{{ subject.email }}</a>
                     {% else %}
                     <span class="text-muted">{{ assignment.subject_id }}</span>
                     {% endif %}
@@ -100,5 +100,5 @@
     {% endif %}
 </article>
 
-<p><a href="/roles">&larr; Back to Roles</a></p>
+<p><a href="roles">&larr; Back to Roles</a></p>
 {% endblock %}

@@ -9,7 +9,7 @@
 {% call page_header(
     group.name,
     subtitle="Group ID: " ~ group.id,
-    breadcrumbs=[{"label": "Groups", "href": "/groups"}, {"label": group.name}]
+    breadcrumbs=[{"label": "Groups", "href": "groups"}, {"label": group.name}]
 ) %}
     <div class="flex gap-2">
         {% if group.is_active %}
@@ -24,7 +24,7 @@
         </span>
         {% endif %}
         <button type="button"
-                @click="$dispatch('open-confirm-delete', { action: '/groups/{{ group.id }}/delete' })"
+                @click="$dispatch('open-confirm-delete', { action: 'groups/{{ group.id }}/delete' })"
                 class="inline-flex items-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-500">
             Delete
         </button>
@@ -74,14 +74,14 @@
 <!-- Tabs navigation -->
 <div class="border-b border-gray-200 mb-6">
     <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-        <a href="/groups/{{ group.id }}?tab=members"
+        <a href="groups/{{ group.id }}?tab=members"
            class="{% if active_tab == 'members' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
             Members
             {% if members %}
             <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ members|length }}</span>
             {% endif %}
         </a>
-        <a href="/groups/{{ group.id }}?tab=roles"
+        <a href="groups/{{ group.id }}?tab=roles"
            class="{% if active_tab == 'roles' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
             Roles
             {% if roles %}
@@ -102,7 +102,7 @@
     <!-- Add member form -->
     <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
-            <form action="/groups/{{ group.id }}/members/add" method="POST" class="flex items-end gap-4">
+            <form action="groups/{{ group.id }}/members/add" method="POST" class="flex items-end gap-4">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <div class="flex-1">
                     <label for="subject_id" class="block text-sm font-medium leading-6 text-gray-900">Add Member</label>
@@ -162,7 +162,7 @@
                             </div>
                             <div class="ml-4">
                                 <div class="font-medium text-gray-900">
-                                    <a href="/users/{{ member.id }}" class="hover:text-indigo-600">{{ member.email }}</a>
+                                    <a href="users/{{ member.id }}" class="hover:text-indigo-600">{{ member.email }}</a>
                                 </div>
                                 <div class="text-gray-500 text-sm">{{ member.username or member.id[:8] ~ '...' }}</div>
                             </div>
@@ -187,7 +187,7 @@
                         {% endif %}
                     </td>
                     <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
-                        <form action="/groups/{{ group.id }}/members/{{ member.id }}/remove" method="POST" class="inline">
+                        <form action="groups/{{ group.id }}/members/{{ member.id }}/remove" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="text-red-600 hover:text-red-900">Remove</button>
                         </form>
@@ -219,7 +219,7 @@
     <!-- Add role form -->
     <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
-            <form action="/groups/{{ group.id }}/roles/add" method="POST" class="flex items-end gap-4">
+            <form action="groups/{{ group.id }}/roles/add" method="POST" class="flex items-end gap-4">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <div class="flex-1">
                     <label for="role_name" class="block text-sm font-medium leading-6 text-gray-900">Add Role</label>
@@ -262,7 +262,7 @@
                                 <path fill-rule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clip-rule="evenodd" />
                             </svg>
                             <div>
-                                <a href="/roles/{{ role.name }}" class="text-sm font-medium text-gray-900 hover:text-indigo-600">{{ role.name }}</a>
+                                <a href="roles/{{ role.name }}" class="text-sm font-medium text-gray-900 hover:text-indigo-600">{{ role.name }}</a>
                                 {% if role.description %}
                                 <div class="text-sm text-gray-500">{{ role.description[:50] ~ '...' if role.description|length > 50 else role.description }}</div>
                                 {% endif %}
@@ -287,7 +287,7 @@
                         </div>
                     </td>
                     <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
-                        <form action="/groups/{{ group.id }}/roles/{{ role.name }}/remove" method="POST" class="inline">
+                        <form action="groups/{{ group.id }}/roles/{{ role.name }}/remove" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="text-red-600 hover:text-red-900">Remove</button>
                         </form>

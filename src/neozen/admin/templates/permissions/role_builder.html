@@ -6,13 +6,13 @@
 {% block title %}Role Builder - NeoZen Admin{% endblock %}
 
 {% block page_header %}
-{% call page_header("Role Builder", subtitle="Create a custom role with selected permissions", breadcrumbs=[{"label": "Permissions", "href": "/permissions"}, {"label": "Role Builder"}]) %}
+{% call page_header("Role Builder", subtitle="Create a custom role with selected permissions", breadcrumbs=[{"label": "Permissions", "href": "permissions"}, {"label": "Role Builder"}]) %}
 {% endcall %}
 {% endblock %}
 
 {% block content %}
 <div class="max-w-4xl" x-data="roleBuilder">
-    <form action="/permissions/role-builder" method="POST" class="space-y-6">
+    <form action="permissions/role-builder" method="POST" class="space-y-6">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
         <!-- Step 1: Basic Info -->
         <div class="bg-white shadow sm:rounded-lg">
@@ -229,7 +229,7 @@
                     Review your selections and click Create Role to finish.
                 </p>
                 <div class="flex justify-end gap-3">
-                    <a href="/permissions"
+                    <a href="permissions"
                        class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                         Cancel
                     </a>

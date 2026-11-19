@@ -23,7 +23,7 @@
     <!-- Filters -->
     <div class="bg-white shadow sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
-            <form action="/audit" method="GET" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <form action="audit" method="GET" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                 <!-- Search -->
                 <div class="sm:col-span-2 lg:col-span-1">
                     <label for="search" class="block text-sm font-medium text-gray-700">Search</label>
@@ -86,7 +86,7 @@
             <span class="font-medium">{{ total }}</span> events
         </p>
         {% if search or event_type or action or outcome %}
-        <a href="/audit" class="text-sm text-indigo-600 hover:text-indigo-500">Clear filters</a>
+        <a href="audit" class="text-sm text-indigo-600 hover:text-indigo-500">Clear filters</a>
         {% endif %}
     </div>
 

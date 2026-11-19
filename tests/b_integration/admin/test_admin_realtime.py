@@ -40,7 +40,7 @@ class TestAuditLogTail:
         # Wrapping div with the polling-target id
         assert 'id="audit-log-table"' in body
         # Polling attributes are present (live=True)
-        assert 'hx-get="/audit/tail"' in body
+        assert 'hx-get="audit/tail"' in body
         assert 'hx-trigger="every 10s"' in body
         # Live indicator
         assert "Live" in body
@@ -56,7 +56,7 @@ class TestAuditLogTail:
         body = response.text
         assert 'id="audit-log-table"' in body
         # Polling attributes present on the embedded partial
-        assert 'hx-get="/audit/tail"' in body
+        assert 'hx-get="audit/tail"' in body
 
     def test_audit_list_page_disables_polling_with_filters(
         self, admin_client: TestClient
@@ -67,7 +67,7 @@ class TestAuditLogTail:
         body = response.text
         # The container is still there, but without polling attributes
         assert 'id="audit-log-table"' in body
-        assert 'hx-get="/audit/tail"' not in body
+        assert 'hx-get="audit/tail"' not in body
 
     def test_audit_list_page_disables_polling_on_page_2(
         self, admin_client: TestClient
@@ -77,7 +77,7 @@ class TestAuditLogTail:
         assert response.status_code == 200
         body = response.text
         assert 'id="audit-log-table"' in body
-        assert 'hx-get="/audit/tail"' not in body
+        assert 'hx-get="audit/tail"' not in body
 
 
 # =============================================================================
@@ -92,7 +92,7 @@ class TestSecurityStats:
         assert response.status_code == 200
         body = response.text
         assert 'id="security-stats"' in body
-        assert 'hx-get="/security/stats"' in body
+        assert 'hx-get="security/stats"' in body
         assert 'hx-trigger="every 15s"' in body
         # All four counter labels are present
         assert "Events (7 days)" in body
@@ -108,7 +108,7 @@ class TestSecurityStats:
         assert response.status_code == 200
         body = response.text
         assert 'id="security-stats"' in body
-        assert 'hx-get="/security/stats"' in body
+        assert 'hx-get="security/stats"' in body
 
 
 # =============================================================================
@@ -123,7 +123,7 @@ class TestDashboardStats:
         assert response.status_code == 200
         body = response.text
         assert 'id="dashboard-stats"' in body
-        assert 'hx-get="/dashboard/stats"' in body
+        assert 'hx-get="dashboard/stats"' in body
         assert 'hx-trigger="every 15s"' in body
         # Four counter labels
         assert "Total Users" in body
@@ -139,4 +139,4 @@ class TestDashboardStats:
         assert response.status_code == 200
         body = response.text
         assert 'id="dashboard-stats"' in body
-        assert 'hx-get="/dashboard/stats"' in body
+        assert 'hx-get="dashboard/stats"' in body

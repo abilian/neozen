@@ -8,14 +8,14 @@
 
 {% block page_header %}
 {% call page_header("Organizations", subtitle="Manage organizations and tenants", breadcrumbs=[{"label": "Organizations"}]) %}
-    {{ button("Create Organization", variant="primary", href="/organizations/create") }}
+    {{ button("Create Organization", variant="primary", href="organizations/create") }}
 {% endcall %}
 {% endblock %}
 
 {% block content %}
 <!-- Search -->
 <div class="mb-6">
-    {{ search_input(name="search", value=search or '', placeholder="Search organizations...", action="/organizations") }}
+    {{ search_input(name="search", value=search or '', placeholder="Search organizations...", action="organizations") }}
 </div>
 
 <!-- Organizations table -->
@@ -97,10 +97,10 @@
                 </td>
                 <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
                     <div class="flex justify-end gap-2">
-                        <a href="/organizations/{{ org.id }}"
+                        <a href="organizations/{{ org.id }}"
                            class="text-indigo-600 hover:text-indigo-900">View</a>
                         <button type="button"
-                                @click="$dispatch('open-confirm-delete', { action: '/organizations/{{ org.id }}/delete' })"
+                                @click="$dispatch('open-confirm-delete', { action: 'organizations/{{ org.id }}/delete' })"
                                 class="text-red-600 hover:text-red-900">Delete</button>
                     </div>
                 </td>
@@ -120,7 +120,7 @@
                         {% endif %}
                     </p>
                     <div class="mt-6">
-                        <a href="/organizations/create"
+                        <a href="organizations/create"
                            class="inline-flex items-center rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500">
                             <svg class="-ml-0.5 mr-1.5 h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
                                 <path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z" />

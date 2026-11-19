@@ -5,7 +5,7 @@
 {% block content %}
 <nav aria-label="breadcrumb">
     <ul>
-        <li><a href="/subjects">Subjects</a></li>
+        <li><a href="subjects">Subjects</a></li>
         <li>{{ subject.email }}</li>
     </ul>
 </nav>
@@ -59,12 +59,12 @@
 
     <div class="actions">
         {% if subject.is_active %}
-        <form method="post" action="/subjects/{{ subject.id }}/deactivate">
+        <form method="post" action="subjects/{{ subject.id }}/deactivate">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="secondary">Deactivate</button>
         </form>
         {% else %}
-        <form method="post" action="/subjects/{{ subject.id }}/activate">
+        <form method="post" action="subjects/{{ subject.id }}/activate">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit">Activate</button>
         </form>
@@ -86,7 +86,7 @@
         <tbody>
             {% for role in roles %}
             <tr>
-                <td><a href="/roles/{{ role.name }}">{{ role.name }}</a></td>
+                <td><a href="roles/{{ role.name }}">{{ role.name }}</a></td>
                 <td>{{ role.description or '-' }}</td>
                 <td>
                     {% if role.is_system %}
@@ -104,5 +104,5 @@
     {% endif %}
 </article>
 
-<p><a href="/subjects">&larr; Back to Subjects</a></p>
+<p><a href="subjects">&larr; Back to Subjects</a></p>
 {% endblock %}

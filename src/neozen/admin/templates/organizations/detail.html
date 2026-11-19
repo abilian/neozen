@@ -9,11 +9,11 @@
 {% call page_header(
     organization.name,
     subtitle="Organization ID: " ~ organization.id,
-    breadcrumbs=[{"label": "Organizations", "href": "/organizations"}, {"label": organization.name}]
+    breadcrumbs=[{"label": "Organizations", "href": "organizations"}, {"label": organization.name}]
 ) %}
     <div class="flex gap-2">
         <button type="button"
-                @click="$dispatch('open-confirm-delete', { action: '/organizations/{{ organization.id }}/delete' })"
+                @click="$dispatch('open-confirm-delete', { action: 'organizations/{{ organization.id }}/delete' })"
                 class="inline-flex items-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-500">
             Delete
         </button>
@@ -80,7 +80,7 @@
 
         <!-- Edit Form (hidden by default) -->
         <div x-data="{ open: false }" @toggle-edit.window="open = !open" x-show="open" x-cloak>
-            <form action="/organizations/{{ organization.id }}/update" method="POST"
+            <form action="organizations/{{ organization.id }}/update" method="POST"
                   class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <div class="px-4 py-5 sm:px-6 border-b border-gray-200">
@@ -132,7 +132,7 @@
                     <h3 class="text-base font-semibold leading-6 text-gray-900">Groups</h3>
                     <p class="mt-1 text-sm text-gray-500">Groups belonging to this organization.</p>
                 </div>
-                <a href="/groups/create" class="text-sm text-indigo-600 hover:text-indigo-900">Create Group</a>
+                <a href="groups/create" class="text-sm text-indigo-600 hover:text-indigo-900">Create Group</a>
             </div>
             <div class="px-4 py-5 sm:p-6">
                 {% if groups %}
@@ -146,7 +146,7 @@
                                 </svg>
                             </span>
                             <div class="ml-3">
-                                <a href="/groups/{{ group.id }}" class="text-sm font-medium text-gray-900 hover:text-indigo-600">{{ group.name }}</a>
+                                <a href="groups/{{ group.id }}" class="text-sm font-medium text-gray-900 hover:text-indigo-600">{{ group.name }}</a>
                                 {% if group.description %}
                                 <p class="text-sm text-gray-500">{{ group.description[:40] ~ '...' if group.description|length > 40 else group.description }}</p>
                                 {% endif %}

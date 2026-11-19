@@ -54,7 +54,7 @@ async def create_organization(
 
     if not name or not slug:
         flash(request, "Name and slug are required.", "error")
-        return redirect("/organizations/create")
+        return redirect(request, "/organizations/create")
 
     try:
         org = await service.create_organization(
@@ -62,10 +62,10 @@ async def create_organization(
         )
         await commit_audited(request, service)
         flash(request, f"Organization '{name}' created successfully.", "success")
-        return redirect(f"/organizations/{org.id}")
+        return redirect(request, f"/organizations/{org.id}")
     except ADMIN_ERRORS as e:
         flash(request, f"Error creating organization: {describe_error(e)}", "error")
-        return redirect("/organizations/create")
+        return redirect(request, "/organizations/create")
 
 
 @get("/organizations/{org_id:str}")
@@ -89,7 +89,7 @@ async def organization_detail(
         )
     except ADMIN_ERRORS:
         flash(request, f"Organization not found: {org_id}", "error")
-        return redirect("/organizations")
+        return redirect(request, "/organizations")
 
 
 @post("/organizations/{org_id:str}/update")
@@ -111,7 +111,7 @@ async def update_organization(
         flash(request, "Organization updated successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error updating organization: {describe_error(e)}", "error")
-    return redirect(f"/organizations/{org_id}")
+    return redirect(request, f"/organizations/{org_id}")
 
 
 @post("/organizations/{org_id:str}/delete")
@@ -125,4 +125,4 @@ async def delete_organization(
         flash(request, "Organization deleted successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error deleting organization: {describe_error(e)}", "error")
-    return redirect("/organizations")
+    return redirect(request, "/organizations")

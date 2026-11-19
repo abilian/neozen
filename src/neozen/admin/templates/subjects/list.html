@@ -5,12 +5,12 @@
 {% block content %}
 <h1>Subjects</h1>
 
-<form method="get" action="/subjects">
+<form method="get" action="subjects">
     <div class="grid">
         <input type="search" name="search" placeholder="Search by email or username..." value="{{ search or '' }}">
         <button type="submit">Search</button>
         {% if search %}
-        <a href="/subjects" role="button" class="outline">Clear</a>
+        <a href="subjects" role="button" class="outline">Clear</a>
         {% endif %}
     </div>
 </form>
@@ -47,7 +47,7 @@
             </td>
             <td>{{ subject.created_at.strftime('%Y-%m-%d %H:%M') if subject.created_at else '-' }}</td>
             <td>
-                <a href="/subjects/{{ subject.id }}" role="button" class="outline">View</a>
+                <a href="subjects/{{ subject.id }}" role="button" class="outline">View</a>
             </td>
         </tr>
         {% else %}

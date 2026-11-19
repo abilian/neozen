@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from advanced_alchemy.exceptions import IntegrityError as RepositoryIntegrityError
 from jinja2 import Environment, FileSystemLoader
 from litestar import Request, Response
+from litestar.connection import ASGIConnection
 from litestar.params import Parameter
 from litestar.status_codes import HTTP_303_SEE_OTHER
 from litestar.template.base import csrf_token
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from neozen.admin.auth import (
+    base_path,
     get_current_admin,
 )
 from neozen.admin.config import AdminConfig
@@ -60,6 +62,7 @@ def render_template(
     ctx["request"] = request
     ctx["current_admin"] = get_current_admin(request)
     ctx["csrf_token"] = csrf_token({"request": request})
+    ctx["root"] = base_path(request)
     ctx["asset_version"] = asset_version()
     content = templates.get_template(template_name).render(**ctx)
     return Response(content=content, status_code=status_code, media_type="text/html")
@@ -72,12 +75,12 @@ def flash(request: Request, message: str, category: str = "info") -> None:
     request.session["messages"] = messages
 
 
-def redirect(url: str) -> Response:
-    """Create a redirect response."""
+def redirect(connection: ASGIConnection[Any, Any, Any, Any], path: str) -> Response:
+    """A redirect to one of the console's pages, `path` from its root."""
     return Response(
         content=None,
         status_code=HTTP_303_SEE_OTHER,
-        headers={"Location": url},
+        headers={"Location": base_path(connection) + path},
     )
 
 

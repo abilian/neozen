@@ -10,17 +10,17 @@
 {% call page_header(
     user.email or "User Details",
     subtitle="User ID: " ~ user.id,
-    breadcrumbs=[{"label": "Users", "href": "/users"}, {"label": user.email or "User"}]
+    breadcrumbs=[{"label": "Users", "href": "users"}, {"label": user.email or "User"}]
 ) %}
     <div class="flex gap-2">
         {% if user.is_active %}
         <button type="button"
-                @click="$dispatch('open-confirm-deactivate', { action: '/users/{{ user.id }}/deactivate' })"
+                @click="$dispatch('open-confirm-deactivate', { action: 'users/{{ user.id }}/deactivate' })"
                 class="inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
             Deactivate
         </button>
         {% else %}
-        <form action="/users/{{ user.id }}/activate" method="POST" class="inline">
+        <form action="users/{{ user.id }}/activate" method="POST" class="inline">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit"
                     class="inline-flex items-center rounded-md bg-green-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-green-500">
@@ -29,7 +29,7 @@
         </form>
         {% endif %}
         <button type="button"
-                @click="$dispatch('open-confirm-delete', { action: '/users/{{ user.id }}/delete' })"
+                @click="$dispatch('open-confirm-delete', { action: 'users/{{ user.id }}/delete' })"
                 class="inline-flex items-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-500">
             Delete
         </button>
@@ -41,22 +41,22 @@
 <!-- Tabs navigation -->
 <div class="border-b border-gray-200 mb-6">
     <nav class="-mb-px flex space-x-8" aria-label="Tabs">
-        <a href="/users/{{ user.id }}?tab=profile"
+        <a href="users/{{ user.id }}?tab=profile"
            class="{% if active_tab == 'profile' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium">
             Profile
         </a>
-        <a href="/users/{{ user.id }}?tab=credentials"
+        <a href="users/{{ user.id }}?tab=credentials"
            class="{% if active_tab == 'credentials' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium">
             Credentials
         </a>
-        <a href="/users/{{ user.id }}?tab=sessions"
+        <a href="users/{{ user.id }}?tab=sessions"
            class="{% if active_tab == 'sessions' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
             Sessions
             {% if sessions %}
             <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ sessions|length }}</span>
             {% endif %}
         </a>
-        <a href="/users/{{ user.id }}?tab=roles"
+        <a href="users/{{ user.id }}?tab=roles"
            class="{% if active_tab == 'roles' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
             Roles
             {% if roles %}
@@ -234,7 +234,7 @@
     <div class="flex items-center justify-between">
         <h3 class="text-base font-semibold leading-6 text-gray-900">Active Sessions</h3>
         {% if sessions %}
-        <form action="/users/{{ user.id }}/revoke-sessions" method="POST"
+        <form action="users/{{ user.id }}/revoke-sessions" method="POST"
               data-confirm="Sign this user out of all their sessions?">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 hover:bg-red-100">
@@ -275,7 +275,7 @@
                         {{ session.expires_at.strftime('%b %d, %Y %H:%M') if session.expires_at else '-' }}
                     </td>
                     <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
-                        <form action="/sessions/{{ session.token_hash }}/revoke" method="POST" class="inline">
+                        <form action="sessions/{{ session.token_hash }}/revoke" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="text-red-600 hover:text-red-900">Revoke</button>
                         </form>
@@ -306,7 +306,7 @@
     <!-- Add role form -->
     <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
-            <form action="/users/{{ user.id }}/roles/add" method="POST" class="flex items-end gap-4">
+            <form action="users/{{ user.id }}/roles/add" method="POST" class="flex items-end gap-4">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <div class="flex-1">
                     <label for="role_name" class="block text-sm font-medium leading-6 text-gray-900">Add Role</label>
@@ -374,7 +374,7 @@
                         </div>
                     </td>
                     <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
-                        <form action="/users/{{ user.id }}/roles/{{ role.name }}/remove" method="POST" class="inline">
+                        <form action="users/{{ user.id }}/roles/{{ role.name }}/remove" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="text-red-600 hover:text-red-900">Remove</button>
                         </form>

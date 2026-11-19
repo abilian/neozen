@@ -10,14 +10,17 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import timedelta
 from typing import Any
 
+import anyio
 from litestar import Litestar, Response
 from litestar.config.csrf import CSRFConfig
 from litestar.datastructures import State
 from litestar.di import Provide
+from litestar.enums import ScopeType
 from litestar.exceptions import NotAuthorizedException
 from litestar.middleware import DefineMiddleware
 from litestar.static_files import create_static_files_router
 from litestar.stores.file import FileStore
+from litestar.types import ASGIApp, Receive, Scope, Send
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.admin.auth import (
@@ -294,24 +297,51 @@ def create_admin_app(
 
     store = FileStore(config.session_dir) if config.session_dir else None
 
+    started = False
+    starting = anyio.Lock()
+
     async def on_startup() -> None:
-        await prepare_schema(engine)
-        # ponytail: at startup only; on a timer if a long-lived server's
-        # expired sign-in sessions ever fill a disk.
-        if store is not None:
-            await store.path.mkdir(mode=0o700, parents=True, exist_ok=True)
-            await store.delete_expired()
-        async with session_factory() as session:
-            await AdminService(session).ensure_builtin_roles()
-            await session.commit()
-        for hook in on_ready:
-            await hook(session_factory)
+        """Set up once: at startup, or on the first request when mounted.
+
+        A host mounting the console (Starlette's `Mount`, Litestar's
+        mounts) doesn't forward the lifespan events to it.
+        """
+        nonlocal started
+        async with starting:
+            if started:
+                return
+            await prepare_schema(engine)
+            # ponytail: at startup only; on a timer if a long-lived server's
+            # expired sign-in sessions ever fill a disk.
+            if store is not None:
+                await store.path.mkdir(mode=0o700, parents=True, exist_ok=True)
+                await store.delete_expired()
+            async with session_factory() as session:
+                await AdminService(session).ensure_builtin_roles()
+                await session.commit()
+            for hook in on_ready:
+                await hook(session_factory)
+            started = True
+
+    def mountable(app: ASGIApp) -> ASGIApp:
+        """Set up on the first request, and keep to a scope of the console's own.
+
+        A host mounting the console passes it its own scope: the console's
+        session would replace the host's (Starlette's `Mount` doesn't copy).
+        """
+
+        async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
+            if scope["type"] == ScopeType.HTTP and not started:
+                await on_startup()
+            await app(scope.copy(), receive, send)
+
+        return middleware
 
     sessions = session_config(config)
 
     return Litestar(
         route_handlers=[STATIC_FILES, *ROUTE_HANDLERS, *extra_handlers],
-        middleware=[sessions.middleware, AUTH_MIDDLEWARE],
+        middleware=[mountable, sessions.middleware, AUTH_MIDDLEWARE],
         exception_handlers=EXCEPTION_HANDLERS,
         dependencies=DEPENDENCIES,
         after_request=add_security_headers,

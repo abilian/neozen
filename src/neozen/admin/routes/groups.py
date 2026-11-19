@@ -51,16 +51,16 @@ async def create_group(
 
     if not name:
         flash(request, "Group name is required.", "error")
-        return redirect("/groups/create")
+        return redirect(request, "/groups/create")
 
     try:
         group = await service.create_group(name=name, description=description)
         await commit_audited(request, service)
         flash(request, f"Group '{name}' created successfully.", "success")
-        return redirect(f"/groups/{group.id}")
+        return redirect(request, f"/groups/{group.id}")
     except ADMIN_ERRORS as e:
         flash(request, f"Error creating group: {describe_error(e)}", "error")
-        return redirect("/groups/create")
+        return redirect(request, "/groups/create")
 
 
 @get("/groups/{group_id:str}")
@@ -90,7 +90,7 @@ async def group_detail(
         )
     except ADMIN_ERRORS:
         flash(request, f"Group not found: {group_id}", "error")
-        return redirect("/groups")
+        return redirect(request, "/groups")
 
 
 @post("/groups/{group_id:str}/members/add")
@@ -104,7 +104,7 @@ async def add_group_member(
 
     if not subject_id:
         flash(request, "User is required.", "error")
-        return redirect(f"/groups/{group_id}?tab=members")
+        return redirect(request, f"/groups/{group_id}?tab=members")
 
     admin = get_current_admin(request)
     try:
@@ -115,7 +115,7 @@ async def add_group_member(
         flash(request, "Member added successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error adding member: {describe_error(e)}", "error")
-    return redirect(f"/groups/{group_id}?tab=members")
+    return redirect(request, f"/groups/{group_id}?tab=members")
 
 
 @post("/groups/{group_id:str}/members/{subject_id:str}/remove")
@@ -132,7 +132,7 @@ async def remove_group_member(
         flash(request, "Member removed successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error removing member: {describe_error(e)}", "error")
-    return redirect(f"/groups/{group_id}?tab=members")
+    return redirect(request, f"/groups/{group_id}?tab=members")
 
 
 @post("/groups/{group_id:str}/roles/add")
@@ -145,7 +145,7 @@ async def add_group_role(
 
     if not role_name:
         flash(request, "Role is required.", "error")
-        return redirect(f"/groups/{group_id}?tab=roles")
+        return redirect(request, f"/groups/{group_id}?tab=roles")
 
     admin = get_current_admin(request)
     await require_power_to_grant(service, admin, role_name)
@@ -157,7 +157,7 @@ async def add_group_role(
         flash(request, f"Role '{role_name}' assigned to group.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error assigning role: {describe_error(e)}", "error")
-    return redirect(f"/groups/{group_id}?tab=roles")
+    return redirect(request, f"/groups/{group_id}?tab=roles")
 
 
 @post("/groups/{group_id:str}/roles/{role_name:str}/remove")
@@ -175,7 +175,7 @@ async def remove_group_role(
         flash(request, f"Role '{role_name}' removed from group.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error removing role: {describe_error(e)}", "error")
-    return redirect(f"/groups/{group_id}?tab=roles")
+    return redirect(request, f"/groups/{group_id}?tab=roles")
 
 
 @post("/groups/{group_id:str}/delete")
@@ -192,4 +192,4 @@ async def delete_group(
         flash(request, "Group deleted successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error deleting group: {describe_error(e)}", "error")
-    return redirect("/groups")
+    return redirect(request, "/groups")

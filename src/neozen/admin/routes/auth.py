@@ -94,7 +94,7 @@ async def login_page(request: Request) -> Response:
     """Show login page, unless the session is still that of an admin."""
     admin_data = request.session.get(ADMIN_SESSION_KEY)
     if admin_data and await reload_admin(request, admin_data):
-        return redirect("/")
+        return redirect(request, "/")
     return render_template(request, "auth/login.html")
 
 
@@ -113,7 +113,7 @@ async def login(request: Request, service: NamedDependency[AdminService]) -> Res
     )
     if not (await attempt.check()).allowed:
         flash(request, "Too many failed sign-ins. Try again later.", "error")
-        return redirect("/login")
+        return redirect(request, "/login")
 
     admin = await _authenticate_admin(service, email, password, config.require_role)
     await attempt.record(success=admin is not None)
@@ -126,11 +126,11 @@ async def login(request: Request, service: NamedDependency[AdminService]) -> Res
 
     if admin is None:
         flash(request, "Invalid email or password.", "error")
-        return redirect("/login")
+        return redirect(request, "/login")
 
     set_current_admin(request, admin)
     flash(request, f"Welcome back, {admin.name}!", "success")
-    return redirect("/")
+    return redirect(request, "/")
 
 
 @post("/logout", sync_to_thread=False, exclude_from_auth=True)
@@ -138,7 +138,7 @@ def logout(request: Request) -> Response:
     """Log out the current admin user."""
     clear_current_admin(request)
     flash(request, "You have been logged out.", "info")
-    return redirect("/login")
+    return redirect(request, "/login")
 
 
 @get("/account/password", sync_to_thread=False)
@@ -156,7 +156,7 @@ async def change_password(
     new_password = form_data.get("new_password", "")
     if new_password != form_data.get("confirm_password", ""):
         flash(request, "The new passwords do not match.", "error")
-        return redirect("/account/password")
+        return redirect(request, "/account/password")
 
     admin = get_current_admin(request)
     assert admin is not None  # AdminAuthMiddleware lets no one else in
@@ -170,18 +170,18 @@ async def change_password(
     )
     if not (await attempt.check()).allowed:
         flash(request, "Too many wrong passwords. Try again later.", "error")
-        return redirect("/account/password")
+        return redirect(request, "/account/password")
     current_password = form_data.get("current_password", "")
     matches = await _password_matches(current_password, subject.hashed_password)
     await attempt.record(success=matches)
     if not matches:
         flash(request, "The current password is wrong.", "error")
-        return redirect("/account/password")
+        return redirect(request, "/account/password")
     try:
         await PasswordPolicyValidator(ADMIN_PASSWORD_POLICY).validate(new_password)
     except PasswordPolicyViolation as e:
         flash(request, f"The new password was refused: {e}.", "error")
-        return redirect("/account/password")
+        return redirect(request, "/account/password")
 
     hashed = await anyio.to_thread.run_sync(_password_hash.hash, new_password)
     await service.subject_repo.update_obj(
@@ -196,4 +196,4 @@ async def change_password(
         request, dataclasses.replace(admin, password_stamp=password_stamp(hashed))
     )
     flash(request, "Password changed. Your other sessions are signed out.", "success")
-    return redirect("/")
+    return redirect(request, "/")
