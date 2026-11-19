@@ -158,10 +158,14 @@ class RecoverableSubject(Protocol):
 
 
 class SubjectLookup(Protocol):
-    """Protocol for looking up subjects by email."""
+    """Protocol for looking up subjects, by email or by ID."""
 
     async def get_by_email(self, email: str) -> RecoverableSubject | None:
         """Get subject by email address."""
+        ...
+
+    async def get_by_id(self, subject_id: str) -> RecoverableSubject | None:
+        """Get subject by ID; None if unknown."""
         ...
 
 
@@ -401,6 +405,14 @@ class PasswordResetService:
         state = token_state(token_record, now)
         if state is not TokenState.USABLE:
             return _REFUSED_TOKEN[state]
+
+        # An account disabled since the link was sent: refused as an
+        # unknown link, as the request was.
+        subject = await self.subject_lookup.get_by_id(token_record.subject_id)
+        if subject is None or not subject_is_active(
+            subject, self.active_attribute, "PasswordResetService"
+        ):
+            return _UNKNOWN_TOKEN
 
         # Before the claim: a refused password must not spend the link.
         try:

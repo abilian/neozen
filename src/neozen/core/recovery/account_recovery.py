@@ -367,6 +367,10 @@ class AccountRecoveryService:
             RecoveryInitiation with session details.
         """
         subject = await self.subject_lookup.get_by_email(identifier)
+        if subject is not None:
+            # A disabled account gets the answer an unknown one does
+            # (`get_by_id` returns active subjects only).
+            subject = await self.subject_lookup.get_by_id(subject.id)
         now = datetime.now(UTC)
         expires_at = now + self.config.session_lifetime
         if subject is None or await self._too_many_started(subject.id, now):

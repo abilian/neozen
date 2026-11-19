@@ -886,6 +886,19 @@ class TestEmailRecoveryCode:
 
         assert result.verified
 
+    async def test_a_disabled_account_gets_no_code(
+        self,
+        service: AccountRecoveryService,
+        sender: CapturingRecoverySender,
+        subject_lookup: FakeSubjectLookup,
+    ) -> None:
+        """It answered as for an active one, and emailed the code."""
+        subject_lookup.subjects["user@example.com"].active = False
+
+        await self._initiate(service)
+
+        assert sender.codes == []
+
     async def test_a_wrong_code_is_refused(
         self, service: AccountRecoveryService, sender: CapturingRecoverySender
     ) -> None:

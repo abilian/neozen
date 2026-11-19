@@ -135,6 +135,9 @@ class MockSubjectLookup:
         """Get subject by email."""
         return self._subjects.get(email)
 
+    async def get_by_id(self, subject_id: str) -> MockSubject | None:
+        return next((s for s in self._subjects.values() if s.id == subject_id), None)
+
     def add_subject(self, subject: MockSubject) -> None:
         """Add a subject."""
         self._subjects[subject.email] = subject
@@ -535,6 +538,23 @@ class TestPasswordResetService:
         # Try to find the token and reset (should fail)
         result = await service.reset_password("any_token", "new_password")
         assert result.success is False
+
+    @pytest.mark.anyio
+    async def test_a_link_sent_before_the_account_was_disabled_fails(
+        self,
+        service: PasswordResetService,
+        email_sender: MockEmailSender,
+        subject_lookup: MockSubjectLookup,
+        password_changer: MockPasswordChanger,
+    ) -> None:
+        await service.request_reset("user@example.com")
+        token = email_sender.sent_emails[0]["token"]
+        subject_lookup._subjects["user@example.com"].is_active = False
+
+        result = await service.reset_password(token, "new_password")
+
+        assert result.error_code == "invalid_token"
+        assert password_changer.passwords == {}
 
     @pytest.mark.anyio
     async def test_reset_password_change_fails(
