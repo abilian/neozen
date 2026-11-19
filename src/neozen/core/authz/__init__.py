@@ -25,7 +25,6 @@ from neozen.core.authz.policy import (
     Policy,
     PolicyChain,
     PolicyResult,
-    RolePolicy,
 )
 from neozen.core.authz.services import (
     AuthorizationService,
@@ -51,7 +50,6 @@ __all__ = [
     "Policy",
     "PolicyChain",
     "PolicyResult",
-    "RolePolicy",
     # Services
     "AuthorizationService",
     "RoleService",

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 if typing.TYPE_CHECKING:
-    from neozen.core.authz.models import Role
+    pass
 
 
 class PolicyResult(Enum):
@@ -152,53 +152,5 @@ class OwnerPolicy:
 
         if owner_id == subject_id:
             return PolicyResult.ALLOW
-
-        return PolicyResult.ABSTAIN
-
-
-class RolePolicy:
-    """Policy that checks role-based permissions.
-
-    Allows when one of the subject's roles grants the permission. It is
-    sync, so it doesn't load the roles: `AuthorizationService.has_permission`
-    sets them for each check (`set_roles`) and forgets them after.
-    """
-
-    def __init__(
-        self,
-        get_roles: typing.Callable[[str], typing.Awaitable[list[Role]]]
-        | typing.Callable[[str], list[Role]],
-    ) -> None:
-        """Initialize the role policy.
-
-        Args:
-            get_roles: Not called: the roles come from `set_roles`. Kept
-                because applications pass it.
-        """
-        self._get_roles = get_roles
-        self._roles_cache: dict[str, list[Role]] = {}
-
-    def set_roles(self, subject_id: str, roles: list[Role]) -> None:
-        """Pre-set roles for a subject (for sync evaluation)."""
-        self._roles_cache[subject_id] = roles
-
-    def forget_roles(self, subject_id: str) -> None:
-        """Drop the roles set for a subject, once its check is decided."""
-        self._roles_cache.pop(subject_id, None)
-
-    def evaluate(
-        self,
-        subject_id: str,
-        action: str,
-        resource: typing.Any | None = None,
-        context: dict[str, typing.Any] | None = None,
-    ) -> PolicyResult:
-        """Check if any of the subject's roles grant the permission."""
-        # Get roles from cache (must be pre-populated for sync evaluation)
-        roles = self._roles_cache.get(subject_id, [])
-
-        for role in roles:
-            if role.has_permission(action):
-                return PolicyResult.ALLOW
 
         return PolicyResult.ABSTAIN

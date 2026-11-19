@@ -21,7 +21,7 @@ from neozen.core.authz.models import (
     Role,
     ScopeType,
 )
-from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult, RolePolicy
+from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 
@@ -509,25 +509,12 @@ class AuthorizationService:
         roles = await self._roles_applying(subject_id, scope_type, scope_id)
 
         # Policies first: a DENY (an IP rule, a tenant rule) overrides any role.
-        # A RolePolicy is sync, so it can't load the roles: it holds them for
-        # this check only (no await in between, so no other check sees them).
-        role_policies = [
-            policy
-            for policy in self.policy_chain.policies
-            if isinstance(policy, RolePolicy)
-        ]
-        for policy in role_policies:
-            policy.set_roles(subject_id, roles)
-        try:
-            decided = self.policy_chain.decide(
-                subject_id=subject_id,
-                action=permission,
-                resource=resource,
-                context=context,
-            )
-        finally:
-            for policy in role_policies:
-                policy.forget_roles(subject_id)
+        decided = self.policy_chain.decide(
+            subject_id=subject_id,
+            action=permission,
+            resource=resource,
+            context=context,
+        )
         if decided != PolicyResult.ABSTAIN:
             return decided == PolicyResult.ALLOW
 

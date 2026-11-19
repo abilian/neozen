@@ -18,7 +18,6 @@ from neozen.core.authz.policy import (
     OwnerPolicy,
     PolicyChain,
     PolicyResult,
-    RolePolicy,
 )
 
 
@@ -364,60 +363,6 @@ class TestOwnerPolicy:
             subject_id="user123",
             action="delete",
             resource=resource,
-        )
-        assert result == PolicyResult.ABSTAIN
-
-
-class TestRolePolicy:
-    """Tests for RolePolicy."""
-
-    def test_role_grants_permission(self) -> None:
-        """Test role policy grants permission."""
-        roles = [
-            Role(
-                id="editor",
-                name="editor",
-                permissions=frozenset(["post:read", "post:write"]),
-            )
-        ]
-        # RolePolicy requires a get_roles function
-        policy = RolePolicy(get_roles=lambda _: roles)
-        policy.set_roles("user123", roles)
-
-        result = policy.evaluate(
-            subject_id="user123",
-            action="post:read",
-            resource=None,
-        )
-        assert result == PolicyResult.ALLOW
-
-    def test_role_denies_missing_permission(self) -> None:
-        """Test role policy abstains for missing permission."""
-        roles = [
-            Role(
-                id="viewer",
-                name="viewer",
-                permissions=frozenset(["post:read"]),
-            )
-        ]
-        policy = RolePolicy(get_roles=lambda _: roles)
-        policy.set_roles("user123", roles)
-
-        result = policy.evaluate(
-            subject_id="user123",
-            action="post:delete",
-            resource=None,
-        )
-        assert result == PolicyResult.ABSTAIN
-
-    def test_no_roles_abstains(self) -> None:
-        """Test policy abstains when no roles set."""
-        policy = RolePolicy(get_roles=lambda _: [])
-
-        result = policy.evaluate(
-            subject_id="user123",
-            action="post:read",
-            resource=None,
         )
         assert result == PolicyResult.ABSTAIN
 

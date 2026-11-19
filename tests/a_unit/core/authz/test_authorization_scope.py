@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from neozen.core.authz.models import Role, ScopeType
-from neozen.core.authz.policy import PolicyResult, RolePolicy
+from neozen.core.authz.policy import PolicyResult
 from neozen.core.authz.services import AuthorizationService
 
 
@@ -98,11 +98,3 @@ class TestPolicies:
 
     async def test_default_deny_can_be_turned_off(self) -> None:
         assert await _service({}, default_deny=False).has_permission("s", "x:y")
-
-    async def test_a_role_policy_holds_roles_only_during_a_check(self) -> None:
-        """The roles it is handed for one check don't stay, one per subject."""
-        policy = RolePolicy(get_roles=lambda _: [])
-        service = _service(GLOBAL_ADMIN, policies=[policy])
-
-        assert await service.has_permission("s", "user:delete")
-        assert policy.evaluate("s", "user:delete") == PolicyResult.ABSTAIN
