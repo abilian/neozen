@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it creates the `email_change_tokens` table.
+
+### Added
+
+- `EmailChangeService` in `neozen.core.verification`: a signed-in subject asks to change their email, a single-use link goes to the new address, and the email changes only when the link is followed; the old address is then told, and the subject's other pending links stop working. An address another subject has gets the same answer as a free one, and no link. Its links are kept in their own table, `email_change_tokens` (`EmailChangeTokenRepository`), so one can't pass for an email verification. `NotificationService` sends both emails (`email_change_url_template`), in English, with French strings in the built-in catalog. The admin console's email templates page shows them
+
 ## [0.10.1] - 2026-11-19
 
 ### Added

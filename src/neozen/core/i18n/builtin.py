@@ -36,6 +36,17 @@ EN_MESSAGES: dict[str, str] = {
     "email.verification.cta": (
         "Please verify your email address by clicking this link:"
     ),
+    # Email change
+    "email.change.subject": "Confirm your new {app_name} email",
+    "email.change.intro": (
+        "Someone asked to use this address for their {app_name} account."
+    ),
+    "email.change.cta": "Click this link to confirm it:",
+    "email.changed.subject": "Your {app_name} email was changed",
+    "email.changed.body": (
+        "The email address of your {app_name} account was changed to {new_email}."
+    ),
+    "email.changed.advice": "If you didn't do this, contact us right away.",
     # OTP code
     "email.otp.subject": "{app_name} verification code: {code}",
     "email.otp.intro": "Your {app_name} verification code is:",
@@ -88,6 +99,21 @@ FR_MESSAGES: dict[str, str] = {
     "email.verification.welcome": "Bienvenue sur {app_name}\u00a0!",
     "email.verification.cta": (
         "Veuillez v\u00e9rifier votre adresse e-mail en cliquant sur ce lien :"
+    ),
+    # Email change
+    "email.change.subject": "Confirmer votre nouvel e-mail {app_name}",
+    "email.change.intro": (
+        "Quelqu'un a demand\u00e9 \u00e0 utiliser cette adresse pour son "
+        "compte {app_name}."
+    ),
+    "email.change.cta": "Cliquez sur ce lien pour la confirmer\u00a0:",
+    "email.changed.subject": "Votre e-mail {app_name} a \u00e9t\u00e9 modifi\u00e9",
+    "email.changed.body": (
+        "L'adresse e-mail de votre compte {app_name} a \u00e9t\u00e9 "
+        "remplac\u00e9e par {new_email}."
+    ),
+    "email.changed.advice": (
+        "Si ce n'\u00e9tait pas vous, contactez-nous sans attendre."
     ),
     # OTP
     "email.otp.subject": "Code de v\u00e9rification {app_name}\u00a0: {code}",

@@ -27,17 +27,24 @@ if typing.TYPE_CHECKING:
     from sqlalchemy.engine import CursorResult
 
     from neozen.core import factors, verification
+    from neozen.core.email import ConsoleEmailSender, NotificationService
     from neozen.core.factors.email_otp import (
         EmailOTPCodeRepository as EmailOTPCodeRepositoryProtocol,
     )
     from neozen.core.groups import GroupService, InvitationConfig, InvitationService
     from neozen.core.recovery import password_reset
-    from neozen.storage.sqlalchemy.models import EmailVerificationToken
+    from neozen.storage.sqlalchemy.models import (
+        EmailChangeToken,
+        EmailVerificationToken,
+        Subject,
+    )
     from neozen.storage.sqlalchemy.repositories import (
+        EmailChangeTokenRepository,
         EmailVerificationTokenRepository,
         GroupMembershipRepository,
         GroupRepository,
         InvitationRepository,
+        SubjectRepository,
     )
 
 
@@ -366,6 +373,12 @@ if typing.TYPE_CHECKING:
         )
         verification.EmailVerificationService[EmailVerificationToken](
             EmailVerificationTokenRepository(session=session), "key"
+        )
+        verification.EmailChangeService[EmailChangeToken, Subject](
+            EmailChangeTokenRepository(session=session),
+            SubjectRepository(session=session),
+            "key",
+            email_sender=NotificationService(ConsoleEmailSender()),
         )
         GroupService(
             GroupRepository(session=session), GroupMembershipRepository(session=session)

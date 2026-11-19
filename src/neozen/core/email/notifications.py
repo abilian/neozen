@@ -18,6 +18,8 @@ from neozen.core.email.base import EmailSenderProtocol
 from neozen.core.email.templates import (
     account_lockout_email,
     compromised_password_email,
+    email_change_email,
+    email_changed_email,
     email_otp_email,
     email_verification_email,
     password_reset_email,
@@ -53,6 +55,7 @@ class NotificationService:
         app_name: str = "NeoZen",
         reset_url_template: str = "",
         verify_url_template: str = "",
+        email_change_url_template: str = "",
     ) -> None:
         """Initialize the notification service.
 
@@ -63,11 +66,14 @@ class NotificationService:
                 for password reset links.
             verify_url_template: URL template with `{token}` placeholder
                 for email verification links.
+            email_change_url_template: URL template with `{token}`
+                placeholder for the links confirming a new address.
         """
         self.sender = sender
         self.app_name = app_name
         self.reset_url_template = reset_url_template
         self.verify_url_template = verify_url_template
+        self.email_change_url_template = email_change_url_template
 
     # ----- PasswordResetService.EmailSender -----
 
@@ -107,6 +113,31 @@ class NotificationService:
             verify_url=url,
             expires_at=expires_at,
             app_name=self.app_name,
+        )
+        await self.sender.send(message)
+        return True
+
+    # ----- EmailChangeService.EmailChangeSender -----
+
+    async def send_email_change_email(
+        self,
+        email: str,
+        token: str,
+        expires_at: datetime,
+    ) -> bool:
+        if not self.email_change_url_template:
+            msg = "email_change_url_template not configured"
+            raise ValueError(msg)
+        url = self.email_change_url_template.format(token=token)
+        message = email_change_email(
+            to=email, confirm_url=url, expires_at=expires_at, app_name=self.app_name
+        )
+        await self.sender.send(message)
+        return True
+
+    async def send_email_changed_email(self, email: str, new_email: str) -> bool:
+        message = email_changed_email(
+            to=email, new_email=new_email, app_name=self.app_name
         )
         await self.sender.send(message)
         return True

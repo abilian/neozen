@@ -17,6 +17,7 @@ from neozen.core.groups.invitations import InvitationStatus
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
     BackupCode,
+    EmailChangeToken,
     EmailVerificationToken,
     Group,
     GroupMembership,
@@ -180,6 +181,13 @@ class EmailVerificationTokenRepository(NeoZenRepository[EmailVerificationToken])
     """Repository for EmailVerificationToken model."""
 
     model_type = EmailVerificationToken
+    id_attribute = "token_hash"
+
+
+class EmailChangeTokenRepository(NeoZenRepository[EmailChangeToken]):
+    """Repository for EmailChangeToken model."""
+
+    model_type = EmailChangeToken
     id_attribute = "token_hash"
 
 
@@ -401,6 +409,7 @@ def get_organization_repository(session: AsyncSession) -> OrganizationRepository
 
 __all__ = [
     "BackupCodeRepository",
+    "EmailChangeTokenRepository",
     "EmailVerificationTokenRepository",
     "GroupMembershipRepository",
     "GroupRepository",

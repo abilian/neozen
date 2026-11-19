@@ -99,6 +99,7 @@ async with session_factory() as db_session:
 | `RoleRepository` | `Role` | `roles` |
 | `RoleAssignmentRepository` | `RoleAssignment` | `role_assignments` |
 | `EmailVerificationTokenRepository` | `EmailVerificationToken` | `email_verification_tokens` |
+| `EmailChangeTokenRepository` | `EmailChangeToken` | `email_change_tokens` |
 | `PasswordResetTokenRepository` | `PasswordResetToken` | `password_reset_tokens` |
 | `MagicLinkTokenRepository` | `MagicLinkToken` | `magic_link_tokens` |
 | `LoginAttemptRepository` | `LoginAttempt` | `login_attempts` |
@@ -110,6 +111,7 @@ If you have your own ORM models, write an adapter:
 
 ```python
 from neozen.core.repository import DoesNotExist
+
 
 class UserRepoAdapter:
     def __init__(self, my_repo):

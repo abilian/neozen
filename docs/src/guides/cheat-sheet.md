@@ -294,6 +294,35 @@ sender = SMTPEmailSender(
 await sender.send(EmailMessage(to="user@example.com", subject="Hello", body_text="Hi!"))
 ```
 
+## Email Change
+
+A signed-in user changes their email; it changes only once a link sent to the new address is followed, and the old address is then told.
+
+```python
+from neozen.core.email import NotificationService
+from neozen.core.verification import EmailChangeService, EmailTakenError
+from neozen.storage.sqlalchemy import SubjectRepository
+from neozen.storage.sqlalchemy.repositories import EmailChangeTokenRepository
+
+notifications = NotificationService(
+    sender,
+    email_change_url_template="https://app.example.com/email/confirm?token={token}",
+)
+service = EmailChangeService(
+    EmailChangeTokenRepository(session=session),
+    SubjectRepository(session=session),
+    secret_key,
+    email_sender=notifications,
+)
+
+# Request: same answer whether the address is free or taken
+await service.request_change(current_user.subject_id, form["email"])
+
+# Confirm (from the link)
+change = await service.confirm_change(token)  # or EmailTakenError, expired, used
+# With your own user table, copy change.new_email to it
+```
+
 ## Configuration Defaults
 
 | Setting | Default |
@@ -313,6 +342,7 @@ await sender.send(EmailMessage(to="user@example.com", subject="Hello", body_text
 |--------|---------|
 | `nz_session_` | Session token |
 | `nz_ev_` | Email verification |
+| `nz_ec_` | Email change |
 | `nz_ml_` | Magic link |
 | `nz_pr_` | Password reset |
 | `nz_at_` / `nz_rt_` / `nz_ac_` | OAuth tokens |

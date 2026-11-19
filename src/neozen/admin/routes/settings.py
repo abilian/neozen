@@ -185,6 +185,21 @@ def sample_emails(app_name: str) -> list[tuple[str, EmailMessage]]:
             ),
         ),
         (
+            "Email change",
+            t.email_change_email(
+                to=to,
+                confirm_url="https://example.com/email/confirm?token=…",
+                expires_at=later,
+                app_name=app_name,
+            ),
+        ),
+        (
+            "Email changed",
+            t.email_changed_email(
+                to="old@example.com", new_email=to, app_name=app_name
+            ),
+        ),
+        (
             "One-time code",
             t.email_otp_email(
                 to=to, code="123456", lifetime=timedelta(minutes=10), app_name=app_name

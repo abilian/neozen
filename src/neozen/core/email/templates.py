@@ -103,6 +103,71 @@ def email_verification_email(
 
 
 # =============================================================================
+# Email Change
+# =============================================================================
+
+
+def email_change_email(
+    *,
+    to: str,
+    confirm_url: str,
+    expires_at: datetime,
+    app_name: str = "NeoZen",
+) -> EmailMessage:
+    """Build the link that confirms a new address, sent to that address."""
+    expiry = _expiry_text(expires_at)
+    body_text = (
+        f"Hello,\n\n"
+        f"Someone asked to use this address for their {app_name} account.\n"
+        f"Click this link to confirm it:\n\n"
+        f"{confirm_url}\n\n"
+        f"This link expires at {expiry}.\n"
+        f"If you didn't request this, you can safely ignore this email."
+    )
+    body_html = (
+        f"<p>Hello,</p>"
+        f"<p>Someone asked to use this address for their "
+        f"{escape(app_name)} account.</p>"
+        f'<p><a href="{escape(confirm_url)}">Confirm this address</a></p>'
+        f"<p>This link expires at <strong>{expiry}</strong>.</p>"
+        f"<p>If you didn't request this, you can safely ignore this email.</p>"
+    )
+    return EmailMessage(
+        to=to,
+        subject=f"Confirm your new {app_name} email",
+        body_text=body_text,
+        body_html=body_html,
+    )
+
+
+def email_changed_email(
+    *,
+    to: str,
+    new_email: str,
+    app_name: str = "NeoZen",
+) -> EmailMessage:
+    """Tell the old address that the account moved to `new_email`."""
+    body_text = (
+        f"Hello,\n\n"
+        f"The email address of your {app_name} account was changed to "
+        f"{new_email}.\n"
+        f"If you didn't do this, contact us right away."
+    )
+    body_html = (
+        f"<p>Hello,</p>"
+        f"<p>The email address of your {escape(app_name)} account was changed "
+        f"to <strong>{escape(new_email)}</strong>.</p>"
+        f"<p>If you didn't do this, contact us right away.</p>"
+    )
+    return EmailMessage(
+        to=to,
+        subject=f"Your {app_name} email was changed",
+        body_text=body_text,
+        body_html=body_html,
+    )
+
+
+# =============================================================================
 # Email OTP
 # =============================================================================
 
@@ -223,6 +288,8 @@ def compromised_password_email(
 __all__ = [
     "account_lockout_email",
     "compromised_password_email",
+    "email_change_email",
+    "email_changed_email",
     "email_otp_email",
     "email_verification_email",
     "password_reset_email",

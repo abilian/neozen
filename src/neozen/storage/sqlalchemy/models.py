@@ -4,6 +4,7 @@ This module contains all SQLAlchemy ORM models used by NeoZen:
 - Subject: Authentication subjects (users)
 - Session: Authentication sessions
 - EmailVerificationToken: Email verification tokens
+- EmailChangeToken: Email change links
 - Role: Authorization roles
 - RoleAssignment: Role assignments to subjects
 - PasswordHistory: Password history for reuse prevention
@@ -127,13 +128,8 @@ class Session(Base):
         return f"<Session token_hash={self.token_hash[:8]}... subject_id={self.subject_id}>"
 
 
-class EmailVerificationToken(Base):
-    """SQLAlchemy model for email verification tokens.
-
-    Implements the fields required by EmailVerificationTokenModel.
-    """
-
-    __tablename__ = "email_verification_tokens"
+class _EmailTokenColumns:
+    """A single-use token sent to an email address, for a subject."""
 
     token_hash: Mapped[str] = mapped_column(String(128), primary_key=True)
     email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
@@ -159,8 +155,26 @@ class EmailVerificationToken(Base):
 
     def __repr__(self) -> str:
         return (
-            f"<EmailVerificationToken email={self.email} subject_id={self.subject_id}>"
+            f"<{type(self).__name__} email={self.email} subject_id={self.subject_id}>"
         )
+
+
+class EmailVerificationToken(_EmailTokenColumns, Base):
+    """SQLAlchemy model for email verification tokens.
+
+    Implements the fields required by EmailVerificationTokenModel.
+    """
+
+    __tablename__ = "email_verification_tokens"
+
+
+class EmailChangeToken(_EmailTokenColumns, Base):
+    """Links of `EmailChangeService`, each holding the new address.
+
+    Apart from verification tokens, so one can't pass for the other.
+    """
+
+    __tablename__ = "email_change_tokens"
 
 
 class Role(AuditColumns, Base):
@@ -623,6 +637,7 @@ class Organization(AuditColumns, Base):
 
 __all__ = [
     "BackupCode",
+    "EmailChangeToken",
     "EmailVerificationToken",
     "Group",
     "GroupMembership",

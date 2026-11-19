@@ -24,6 +24,7 @@ from neozen.core.factors.password_policy import PasswordPolicy
 from neozen.core.security import RateLimitConfig
 from neozen.serve import ServeConfig, build_serve_app
 from neozen.storage.sqlalchemy.oauth_models import OAuthClient
+from neozen.storage.sqlalchemy.schema import SCHEMA_REVISION
 
 from .conftest import BASE_URL, SECRET_KEY, send_csrf_token, superadmin_client
 
@@ -547,7 +548,7 @@ def test_settings_subpages_show_the_configuration_but_no_secret(
     assert "Acme Accounts" in pages["/settings/branding"]
     assert "mail.acme.test" in pages["/settings/email-templates"]
     assert "Reset" in pages["/settings/email-templates"]  # a sample email
-    assert "0_10_" in pages["/settings/health"]  # the schema revision
+    assert SCHEMA_REVISION in pages["/settings/health"]
     for page in pages.values():
         assert "never-shown" not in page
         assert "Save" not in page

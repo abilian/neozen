@@ -10,8 +10,20 @@ from neozen.core.verification.email import (
     EmailVerificationTokenNotFoundError,
     VerificationCooldownError,
 )
+from neozen.core.verification.email_change import (
+    EmailChange,
+    EmailChangeSender,
+    EmailChangeService,
+    EmailOwner,
+    EmailTakenError,
+)
 
 __all__ = [
+    "EmailChange",
+    "EmailChangeSender",
+    "EmailChangeService",
+    "EmailOwner",
+    "EmailTakenError",
     "EmailVerificationError",
     "EmailVerificationService",
     "EmailVerificationTokenExpiredError",
