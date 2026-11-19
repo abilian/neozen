@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
-## [0.10.0rc1] - 2026-11-19
+## [0.10.0] - 2026-11-19
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations: see "Embedding in a Host Application" in the OIDC guide. Also: the admin console can be mounted at any path and no longer loads anything from CDNs, groups, invitations and email OTP codes have SQL stores, and a security review closed many gaps (see Fixed).
 
