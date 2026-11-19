@@ -58,7 +58,9 @@ async def create_role(
 
     try:
         await service.create_role(name, permissions, description)
-        await commit_audited(request, service)
+        await commit_audited(
+            request, service, role=name, permissions=",".join(permissions)
+        )
         flash(request, f"Role '{name}' created successfully.", "success")
         return redirect(request, "/roles")
     except ADMIN_ERRORS as e:

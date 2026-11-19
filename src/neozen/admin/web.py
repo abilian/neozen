@@ -112,25 +112,40 @@ Page = Annotated[int, Parameter(ge=1)]
 PerPage = Annotated[int, Parameter(ge=1, le=200)]
 
 
-async def commit_audited(request: Request, service: AdminService) -> None:
+async def commit_audited(
+    request: Request,
+    service: AdminService,
+    *,
+    subject_id: str | None = None,
+    **details: Any,
+) -> None:
     """Commit an admin action, with an audit entry naming it and its target.
 
     The action is the route's name (``admin_delete_user``, say); the
-    details are the route's path parameters.
+    details are the route's path parameters, plus `details`: what the
+    action acted on that the URL doesn't say (the role granted, the user
+    created). `subject_id` names the user acted on, when the path doesn't.
     """
-    await record_audited(request, service)
+    await record_audited(request, service, subject_id=subject_id, **details)
     await service.commit()
 
 
-async def record_audited(request: Request, service: AdminService) -> None:
+async def record_audited(
+    request: Request,
+    service: AdminService,
+    *,
+    subject_id: str | None = None,
+    **details: Any,
+) -> None:
     """The audit entry of `commit_audited`, without the commit."""
     admin = get_current_admin(request)
-    if admin is not None:
-        params = {k: str(v) for k, v in request.path_params.items()}
-        await service.record_admin_action(
-            action=f"admin_{request.route_handler.handler_name}",
-            actor_id=admin.id,
-            subject_id=params.get("user_id") or params.get("subject_id"),
-            ip_address=get_client_ip(request.scope),
-            details=params,
-        )
+    # The auth middleware lets no one else reach an audited route.
+    assert admin is not None
+    params = {k: str(v) for k, v in request.path_params.items()}
+    await service.record_admin_action(
+        action=f"admin_{request.route_handler.handler_name}",
+        actor_id=admin.id,
+        subject_id=subject_id or params.get("user_id") or params.get("subject_id"),
+        ip_address=get_client_ip(request.scope),
+        details=params | {k: str(v) for k, v in details.items()},
+    )

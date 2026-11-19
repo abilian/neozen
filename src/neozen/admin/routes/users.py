@@ -8,6 +8,7 @@ from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.auth import (
+    current_admin,
     get_current_admin,
     require_power_over,
     require_power_to_grant,
@@ -172,7 +173,7 @@ async def create_user(
             is_active=form_data.get("is_active") == "on",
             is_verified=form_data.get("is_verified") == "on",
         )
-        await commit_audited(request, service)
+        await commit_audited(request, service, subject_id=user.id, email=email)
         flash(request, f"User '{email}' created successfully.", "success")
         return redirect(request, f"/users/{user.id}")
     except ADMIN_ERRORS as e:
@@ -224,14 +225,12 @@ async def add_user_role(
         flash(request, "Role name is required.", "error")
         return redirect(request, f"/users/{user_id}?tab=roles")
 
-    admin = get_current_admin(request)
+    admin = current_admin(request)
     await require_power_to_grant(service, admin, role_name)
     await require_power_over(service, admin, user_id)
     try:
-        await service.assign_role_to_subject(
-            user_id, role_name, granted_by=admin.id if admin else None
-        )
-        await commit_audited(request, service)
+        await service.assign_role_to_subject(user_id, role_name, granted_by=admin.id)
+        await commit_audited(request, service, role=role_name)
         flash(request, f"Role '{role_name}' assigned successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error assigning role: {describe_error(e)}", "error")
@@ -330,7 +329,13 @@ async def import_users(
         admin=admin,
     )
     if not dry_run:
-        await commit_audited(request, service)
+        await commit_audited(
+            request,
+            service,
+            created=result.created,
+            updated=result.updated,
+            failed=result.failed,
+        )
     flash(request, *_import_summary(result, dry_run=dry_run))
 
     return render_template(

@@ -61,7 +61,7 @@ async def create_organization(
         org = await service.create_organization(
             name=name, slug=slug, domain=domain, plan=plan
         )
-        await commit_audited(request, service)
+        await commit_audited(request, service, organization_id=org.id, slug=slug)
         flash(request, f"Organization '{name}' created successfully.", "success")
         return redirect(request, f"/organizations/{org.id}")
     except ADMIN_ERRORS as e:

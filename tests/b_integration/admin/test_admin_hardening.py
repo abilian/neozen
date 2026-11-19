@@ -212,3 +212,29 @@ def test_the_audit_pages_say_who_did_what(db_url: str) -> None:
     assert detail.status_code == 200
     assert "admin@example.com" in detail.text  # by
     assert "u@x.org" in detail.text  # on
+
+
+def test_audit_entries_say_what_was_created_and_granted(db_url: str) -> None:
+    """Creates had no subject, and a grant didn't say which role."""
+    app = _app(db_url)
+
+    async def entries() -> dict[str, tuple[str | None, dict]]:
+        async with app.state.session_factory() as session:
+            logs = await AdminService(session).list_audit_logs(event_type="admin")
+            return {e.action: (e.subject_id, e.details) for e in logs}
+
+    async def created_user() -> str:
+        async with app.state.session_factory() as session:
+            subject = await AdminService(session).subject_repo.get_one_by(
+                email="new@x.org"
+            )
+            return subject.id
+
+    with superadmin_client(app) as client, client.portal() as portal:
+        client.post("/users/create", data={"email": "new@x.org"})
+        user = portal.call(created_user)
+        client.post(f"/users/{user}/roles/add", data={"role_name": "admin"})
+        logged = portal.call(entries)
+
+    assert logged["admin_create_user"][0] == user
+    assert logged["admin_add_user_role"][1]["role"] == "admin"

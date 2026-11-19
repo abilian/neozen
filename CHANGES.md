@@ -40,6 +40,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Admin console: two superadmins removing each other at the same moment could leave none on PostgreSQL; the check now locks the role first
 - Admin console: re-adding a group member with another role kept the old one
 - Admin console: every audit entry's page answered 500, and no audit page named the admin who acted
+- Admin console: audit entries for creating a user, role, group or organization named nothing created, and those for granting a role, toggling a permission, adding a member or importing users didn't say which role, permission, member or how many
 - **Security**: `LDAPConfig` refuses an unencrypted connection (neither `ldaps://` nor StartTLS) unless `allow_cleartext_bind=True`, with or without a `bind_password`. With an anonymous search, every sign-in sent the user's password in clear
 - Consent failed for every client that leaves `redirect_uri` out, as RFC 6749 allows with one registered URI: the consent page echoed the registered URI, and the consent token was signed over the request as sent
 - A consent form that echoes an absent `nonce`, `state` or `scope` as an empty field was refused ("The consent form has expired or is invalid"): the consent token was signed with the field absent. Every empty field now counts as absent, as the PKCE fields already did

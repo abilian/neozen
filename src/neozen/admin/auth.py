@@ -151,6 +151,14 @@ def get_current_admin(request: Request) -> AdminUser | None:
     return user if isinstance(user, AdminUser) else None
 
 
+def current_admin(request: Request) -> AdminUser:
+    """The signed-in admin, on a route `AdminAuthMiddleware` guards."""
+    admin = get_current_admin(request)
+    if admin is None:  # an unguarded route asked: a bug, not a visitor
+        raise NotAuthorizedException(detail="Not authenticated")
+    return admin
+
+
 def set_current_admin(request: Request, admin: AdminUser) -> None:
     """Log `admin` in: store its ID and give the session a fresh ID.
 
@@ -355,6 +363,7 @@ __all__ = [
     "admin_role_for",
     "base_path",
     "clear_current_admin",
+    "current_admin",
     "get_current_admin",
     "password_stamp",
     "redirect_to_login",

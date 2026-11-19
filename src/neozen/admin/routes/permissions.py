@@ -72,7 +72,9 @@ async def toggle_permission(
         return _permission_cell_error("Invalid permission")
 
     await service.toggle_role_permission(role_name, permission, enabled=enabled)
-    await commit_audited(request, service)
+    await commit_audited(
+        request, service, role=role_name, permission=permission, enabled=enabled
+    )
 
     # Return the updated checkbox. Every interpolated value is escaped: role
     # and permission names come from the client.
@@ -138,7 +140,9 @@ async def create_custom_role(
 
     try:
         await service.create_role(name, permissions, description)
-        await commit_audited(request, service)
+        await commit_audited(
+            request, service, role=name, permissions=",".join(permissions)
+        )
         flash(request, f"Role '{name}' created successfully.", "success")
         return redirect(request, "/roles")
     except ADMIN_ERRORS as e:

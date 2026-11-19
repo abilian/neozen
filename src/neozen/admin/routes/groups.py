@@ -7,6 +7,7 @@ from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.auth import (
+    current_admin,
     get_current_admin,
     require_power_over_group,
     require_power_to_grant,
@@ -59,7 +60,7 @@ async def create_group(
 
     try:
         group = await service.create_group(name=name, description=description)
-        await commit_audited(request, service)
+        await commit_audited(request, service, group_id=group.id, name=name)
         flash(request, f"Group '{name}' created successfully.", "success")
         return redirect(request, f"/groups/{group.id}")
     except ADMIN_ERRORS as e:
@@ -110,13 +111,13 @@ async def add_group_member(
         flash(request, "User is required.", "error")
         return redirect(request, f"/groups/{group_id}?tab=members")
 
-    admin = get_current_admin(request)
+    admin = current_admin(request)
     await require_power_over_group(service, admin, group_id)
     try:
         await service.add_group_member(
-            group_id, subject_id, role=role, added_by=admin.id if admin else None
+            group_id, subject_id, role=role, added_by=admin.id
         )
-        await commit_audited(request, service)
+        await commit_audited(request, service, subject_id=subject_id, role=role)
         flash(request, "Member added successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error adding member: {describe_error(e)}", "error")
@@ -153,13 +154,11 @@ async def add_group_role(
         flash(request, "Role is required.", "error")
         return redirect(request, f"/groups/{group_id}?tab=roles")
 
-    admin = get_current_admin(request)
+    admin = current_admin(request)
     await require_power_to_grant(service, admin, role_name)
     try:
-        await service.assign_role_to_group(
-            group_id, role_name, granted_by=admin.id if admin else None
-        )
-        await commit_audited(request, service)
+        await service.assign_role_to_group(group_id, role_name, granted_by=admin.id)
+        await commit_audited(request, service, role=role_name)
         flash(request, f"Role '{role_name}' assigned to group.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error assigning role: {describe_error(e)}", "error")
