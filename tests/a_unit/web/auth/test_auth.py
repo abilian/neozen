@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from datetime import timedelta
 
 import pytest
 
@@ -69,6 +70,8 @@ class TestPermissions:
 class OneTokenSessions:
     """Knows the token "good"; revoking anything else is an error."""
 
+    lifetime = timedelta(days=30)
+
     def __init__(self) -> None:
         self.revoked: list[str] = []
 
@@ -131,3 +134,17 @@ def test_only_a_remembered_sign_in_outlives_the_browser(
         config.set_session_cookie(litestar_response, "t", remember=remember)
         cookie = litestar_response.cookies[0].to_header()
     assert ("Max-Age" in cookie) is lasts
+    if lasts:  # as long as the session, not a default of its own
+        assert "Max-Age=2592000" in cookie
+
+
+def test_a_cookie_max_age_overrides_the_session_lifetime() -> None:
+    async def no_subject(subject_id: str) -> None:
+        return None
+
+    backend = AuthBackendBase(
+        OneTokenSessions(),
+        no_subject,
+        cookie_max_age=timedelta(hours=1),
+    )
+    assert backend._get_cookie_kwargs(remember=True)["max_age"] == 3600

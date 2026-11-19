@@ -54,7 +54,8 @@ def login_user(subject: Subject, *, remember: bool = False) -> bool:
 
     Args:
         subject: The authenticated Subject to log in
-        remember: If True, use longer cookie lifetime
+        remember: Keep the cookie after the browser closes, as long as
+            `cookie_max_age` (default: the session's lifetime)
 
     Returns:
         True if login was scheduled successfully
@@ -89,8 +90,12 @@ def login_user(subject: Subject, *, remember: bool = False) -> bool:
         )
     )
 
-    # Store login info for after_request hook
-    g._neozen_login_user = (subject, token, remember)
+    # Store login info for after_request hook; without remember, the
+    # cookie ends with the browser.
+    max_age = None
+    if remember:
+        max_age = neozen.cookie_max_age or state.session_service.lifetime
+    g._neozen_login_user = (subject, token, max_age)
     g._neozen_user = subject
     g._neozen_user_loaded = True
 

@@ -13,9 +13,9 @@ service = SessionService(
     storage=session_repo,
     hash_key="your-secret-key",
     token_prefix="nz_session_",
-    lifetime=timedelta(days=7),           # 7 days at most
-    inactivity_timeout=None,              # no inactivity timeout
-    max_sessions_per_subject=None,        # unlimited
+    lifetime=timedelta(days=7),  # 7 days at most
+    inactivity_timeout=None,  # no inactivity timeout
+    max_sessions_per_subject=None,  # unlimited
 )
 ```
 
@@ -50,7 +50,7 @@ from neozen.storage.sqlalchemy import SessionServiceFactory
 factory = SessionServiceFactory(
     session_factory,
     secret_key,
-    lifetime=timedelta(days=30),           # at most 30 days after sign-in
+    lifetime=timedelta(days=30),  # at most 30 days after sign-in
     inactivity_timeout=timedelta(days=1),  # ends after a day without use
 )
 
@@ -96,7 +96,7 @@ A session has a lifetime, the longest it lasts after sign-in (7 days by default)
 
 `SessionService` and `SessionServiceFactory` take them as `lifetime` and `inactivity_timeout` (`timedelta`). A request is a use only through `validate_session()` with `update_activity=True`, which the adapters' middleware does.
 
-A persistent cookie has its own lifetime, `cookie_max_age` in the adapter's configuration (7 days by default): set it to the session's lifetime, or the browser drops the cookie of a session still valid.
+The cookie of a remembered sign-in (`remember=True`) lasts as long as the session's lifetime, so the browser keeps it as long as the server keeps the session; without `remember`, it ends when the browser closes. The adapters' `cookie_max_age` (a `timedelta`; on Flask, `NEOZEN_COOKIE_MAX_AGE`, a `timedelta` or seconds) sets a shorter one. The cookie is set at sign-in and not refreshed, so it can't follow the inactivity timeout: the server enforces that.
 
 The `[session]` section of `neozen.toml` (`lifetime`, `sliding_window`) is read by nothing yet: pass the values to the factory.
 

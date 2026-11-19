@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from neozen.core.session import SessionError, SessionModel
-from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
 from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
@@ -47,7 +46,9 @@ class AuthBackendBase:
         session_service: Service for session management.
         subject_loader: Async function to load subjects by ID.
         cookie_name: Name of the session cookie.
-        cookie_max_age: Cookie max age in seconds.
+        cookie_max_age: How long a remembered sign-in's cookie lasts.
+            None: the session's lifetime, so the browser keeps the cookie
+            as long as the server keeps the session.
         cookie_secure: Whether cookie requires HTTPS.
         cookie_httponly: Whether cookie is HTTP-only.
         cookie_samesite: SameSite cookie policy.
@@ -63,7 +64,7 @@ class AuthBackendBase:
 
     # Cookie configuration
     cookie_name: str = "neozen_session"
-    cookie_max_age: int = int(DEFAULT_SESSION_LIFETIME.total_seconds())
+    cookie_max_age: timedelta | None = None
     cookie_secure: bool = True
     cookie_httponly: bool = True
     cookie_samesite: SameSitePolicy = "lax"
@@ -151,8 +152,9 @@ class AuthBackendBase:
         Returns:
             Dictionary of cookie parameters.
         """
+        max_age = self.cookie_max_age or self.session_service.lifetime
         return {
-            "max_age": self.cookie_max_age if remember else None,
+            "max_age": int(max_age.total_seconds()) if remember else None,
             "secure": self.cookie_secure,
             "httponly": self.cookie_httponly,
             "samesite": self.cookie_samesite,

@@ -37,7 +37,8 @@ Configuration:
     The following Flask config keys are supported:
 
     - NEOZEN_COOKIE_NAME: Session cookie name (default: "neozen_session")
-    - NEOZEN_COOKIE_MAX_AGE: Cookie lifetime in seconds (default: 604800 / 7 days)
+    - NEOZEN_COOKIE_MAX_AGE: How long a remembered sign-in's cookie lasts, a
+      timedelta or seconds (default: the session's lifetime)
     - NEOZEN_COOKIE_SECURE: Set Secure flag (default: True)
     - NEOZEN_COOKIE_HTTPONLY: Set HttpOnly flag (default: True)
     - NEOZEN_COOKIE_SAMESITE: SameSite policy (default: "Lax")

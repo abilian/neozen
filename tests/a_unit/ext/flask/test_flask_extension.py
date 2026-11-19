@@ -557,6 +557,8 @@ def test_current_user_outside_a_request_is_anonymous() -> None:
 
 
 class _SessionsToCreate(_OneSession):
+    lifetime = timedelta(days=30)
+
     async def create_session(self, **kwargs: Any) -> str:
         return "the-token"
 
@@ -602,6 +604,34 @@ def test_sign_in_and_out_signals_run_in_the_request() -> None:
         assert client.get("/logout").text == "cleared"
 
     assert seen == [("in", "123"), ("out", "123")]
+
+
+@pytest.mark.parametrize(
+    ("config", "remember", "max_age"),
+    [
+        ({}, True, "Max-Age=2592000"),  # the session's lifetime
+        ({}, False, None),  # ends with the browser
+        ({"NEOZEN_COOKIE_MAX_AGE": 3600}, True, "Max-Age=3600"),
+        ({"NEOZEN_COOKIE_MAX_AGE": timedelta(hours=2)}, True, "Max-Age=7200"),
+    ],
+)
+def test_a_remembered_cookie_lasts_as_long_as_the_session(
+    config: dict[str, Any], remember: bool, max_age: str | None
+) -> None:
+    app = _app()
+    app.config.update(config)
+    NeoZen(app, session_service=_SessionsToCreate())
+
+    @app.route("/login")
+    def login():
+        login_user(_User("123"), remember=remember)
+        return ""
+
+    cookie = app.test_client().get("/login").headers["Set-Cookie"]
+    if max_age is None:
+        assert "Max-Age" not in cookie
+    else:
+        assert max_age in cookie
 
 
 def test_logout_other_sessions_needs_a_signed_in_user() -> None:

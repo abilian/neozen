@@ -6,11 +6,11 @@ import inspect
 import typing
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 
 from flask import Flask, Response, flash, g, redirect, request, url_for
 
 from neozen.core.session import SessionError, SessionService
-from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
 from neozen.core.sync import run_sync
 from neozen.web.auth.backend import SubjectRolesProtocol
 from neozen.web.auth.redirects import login_url_with_next
@@ -61,7 +61,7 @@ class NeoZen:
         session_service: SessionService[typing.Any] | None = None,
         role_service: SubjectRolesProtocol | None = None,
         cookie_name: str = "neozen_session",
-        cookie_max_age: int = int(DEFAULT_SESSION_LIFETIME.total_seconds()),
+        cookie_max_age: timedelta | None = None,
         cookie_secure: bool = True,
         cookie_httponly: bool = True,
         cookie_samesite: str = "Lax",
@@ -79,7 +79,8 @@ class NeoZen:
                 subject's roles (a `RoleServiceFactory`). Without it, they
                 read the user object's `roles` and `permissions`.
             cookie_name: Name of the session cookie
-            cookie_max_age: Cookie lifetime in seconds (default: 7 days)
+            cookie_max_age: How long a remembered sign-in's cookie lasts
+                (default: the session's lifetime)
             cookie_secure: Set Secure flag on cookie
             cookie_httponly: Set HttpOnly flag on cookie
             cookie_samesite: SameSite cookie policy
@@ -136,7 +137,10 @@ class NeoZen:
         if "NEOZEN_COOKIE_NAME" in config:
             self.cookie_name = config["NEOZEN_COOKIE_NAME"]
         if "NEOZEN_COOKIE_MAX_AGE" in config:
-            self.cookie_max_age = config["NEOZEN_COOKIE_MAX_AGE"]
+            max_age = config["NEOZEN_COOKIE_MAX_AGE"]
+            if not isinstance(max_age, timedelta):
+                max_age = timedelta(seconds=max_age)
+            self.cookie_max_age = max_age
         if "NEOZEN_COOKIE_SECURE" in config:
             self.cookie_secure = config["NEOZEN_COOKIE_SECURE"]
         if "NEOZEN_COOKIE_HTTPONLY" in config:
@@ -259,8 +263,7 @@ class NeoZen:
         """
         login = g.get("_neozen_login_user")
         if login is not None:
-            _subject, token, remember = login
-            max_age = self.cookie_max_age if remember else None
+            _subject, token, max_age = login
             response.set_cookie(
                 self.cookie_name,
                 token,
