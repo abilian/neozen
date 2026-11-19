@@ -203,6 +203,21 @@ class TestSessionServiceFactory:
         assert session2 is not None
         assert token1 != token2
 
+    async def test_one_session_per_subject_ends_the_previous_one(
+        self,
+        session_factory: async_sessionmaker,
+        subject_id: str,
+    ) -> None:
+        service = SessionServiceFactory(
+            session_factory, secret_key="test-secret", max_sessions_per_subject=1
+        )
+
+        first = await service.create_session(subject_id)
+        second = await service.create_session(subject_id)
+
+        assert await service.validate_session(first) is None
+        assert await service.validate_session(second) is not None
+
     async def test_lifetime_and_inactivity_timeout_reach_the_sessions(
         self,
         session_factory: async_sessionmaker,

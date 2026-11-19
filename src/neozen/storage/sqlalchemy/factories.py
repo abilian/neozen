@@ -103,13 +103,15 @@ def session_service(
     *,
     lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
     inactivity_timeout: timedelta | None = None,
+    max_sessions_per_subject: int | None = None,
 ) -> SessionService[Any]:
     """A `SessionService` on the SQLAlchemy repository, in one session.
 
     For an application that runs NeoZen's sessions in its own database
     session (one per request), so they commit with the rest of its work.
     `SessionServiceFactory` opens a session per call instead. Nothing is
-    committed: the caller commits.
+    committed: the caller commits. `max_sessions_per_subject=1` ends a
+    subject's other sessions when it signs in.
     """
     repo = SessionRepository(session=session)
     return SessionService(
@@ -117,6 +119,7 @@ def session_service(
         hash_key=secret_key,
         lifetime=lifetime,
         inactivity_timeout=inactivity_timeout,
+        max_sessions_per_subject=max_sessions_per_subject,
     )
 
 
@@ -134,6 +137,7 @@ class SessionServiceFactory:
         *,
         lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
         inactivity_timeout: timedelta | None = None,
+        max_sessions_per_subject: int | None = None,
     ) -> None:
         """Initialize the factory.
 
@@ -144,11 +148,14 @@ class SessionServiceFactory:
             inactivity_timeout: A session unused this long expires; each
                 use extends it, up to `lifetime`. None: no timeout, the
                 session lasts its whole lifetime.
+            max_sessions_per_subject: Signing in beyond it ends the oldest
+                sessions; 1 ends the previous one. None: no limit.
         """
         self.session_factory = session_factory
         self.secret_key = secret_key
         self.lifetime = lifetime
         self.inactivity_timeout = inactivity_timeout
+        self.max_sessions_per_subject = max_sessions_per_subject
 
     def _service(self, db_session: AsyncSession) -> SessionService[Any]:
         return session_service(
@@ -156,6 +163,7 @@ class SessionServiceFactory:
             self.secret_key,
             lifetime=self.lifetime,
             inactivity_timeout=self.inactivity_timeout,
+            max_sessions_per_subject=self.max_sessions_per_subject,
         )
 
     async def create_session(
