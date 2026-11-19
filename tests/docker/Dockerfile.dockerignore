@@ -1,9 +1,12 @@
 # Send only what the test image needs (the repo root holds .venv, site...).
+# Only BuildKit (CI's builder) reads this file; the legacy builder sends the
+# whole root, so a file missing here fails in CI alone. List every COPY.
 *
 !pyproject.toml
 !uv.lock
 !README.md
 !LICENSE
+!alembic.ini
 !src
 !demos
 !tests
