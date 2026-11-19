@@ -251,6 +251,11 @@ class User(AppBase):
 
   NeoZen's revision lives in its own `neozen_alembic_version` table, so `alembic_version` stays yours, and the migrations ship in the package. Inside `begin_transaction()`, both run in one transaction where the database allows it (PostgreSQL does). Without an Alembic setup of your own, run `neozen db upgrade --database <url>` (or `upgrade_schema(url)`) in your deploy step instead; `upgrade_schema` can't be called from an `env.py`.
 
+  Your Alembic doesn't know NeoZen's chain; it only runs it. So:
+  - NeoZen's chain always runs to its head before yours starts. A migration of yours can't name a NeoZen revision it needs (no `depends_on`).
+  - `alembic upgrade --sql` (offline mode) emits nothing for NeoZen's tables, since they need a live connection.
+  - `alembic downgrade`, `history`, `current` and `check` see only your revisions; NeoZen's history stays in `neozen_alembic_version`.
+
 - **Changing a password or the active flag in your code ends the subject's sessions too.** NeoZen's paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
 - **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.
 - **Deleting a subject deletes its sessions, role assignments and your row.** On SQLite, only with `PRAGMA foreign_keys=ON`. The foreign key is the one link between the two models in the database; an application that keeps them in separate databases drops it and reacts to the deletion instead.
