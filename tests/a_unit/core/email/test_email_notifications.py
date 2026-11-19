@@ -18,6 +18,7 @@ from neozen.core.email.templates import (
     email_changed_email,
     email_otp_email,
     email_verification_email,
+    magic_link_email,
     password_reset_email,
 )
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
@@ -128,6 +129,9 @@ def _every_email(locale: str) -> list[EmailMessage]:
         email_change_email(confirm_url=url, expires_at=later, **common),
         email_changed_email(new_email="n@e.com", **common),
         email_otp_email(code="123456", lifetime=timedelta(minutes=10), **common),
+        magic_link_email(
+            to=to, link_url=url, lifetime=timedelta(minutes=15), locale=locale
+        ),
         account_lockout_email(
             locked_until=later, failed_attempts=5, ip_address="10.0.0.1", **common
         ),

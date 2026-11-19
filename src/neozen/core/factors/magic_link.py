@@ -11,11 +11,11 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from html import escape
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.email.base import EmailMessage, EmailSenderProtocol
+from neozen.core.email.base import EmailSenderProtocol
+from neozen.core.email.templates import magic_link_email
 from neozen.core.single_use import TokenState, token_state
 
 _log = logging.getLogger(__name__)
@@ -31,6 +31,7 @@ class MagicLinkConfig:
         rate_limit_window: Time window for rate limiting.
         token_prefix: Prefix for generated tokens.
         link_base_url: Base URL for magic link (e.g. "https://app.example.com/magic-login").
+        locale: The language of the email ("en", "fr").
     """
 
     token_lifetime: timedelta = timedelta(minutes=15)
@@ -38,6 +39,7 @@ class MagicLinkConfig:
     rate_limit_window: timedelta = timedelta(hours=1)
     token_prefix: str = "nz_ml_"
     link_base_url: str = ""
+    locale: str = "en"
 
 
 class MagicLinkToken(Protocol):
@@ -259,21 +261,11 @@ class MagicLinkFactor:
         # Build magic link URL
         magic_link_url = f"{self.config.link_base_url}?token={token}"
 
-        # Send email
-        message = EmailMessage(
+        message = magic_link_email(
             to=email,
-            subject="Sign in to your account",
-            body_text=(
-                f"Click this link to sign in:\n\n{magic_link_url}\n\n"
-                f"This link expires in {int(self.config.token_lifetime.total_seconds() // 60)} minutes.\n"
-                "If you didn't request this, you can safely ignore this email."
-            ),
-            body_html=(
-                f"<p>Click the link below to sign in:</p>"
-                f'<p><a href="{escape(magic_link_url)}">Sign in</a></p>'
-                f"<p>This link expires in {int(self.config.token_lifetime.total_seconds() // 60)} minutes.</p>"
-                f"<p>If you didn't request this, you can safely ignore this email.</p>"
-            ),
+            link_url=magic_link_url,
+            lifetime=self.config.token_lifetime,
+            locale=self.config.locale,
         )
         await self.email_sender.send(message)
 

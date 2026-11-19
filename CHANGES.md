@@ -16,7 +16,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
-- NeoZen's emails are translated: `NotificationService(locale="fr")` sends them in French, and each template takes `locale` and `translator`. Their text comes from the built-in catalog, which no template read before, so every email was in English. Some English wording changed slightly, and the HTML versions are plain paragraphs. The catalog's email keys changed (`email.greeting`, `email.link_expiry` and `email.ignore` are shared; `email.password_reset.greeting`, `.expiry`, `.ignore` and `email.otp.ignore` are gone)
+- NeoZen's emails are translated: `NotificationService(locale="fr")` sends them in French, as does `MagicLinkConfig(locale="fr")` for the sign-in link (now the `magic_link_email` template), and each template takes `locale` and `translator`. Their text comes from the built-in catalog, which no template read before, so every email was in English. Some English wording changed slightly, and the HTML versions are plain paragraphs. The catalog's email keys changed (`email.greeting`, `email.link_expiry` and `email.ignore` are shared; `email.password_reset.greeting`, `.expiry`, `.ignore` and `email.otp.ignore` are gone)
 
 ### Fixed
 

@@ -51,6 +51,11 @@ EN_MESSAGES: dict[str, str] = {
         "The email address of your {app_name} account was changed to {new_email}."
     ),
     "email.changed.advice": "If you didn't do this, contact us right away.",
+    # Magic link
+    "email.magic_link.subject": "Sign in to your account",
+    "email.magic_link.cta": "Click this link to sign in:",
+    "email.magic_link.button": "Sign in",
+    "email.magic_link.expiry": "This link expires in {lifetime}.",
     # OTP code
     "email.otp.subject": "{app_name} verification code: {code}",
     "email.otp.intro": "Your {app_name} verification code is:",
@@ -126,6 +131,11 @@ FR_MESSAGES: dict[str, str] = {
         "remplac\u00e9e par {new_email}."
     ),
     "email.changed.advice": "Si ce n'\u00e9tait pas vous, contactez-nous sans attendre.",
+    # Magic link
+    "email.magic_link.subject": "Connexion \u00e0 votre compte",
+    "email.magic_link.cta": "Cliquez sur ce lien pour vous connecter\u00a0:",
+    "email.magic_link.button": "Se connecter",
+    "email.magic_link.expiry": "Ce lien expire dans {lifetime}.",
     # OTP
     "email.otp.subject": "Code de v\u00e9rification {app_name}\u00a0: {code}",
     "email.otp.intro": "Votre code de v\u00e9rification {app_name} est\u00a0:",

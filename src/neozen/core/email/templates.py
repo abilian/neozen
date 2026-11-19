@@ -73,6 +73,11 @@ def _strings(translator: Translator, locale: str) -> Callable[..., str]:
     return t
 
 
+def _minutes(t: Callable[..., str], lifetime: timedelta) -> str:
+    count = int(lifetime.total_seconds() // 60)
+    return t("minute") if count == 1 else t("minutes", minutes=count)
+
+
 def _expiry_text(expires_at: datetime) -> str:
     return expires_at.strftime("%Y-%m-%d %H:%M UTC")
 
@@ -181,6 +186,28 @@ def email_changed_email(
     )
 
 
+def magic_link_email(
+    *,
+    to: str,
+    link_url: str,
+    lifetime: timedelta,
+    locale: str = "en",
+    translator: Translator = builtin_translator,
+) -> EmailMessage:
+    """Build a sign-in link email."""
+    t = _strings(translator, locale)
+    return _message(
+        to,
+        t("magic_link.subject"),
+        [
+            t("magic_link.cta"),
+            _Link(link_url, t("magic_link.button")),
+            t("magic_link.expiry", lifetime=_minutes(t, lifetime)),
+            t("ignore"),
+        ],
+    )
+
+
 def email_otp_email(
     *,
     to: str,
@@ -192,15 +219,13 @@ def email_otp_email(
 ) -> EmailMessage:
     """Build an email containing a one-time password code."""
     t = _strings(translator, locale)
-    count = int(lifetime.total_seconds() // 60)
-    minutes = t("minute") if count == 1 else t("minutes", minutes=count)
     return _message(
         to,
         t("otp.subject", app_name=app_name, code=code),
         [
             t("otp.intro", app_name=app_name),
             _Code(code),
-            t("otp.expiry", lifetime=minutes),
+            t("otp.expiry", lifetime=_minutes(t, lifetime)),
             t("ignore"),
         ],
     )
@@ -260,5 +285,6 @@ __all__ = [
     "email_changed_email",
     "email_otp_email",
     "email_verification_email",
+    "magic_link_email",
     "password_reset_email",
 ]

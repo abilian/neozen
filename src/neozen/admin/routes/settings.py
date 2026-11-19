@@ -200,6 +200,14 @@ def sample_emails(app_name: str) -> list[tuple[str, EmailMessage]]:
             ),
         ),
         (
+            "Sign-in link",
+            t.magic_link_email(
+                to=to,
+                link_url="https://example.com/magic-login?token=…",
+                lifetime=timedelta(minutes=15),
+            ),
+        ),
+        (
             "One-time code",
             t.email_otp_email(
                 to=to, code="123456", lifetime=timedelta(minutes=10), app_name=app_name
