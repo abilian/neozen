@@ -33,7 +33,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 ## Administration
 
 - **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its settings pages show the configuration in force, read-only: the console's own, the registered OAuth clients, and the applications' settings from `neozen.toml` (social login, OAuth server, email, the names users see)
-- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md)). The OpenID Connect, OAuth and SCIM endpoints are not mounted in it yet (planned for 0.11)
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md)). With `[oauth_server]` enabled, it is an OpenID Connect provider too (experimental); SCIM isn't mounted
 
 ## Security
 

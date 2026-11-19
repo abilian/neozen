@@ -6,9 +6,9 @@
 
 If instead you want to embed NeoZen as a library inside your own Python app, see the [Developer Quickstart](quickstart.md).
 
-!!! note "What ships in 0.9"
+!!! note "What it serves"
 
-    The 0.9 reference deployment exposes the **admin console** plus `/healthz` and `/readyz` health endpoints. The OIDC provider and SCIM endpoints already exist in the codebase but mounting them into the unified `neozen serve` Litestar app is planned for 0.11. In the library half (embed via `pip install`), OIDC and SCIM are experimental: see [Status](../status.md).
+    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. See [Status](../status.md).
 
 ---
 
@@ -98,6 +98,31 @@ docker compose down -v   # ALSO removes the database volume — clean slate
 ```
 
 The PostgreSQL data lives in a Docker named volume, so `stop` / `start` is safe. Only `down -v` wipes the data.
+
+---
+
+## Sign apps in through NeoZen
+
+With an `[oauth_server]` section in `neozen.toml`, `neozen serve` is an OpenID Connect provider too:
+
+```toml
+[oauth_server]
+enabled = true
+issuer = "https://auth.example.com"         # the URL it is served at
+signing_key_file = "data/oidc-signing.pem"  # created on first start
+```
+
+Register each app as a client, and give it the client id and secret:
+
+```bash
+neozen client create --name "My App" --confidential \
+  --redirect-uri https://app.example.com/callback \
+  --scope openid --scope email --scope profile
+```
+
+A client may ask only for the scopes it was given.
+
+The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin.
 
 ---
 
@@ -238,5 +263,5 @@ neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-boo
 
 - [Configuration reference](../reference/configuration.md): full config schema (TOML + env vars)
 - [Authorization (RBAC)](../guides/authorization.md): roles and permissions
-- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream IdP (currently library-only; mounting under `neozen serve` is planned for 0.11)
+- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream IdP (library only; `neozen serve` doesn't mount it)
 - [LDAP backend](../guides/ldap.md): authenticate against a corporate LDAP/Active Directory directory

@@ -58,7 +58,7 @@ icon: lucide/shield-check
 
 === "As a self-hosted service"
 
-    `docker compose up -d` runs NeoZen as its own identity service, with an admin console. The OpenID Connect and SCIM endpoints are not mounted in `neozen serve` yet (planned for 0.11), so for now other apps can't sign in through it.
+    `docker compose up -d` runs NeoZen as its own identity service, with an admin console. Other apps can sign in through it with OpenID Connect (experimental).
 
     ```bash
     cd deploy/docker

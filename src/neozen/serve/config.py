@@ -4,7 +4,8 @@ Loads runtime config from (in priority order):
 
 1. Constructor arguments (CLI flags map to these)
 2. Environment variables (NEOZEN_*)
-3. `neozen.toml`: `database.url`, `security.secret_key`, `session.cookie_secure`
+3. `neozen.toml`: `database.url`, `security.secret_key`, `session.cookie_secure`,
+   `[oauth_server]`
 4. Built-in defaults; there is none for the secret key
 
 A NEOZEN_*_FILE variant of any string env var reads the value from
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from neozen.config.exceptions import ConfigError
@@ -26,6 +27,7 @@ from neozen.config.runtime import (
     file_config,
     secret_key,
 )
+from neozen.config.types import OAuthServerConfig
 
 DEFAULT_BIND_HOST = "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces] — intentional for container default
 DEFAULT_BIND_PORT = 8000
@@ -54,6 +56,8 @@ class ServeConfig:
           session cookie. Turn it off only to serve over plain HTTP.
         - `session_dir` (default `data/sessions`): where admin
           sign-in sessions are kept, shared by the workers.
+        - `oauth_server` (from `neozen.toml`): with `enabled = true`, the
+          server is an OAuth 2.1 / OpenID Connect provider too.
     """
 
     db_url: str = DEFAULT_DATABASE_URL
@@ -67,6 +71,7 @@ class ServeConfig:
     bootstrap_admin_email: str = "admin@localhost"
     cookie_secure: bool = True
     session_dir: str = DEFAULT_SESSION_DIR
+    oauth_server: OAuthServerConfig = field(default_factory=OAuthServerConfig)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> ServeConfig:
@@ -96,6 +101,7 @@ class ServeConfig:
                 default=toml.session.cookie_secure if toml else True,
             ),
             session_dir=_str_env(e, "NEOZEN_SESSION_DIR", DEFAULT_SESSION_DIR),
+            oauth_server=toml.oauth_server if toml else OAuthServerConfig(),
         )
 
     def validate(self) -> list[str]:

@@ -1,0 +1,23 @@
+{% extends "layouts/auth.html" %}
+
+{% block title %}Allow {{ consent.client_name }}?{% endblock %}
+
+{% block content %}
+<p class="text-sm text-gray-700">
+    <strong>{{ consent.client_name }}</strong> asks for access to your account:
+</p>
+<ul class="mt-2 mb-6 list-disc pl-6 text-sm text-gray-700">
+    {% for scope in (consent.scope or "").split() %}<li>{{ scope }}</li>{% endfor %}
+</ul>
+{# The consent token, signed and bound to this request, stands for a CSRF token. #}
+<form action="{{ root }}/oauth/authorize" method="POST" class="flex gap-4">
+    {% for name in ["client_id", "redirect_uri", "scope", "state", "code_challenge",
+                    "code_challenge_method", "nonce", "consent_token"] %}
+    <input type="hidden" name="{{ name }}" value="{{ consent[name] or '' }}">
+    {% endfor %}
+    <button name="approved" value="true"
+            class="flex-1 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500">Allow</button>
+    <button name="approved" value="false"
+            class="flex-1 rounded-md bg-white px-3 py-1.5 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300">Deny</button>
+</form>
+{% endblock %}

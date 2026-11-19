@@ -66,7 +66,7 @@ ADMIN_PASSWORD_POLICY = PasswordPolicy()
 _DUMMY_HASH = _password_hash.hash("not a real password")
 
 
-async def _password_matches(password: str, hashed: str | None) -> bool:
+async def password_matches(password: str, hashed: str | None) -> bool:
     """Whether `password` matches; a hash no hasher reads matches nothing."""
     matches, _ = await verify_hash(_password_hash, password, hashed or _DUMMY_HASH)
     return matches and hashed is not None
@@ -85,7 +85,7 @@ async def _authenticate_admin(
     except DoesNotExist:
         subject = None
     hashed = subject.hashed_password if subject else None
-    if not await _password_matches(password, hashed) or subject is None:
+    if not await password_matches(password, hashed) or subject is None:
         return None
     return await admin_for_subject(service, subject, require_role)
 
@@ -173,7 +173,7 @@ async def change_password(
         flash(request, "Too many wrong passwords. Try again later.", "error")
         return redirect(request, "/account/password")
     current_password = form_data.get("current_password", "")
-    matches = await _password_matches(current_password, subject.hashed_password)
+    matches = await password_matches(current_password, subject.hashed_password)
     await attempt.record(success=matches)
     if not matches:
         flash(request, "The current password is wrong.", "error")

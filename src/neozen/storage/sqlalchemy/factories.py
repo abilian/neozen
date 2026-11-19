@@ -64,7 +64,16 @@ def request_sessions(session_factory: async_sessionmaker) -> async_scoped_sessio
     runs in its own task, then gets its own session; `request_transaction`
     ends it.
     """
-    return async_scoped_session(session_factory, scopefunc=asyncio.current_task)
+    return async_scoped_session(session_factory, scopefunc=_current_task)
+
+
+def _current_task() -> asyncio.Task[Any] | None:
+    """The running task; None before any loop runs, when an app built at
+    import time constructs its repositories (they read the dialect)."""
+    try:
+        return asyncio.current_task()
+    except RuntimeError:
+        return None
 
 
 def request_transaction(

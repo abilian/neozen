@@ -21,7 +21,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | SQLAlchemy storage and migrations | |
 | Rate limiting | |
 | Admin console: subjects, roles, groups, sessions, CSV import and export; read-only settings and security policies pages | The settings and policies pages change nothing. They show the console's own configuration and the `neozen.toml` it finds, not settings an application makes in code. No API keys or webhooks. The security dashboard's sign-in counts: see Sketch |
-| `neozen serve`: the admin console and health checks | The protocol endpoints: see Sketch |
+| `neozen serve`: the admin console and health checks | The OpenID Connect provider: see Experimental |
 | i18n (English, French) | |
 
 ## Experimental
@@ -30,12 +30,13 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 |---------|-----------------|
 | OpenID Connect provider | `prompt=login` and `max_age` are refused (`login_required`) for a signed-in subject, not honored. ID tokens carry no `auth_time`, though discovery lists it. Discovery lists the `offline_access` scope, which nothing handles, and a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself) |
 | SCIM 2.0 | Framework-neutral handlers only: no adapter routes, not mounted by `neozen serve` |
+| `neozen serve` as an OpenID Connect provider | With `[oauth_server] enabled = true`: the OAuth endpoints, discovery, JWKS and UserInfo, with a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. Clients are registered with `neozen client create` |
 | LDAP | Read-only: no writes, no connection pooling, no group lookups |
 | Account lockout | The TOTP factor locks a subject's codes after repeated wrong ones (in memory by default: pass a `LockoutManager` on a shared store with several workers). The password factor doesn't call `LockoutManager`: the application's login handler does ([how](guides/litestar.md#login-throttling-and-lockout)) |
 | Audit log | Only the admin console records entries (its own actions and sign-ins). Sign-ins through the factors and adapters, token grants and the core services record nothing. The Flask adapter sends `user_logged_in` and `user_logged_out` signals, which an application can record from |
 | Roles assigned to groups | The admin console assigns them and counts them in its permission views; `has_permission` and the guards ignore them |
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
-| `neozen.toml` | `neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
+| `neozen.toml` | `neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
 | PostgreSQL | The integration tests that use the database fixtures run on PostgreSQL in CI, and locally with `NEOZEN_TEST_DATABASE_URL` or `make test-postgres-docker`. The other tests use SQLite |
 | MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
 
@@ -44,4 +45,3 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Feature | What is missing |
 |---------|-----------------|
 | Admin console security dashboard sign-in counts | They read `login` entries, which nothing in NeoZen writes |
-| OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |

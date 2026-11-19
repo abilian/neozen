@@ -23,7 +23,7 @@ See the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quicks
 
 ### As a self-hosted service
 
-`docker compose up -d` to run NeoZen as its own IAM service with an admin console. `neozen serve` doesn't mount the OpenID Connect, OAuth and SCIM endpoints yet (planned for 0.11): until then, other apps can't sign in through it.
+`docker compose up -d` to run NeoZen as its own IAM service with an admin console. Other apps can sign in through it with OpenID Connect (experimental: a password sign-in and a consent page, no SCIM).
 
 ```bash
 cd deploy/docker

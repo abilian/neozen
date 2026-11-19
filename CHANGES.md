@@ -10,7 +10,13 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Added
 
+- `neozen serve` is an OpenID Connect provider when `neozen.toml` has `[oauth_server] enabled = true`: the OAuth endpoints under `/oauth`, discovery and JWKS under `/.well-known`, UserInfo, a sign-in page for end users (`/signin`, email and password) and a consent page. Experimental: no sign-out, second factor or SCIM routes; clients are registered with `neozen client create`. See "Sign apps in through NeoZen" in the self-hosted quickstart
+- `create_admin_app(engine=...)`: an engine to share with the routes mounted beside the console
 - `EmailChangeService` in `neozen.core.verification`: a signed-in subject asks to change their email, a single-use link goes to the new address, and the email changes only when the link is followed; the old address is then told, and the subject's other pending links stop working. An address another subject has gets the same answer as a free one, and no link. Its links are kept in their own table, `email_change_tokens` (`EmailChangeTokenRepository`), so one can't pass for an email verification. `NotificationService` sends both emails (`email_change_url_template`), in English, with French strings in the built-in catalog. The admin console's email templates page shows them
+
+### Fixed
+
+- `request_sessions` works in an application built before its event loop starts (at import time, as `neozen serve` builds its own): building the OAuth repositories on it raised `RuntimeError: no running event loop`
 
 ## [0.10.1] - 2026-11-19
 

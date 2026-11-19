@@ -1,6 +1,6 @@
 # Configuration Reference
 
-`neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure` from `neozen.toml`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
+`neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server` from `neozen.toml`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
 
 ## Session Configuration
 

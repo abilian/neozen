@@ -21,7 +21,7 @@ from litestar.middleware import DefineMiddleware
 from litestar.static_files import create_static_files_router
 from litestar.stores.file import FileStore
 from litestar.types import ASGIApp, Receive, Scope, Send
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from neozen.admin.auth import (
     AdminAuthMiddleware,
@@ -276,6 +276,7 @@ def create_admin_app(
     *,
     extra_handlers: Sequence[Any] = (),
     on_ready: Sequence[StartupHook] = (),
+    engine: AsyncEngine | None = None,
 ) -> Litestar:
     """Create the admin Litestar application.
 
@@ -284,6 +285,8 @@ def create_admin_app(
             secret key come from the environment, then `neozen.toml`.
         extra_handlers: More routes, mounted beside the console's.
         on_ready: Run at startup, once the schema and built-in roles exist.
+        engine: The database engine, shared with the extra handlers; by
+            default one on `config.db_url`. Disposed at shutdown either way.
 
     Returns:
         Configured Litestar application
@@ -292,7 +295,8 @@ def create_admin_app(
         config = AdminConfig(db_url=database_url(), secret_key=secret_key())
     require_secret_key(config.secret_key)
 
-    engine = create_engine(config.db_url, echo=False)
+    if engine is None:
+        engine = create_engine(config.db_url, echo=False)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     store = FileStore(config.session_dir) if config.session_dir else None

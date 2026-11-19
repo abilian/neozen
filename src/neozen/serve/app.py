@@ -4,11 +4,8 @@ Builds a unified Litestar app that exposes:
 
 - The admin console (all routes from `neozen.admin.app`)
 - `/healthz` and `/readyz` health endpoints
-
-Future composition (deferred to a follow-up): the OIDC provider
-endpoints (`/.well-known/openid-configuration`, `/.well-known/jwks.json`,
-`/oauth/*`, `/userinfo`) and the SCIM endpoints (`/scim/v2/*`) will mount
-under the same Litestar instance once the framework adapter glue exists.
+- With `[oauth_server] enabled = true`, the OAuth 2.1 / OpenID Connect
+  provider (`neozen.serve.provider`). No SCIM routes yet.
 
 It is the admin console's app (`create_admin_app`), with the health
 routes added and the first-run admin bootstrap at startup.
@@ -29,6 +26,8 @@ from neozen.config.validation import require_secret_key
 from neozen.serve.bootstrap import bootstrap_admin_if_needed, format_bootstrap_notice
 from neozen.serve.config import ServeConfig
 from neozen.serve.healthcheck import healthz, readyz
+from neozen.serve.provider import provider_handlers
+from neozen.storage.sqlalchemy import create_engine
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +68,13 @@ def build_serve_app(config: ServeConfig | None = None) -> Litestar:
             # Printed, not logged: operators grep container logs for it.
             print(notice, flush=True)  # a pipe would hold it in a buffer
 
+    engine = create_engine(config.db_url)
+    handlers: list[object] = [healthz, readyz]
+    if config.oauth_server.enabled:
+        handlers += provider_handlers(config.oauth_server, config.secret_key, engine)
     return create_admin_app(
         admin_config,
-        extra_handlers=[healthz, readyz],
+        extra_handlers=handlers,
         on_ready=[bootstrap] if config.bootstrap_admin else [],
+        engine=engine,
     )

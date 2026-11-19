@@ -112,6 +112,6 @@ Planned for later 0.x releases:
 - SAML 2.0 service provider
 - Approval workflows
 - Temporal RBAC and just-in-time elevation
-- OIDC and SCIM endpoints mounted into `neozen serve` (the library supports both today)
+- SCIM endpoints mounted into `neozen serve`
 
 Planned for a future major version: multi-tenancy, and a SAML 2.0 identity provider.

@@ -64,7 +64,7 @@ Source: https://neozen.lab.abilian.com/
 
 === "As a self-hosted service"
 
-    `docker compose up -d` runs NeoZen as its own identity service, with an admin console. The OpenID Connect and SCIM endpoints are not mounted in `neozen serve` yet (planned for 0.11), so for now other apps can't sign in through it.
+    `docker compose up -d` runs NeoZen as its own identity service, with an admin console. Other apps can sign in through it with OpenID Connect (experimental).
 
     ```bash
     cd deploy/docker
@@ -150,7 +150,7 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 ## Administration
 
 - **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its settings pages show the configuration in force, read-only: the console's own, the registered OAuth clients, and the applications' settings from `neozen.toml` (social login, OAuth server, email, the names users see)
-- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)). The OpenID Connect, OAuth and SCIM endpoints are not mounted in it yet (planned for 0.11)
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)). With `[oauth_server]` enabled, it is an OpenID Connect provider too (experimental); SCIM isn't mounted
 
 ## Security
 
@@ -195,7 +195,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | SQLAlchemy storage and migrations | |
 | Rate limiting | |
 | Admin console: subjects, roles, groups, sessions, CSV import and export; read-only settings and security policies pages | The settings and policies pages change nothing. They show the console's own configuration and the `neozen.toml` it finds, not settings an application makes in code. No API keys or webhooks. The security dashboard's sign-in counts: see Sketch |
-| `neozen serve`: the admin console and health checks | The protocol endpoints: see Sketch |
+| `neozen serve`: the admin console and health checks | The OpenID Connect provider: see Experimental |
 | i18n (English, French) | |
 
 ## Experimental
@@ -204,12 +204,13 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 |---------|-----------------|
 | OpenID Connect provider | `prompt=login` and `max_age` are refused (`login_required`) for a signed-in subject, not honored. ID tokens carry no `auth_time`, though discovery lists it. Discovery lists the `offline_access` scope, which nothing handles, and a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself) |
 | SCIM 2.0 | Framework-neutral handlers only: no adapter routes, not mounted by `neozen serve` |
+| `neozen serve` as an OpenID Connect provider | With `[oauth_server] enabled = true`: the OAuth endpoints, discovery, JWKS and UserInfo, with a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. Clients are registered with `neozen client create` |
 | LDAP | Read-only: no writes, no connection pooling, no group lookups |
 | Account lockout | The TOTP factor locks a subject's codes after repeated wrong ones (in memory by default: pass a `LockoutManager` on a shared store with several workers). The password factor doesn't call `LockoutManager`: the application's login handler does ([how](https://neozen.lab.abilian.com/guides/litestar/#login-throttling-and-lockout)) |
 | Audit log | Only the admin console records entries (its own actions and sign-ins). Sign-ins through the factors and adapters, token grants and the core services record nothing. The Flask adapter sends `user_logged_in` and `user_logged_out` signals, which an application can record from |
 | Roles assigned to groups | The admin console assigns them and counts them in its permission views; `has_permission` and the guards ignore them |
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
-| `neozen.toml` | `neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
+| `neozen.toml` | `neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
 | PostgreSQL | The integration tests that use the database fixtures run on PostgreSQL in CI, and locally with `NEOZEN_TEST_DATABASE_URL` or `make test-postgres-docker`. The other tests use SQLite |
 | MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
 
@@ -218,7 +219,6 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Feature | What is missing |
 |---------|-----------------|
 | Admin console security dashboard sign-in counts | They read `login` entries, which nothing in NeoZen writes |
-| OpenID Connect, OAuth and SCIM endpoints in `neozen serve` | Not started; planned for 0.11. Mount them in your own app meanwhile |
 
 ---
 
@@ -495,9 +495,9 @@ Source: https://neozen.lab.abilian.com/get-started/self-hosted/
 
 If instead you want to embed NeoZen as a library inside your own Python app, see the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quickstart/).
 
-!!! note "What ships in 0.9"
+!!! note "What it serves"
 
-    The 0.9 reference deployment exposes the **admin console** plus `/healthz` and `/readyz` health endpoints. The OIDC provider and SCIM endpoints already exist in the codebase but mounting them into the unified `neozen serve` Litestar app is planned for 0.11. In the library half (embed via `pip install`), OIDC and SCIM are experimental: see [Status](https://neozen.lab.abilian.com/status/).
+    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. See [Status](https://neozen.lab.abilian.com/status/).
 
 ---
 
@@ -587,6 +587,31 @@ docker compose down -v   # ALSO removes the database volume — clean slate
 ```
 
 The PostgreSQL data lives in a Docker named volume, so `stop` / `start` is safe. Only `down -v` wipes the data.
+
+---
+
+## Sign apps in through NeoZen
+
+With an `[oauth_server]` section in `neozen.toml`, `neozen serve` is an OpenID Connect provider too:
+
+```toml
+[oauth_server]
+enabled = true
+issuer = "https://auth.example.com"         # the URL it is served at
+signing_key_file = "data/oidc-signing.pem"  # created on first start
+```
+
+Register each app as a client, and give it the client id and secret:
+
+```bash
+neozen client create --name "My App" --confidential \
+  --redirect-uri https://app.example.com/callback \
+  --scope openid --scope email --scope profile
+```
+
+A client may ask only for the scopes it was given.
+
+The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin.
 
 ---
 
@@ -727,7 +752,7 @@ neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-boo
 
 - [Configuration reference](https://neozen.lab.abilian.com/reference/configuration/): full config schema (TOML + env vars)
 - [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles and permissions
-- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provisioning users and groups from an upstream IdP (currently library-only; mounting under `neozen serve` is planned for 0.11)
+- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provisioning users and groups from an upstream IdP (library only; `neozen serve` doesn't mount it)
 - [LDAP backend](https://neozen.lab.abilian.com/guides/ldap/): authenticate against a corporate LDAP/Active Directory directory
 
 ---
@@ -2842,7 +2867,7 @@ Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litesta
 ## Endpoints
 
 !!! note "Not mounted for you"
-    The adapters' OIDC routers mount discovery and JWKS only: mount `UserInfoEndpoint` (and the end-session and registration endpoints) in your app, at the paths discovery advertises. Discovery also lists the `auth_time` claim, which ID tokens don't carry yet, and the `offline_access` scope, which nothing handles. `neozen serve` mounts none of these endpoints yet (planned for 0.11).
+    The adapters' OIDC routers mount discovery and JWKS only: mount `UserInfoEndpoint` (and the end-session and registration endpoints) in your app, at the paths discovery advertises. Discovery also lists the `auth_time` claim, which ID tokens don't carry yet, and the `offline_access` scope, which nothing handles. `neozen serve` mounts discovery, JWKS and UserInfo when `[oauth_server]` is enabled ([self-hosted quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/#sign-apps-in-through-neozen)).
 
 | Endpoint | Path | Returns |
 |----------|------|---------|
@@ -3028,7 +3053,7 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 [scim]: https://datatracker.ietf.org/doc/html/rfc7644
 
 !!! note "Experimental"
-    NeoZen provides framework-neutral handlers: no adapter mounts them, and neither does `neozen serve` (planned for 0.11). Route them in your app, as below.
+    NeoZen provides framework-neutral handlers: no adapter mounts them, and neither does `neozen serve`. Route them in your app, as below.
 
 ## Quick Start
 
@@ -3423,7 +3448,7 @@ Planned for later 0.x releases:
 - SAML 2.0 service provider
 - Approval workflows
 - Temporal RBAC and just-in-time elevation
-- OIDC and SCIM endpoints mounted into `neozen serve` (the library supports both today)
+- SCIM endpoints mounted into `neozen serve`
 
 Planned for a future major version: multi-tenancy, and a SAML 2.0 identity provider.
 
@@ -3702,7 +3727,7 @@ Source: https://neozen.lab.abilian.com/reference/configuration/
 
 # Configuration Reference
 
-`neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure` from `neozen.toml`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
+`neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server` from `neozen.toml`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. The other sections `neozen config init` writes (`email`, `authorization`, `admin`, `logging`, the rest of `session`) are read by nothing yet.
 
 ## Session Configuration
 
