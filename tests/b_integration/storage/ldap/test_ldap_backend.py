@@ -347,7 +347,7 @@ class TestLDAPAuthentication:
 class TestLDAPFilterBuilding:
     def test_default_filter_with_no_args(self) -> None:
         config = LDAPConfig(
-            url="ldap://test",
+            url="ldaps://test",
             user_filter="(objectClass=inetOrgPerson)",
         )
         repo = LDAPSubjectRepository(config)
@@ -356,7 +356,7 @@ class TestLDAPFilterBuilding:
 
     def test_filter_with_single_attribute(self) -> None:
         config = LDAPConfig(
-            url="ldap://test",
+            url="ldaps://test",
             user_filter="(objectClass=inetOrgPerson)",
         )
         repo = LDAPSubjectRepository(config)
@@ -367,11 +367,11 @@ class TestLDAPFilterBuilding:
 
     def test_a_none_filter_matches_an_absent_attribute(self) -> None:
         """As in the repository contract; it used to look for "None"."""
-        repo = LDAPSubjectRepository(LDAPConfig(url="ldap://test", user_filter=""))
+        repo = LDAPSubjectRepository(LDAPConfig(url="ldaps://test", user_filter=""))
         assert repo._build_filter({"email": None}) == "(!(mail=*))"
 
     def test_filter_escapes_special_chars(self) -> None:
-        config = LDAPConfig(url="ldap://test", user_filter="")
+        config = LDAPConfig(url="ldaps://test", user_filter="")
         repo = LDAPSubjectRepository(config)
         result = repo._build_filter({"email": "evil*(value)"})
         # *, (, ) should be escaped
@@ -384,7 +384,7 @@ class TestLDAPFilterBuilding:
     def test_attribute_map_override(self) -> None:
         # AD uses sAMAccountName instead of uid
         config = LDAPConfig(
-            url="ldap://test",
+            url="ldaps://test",
             user_filter="",
             attribute_map=LDAPAttributeMap(
                 username="sAMAccountName",
@@ -448,10 +448,12 @@ class TestConnectionSecurity:
     [{"url": "ldaps://ldap.example.com"}, {"start_tls": True}, {"use_ssl": True}],
 )
 def test_a_password_is_sent_over_tls_only(secure: dict) -> None:
-    """The bind password used to cross the network in clear by default."""
+    """Passwords used to cross the network in clear: the service account's
+    by default, the users' at sign-in whenever the search was anonymous."""
     insecure = {"url": "ldap://ldap.example.com", "bind_password": "secret"}
-    with pytest.raises(ValueError, match="in clear"):
-        LDAPConfig(**insecure)
+    for config in (insecure, {"url": "ldap://ldap.example.com"}):
+        with pytest.raises(ValueError, match="in clear"):
+            LDAPConfig(**config)
     LDAPConfig(**(insecure | secure))
     LDAPConfig(**insecure, allow_cleartext_bind=True)
 

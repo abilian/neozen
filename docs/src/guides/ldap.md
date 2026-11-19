@@ -25,7 +25,7 @@ config = LDAPConfig(
 )
 ```
 
-A bind password goes over TLS only: `ldaps://` or `start_tls=True`. Anything else is refused, unless `allow_cleartext_bind=True` (a lab server).
+The connection must be encrypted, `ldaps://` or `start_tls=True`: each sign-in sends the user's password in a bind, whether the search binds as a service account or anonymously. Anything else is refused, unless `allow_cleartext_bind=True` (a lab server).
 
 For non-standard schemas (e.g., Active Directory), override the attribute map:
 

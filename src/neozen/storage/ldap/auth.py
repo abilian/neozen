@@ -42,9 +42,9 @@ async def authenticate_user(
 
     Returns:
         The authenticated `LDAPSubject` on success, None on failure.
-        Returns None for both unknown users and bad passwords (to
-        prevent timing-based user enumeration; bind operations are
-        roughly the same cost in either case).
+        Returns None for both unknown users and bad passwords. An
+        unknown user returns without a bind, sooner than a bad password:
+        the timing can tell them apart.
     """
     if not password:
         # Empty password is treated as anonymous bind in LDAP -- always reject

@@ -62,9 +62,10 @@ class LDAPConfig:
         connect_timeout: Connection timeout in seconds.
         receive_timeout: Receive timeout in seconds.
         attribute_map: How to map LDAP attributes to Subject fields.
-        allow_cleartext_bind: Send `bind_password` over a connection
-            neither `ldaps://` nor StartTLS. Refused otherwise: anyone on
-            the network path would read it. For a lab server only.
+        allow_cleartext_bind: Use a connection neither `ldaps://` nor
+            StartTLS. Refused otherwise: each sign-in sends the user's
+            password in a bind, and `bind_password` too, so anyone on the
+            network path would read them. For a lab server only.
     """
 
     url: str
@@ -82,10 +83,12 @@ class LDAPConfig:
 
     def __post_init__(self) -> None:
         encrypted = self.use_ssl or self.start_tls or self.url.startswith("ldaps://")
-        if self.bind_password and not encrypted and not self.allow_cleartext_bind:
+        # Not only the service account's: every sign-in binds with the
+        # user's own password, anonymous search or not.
+        if not encrypted and not self.allow_cleartext_bind:
             msg = (
-                f"{self.url}: the bind password would cross the network in "
-                "clear. Use ldaps://, start_tls=True, or, for a lab server, "
+                f"{self.url}: passwords would cross the network in clear. "
+                "Use ldaps://, start_tls=True, or, for a lab server, "
                 "allow_cleartext_bind=True"
             )
             raise ValueError(msg)
