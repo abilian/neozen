@@ -36,6 +36,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- CLI: `subject create` and `role create` said "created successfully" before committing; a command given without its subcommand (`neozen db`) exits 2, not 0; `data dump` writes times with their zone (UTC), which SQLite had dropped
 - `RoleServiceFactory.assign_role` takes `expires_at`, which it dropped
 - `NeoZenFactory.create_engine()` and `SQLAlchemyProvider.from_config()` raised for an in-memory SQLite database: its pool takes no `pool_size`
 - Sign-out deletes the session cookie with the attributes it was set with (`Secure`, `SameSite`, `HttpOnly`) on every adapter: a browser kept a `__Host-` or `SameSite=None` cookie

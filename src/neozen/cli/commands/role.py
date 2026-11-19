@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,20 +164,21 @@ def create(args: argparse.Namespace) -> int:
         print("Error: At least one permission is required.", file=sys.stderr)
         return 1
 
-    async def run(session: AsyncSession) -> int:
-        try:
-            result = await _create_role(session, name, permissions, description)
-        except ValueError as e:
-            print(f"Error: {e}", file=sys.stderr)
-            return 1
-        print("Role created successfully!")
-        print(f"  ID:          {result['id']}")
-        print(f"  Name:        {result['name']}")
-        print(f"  Description: {result['description'] or '(none)'}")
-        print(f"  Permissions: {', '.join(result['permissions'])}")
-        return 0
+    async def run(session: AsyncSession) -> dict[str, Any]:
+        return await _create_role(session, name, permissions, description)
 
-    return in_session(run)
+    try:
+        result = in_session(run)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    # Once committed: a failed commit must not have said "created".
+    print("Role created successfully!")
+    print(f"  ID:          {result['id']}")
+    print(f"  Name:        {result['name']}")
+    print(f"  Description: {result['description'] or '(none)'}")
+    print(f"  Permissions: {', '.join(result['permissions'])}")
+    return 0
 
 
 def list_roles(args: argparse.Namespace) -> int:

@@ -18,6 +18,7 @@ from sqlalchemy import Column, Table, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.database import in_session
+from neozen.core.utils import ensure_utc
 
 # A dump holds every NeoZen table: version 2. Version 1 held three, under
 # their table names, so it restores the same way.
@@ -35,7 +36,9 @@ def _tables() -> list[Table]:
 
 def _dumped(value: Any) -> Any:
     if isinstance(value, datetime):
-        return value.isoformat()
+        # SQLite gives NeoZen's UTC times back without their zone: written
+        # so, a restore on PostgreSQL would read them as the server's time.
+        return ensure_utc(value).isoformat()
     if isinstance(value, Enum):
         return value.value
     return value

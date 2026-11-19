@@ -15,9 +15,8 @@ def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
 def test_a_command_without_subcommand_prints_its_help(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit) as exit_:
-        main(["role"])
-    assert exit_.value.code == 0
+    # A usage error, as an unknown command: a script must not read it as done.
+    assert main(["role"]) == 2
     assert "show-subject" in capsys.readouterr().out
 
 

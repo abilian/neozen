@@ -8,6 +8,7 @@ Provides commands for:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import sys
 from importlib.metadata import version
 
@@ -612,9 +613,10 @@ def main(args: list[str] | None = None) -> int:
         "data",
         "db",
     ) and not getattr(parsed, "subcommand", None):
-        # Print help for the specific command
-        parser.parse_args([parsed.command, "--help"])
-        return 0
+        # The command's help, and a usage error: nothing was done.
+        with contextlib.suppress(SystemExit):  # argparse exits after help
+            parser.parse_args([parsed.command, "--help"])
+        return 2
 
     # Execute the command function
     if hasattr(parsed, "func"):

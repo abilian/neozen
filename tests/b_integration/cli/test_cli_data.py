@@ -193,6 +193,15 @@ def test_the_dump_is_private(tmp_path: Path) -> None:
     assert tables["subjects"][0]["totp_secret"] == "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
 
 
+def test_dumped_times_carry_their_zone(tmp_path: Path) -> None:
+    """SQLite gives them back naive: a restore on PostgreSQL would read them
+    as the server's local time."""
+    in_session(_seed)
+    subject = _dump(tmp_path, "dump.json")["tables"]["subjects"][0]
+
+    assert datetime.fromisoformat(subject["created_at"]).tzinfo is not None
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("hashed_password", "plaintext"), ("totp_secret", "not-base32!")],

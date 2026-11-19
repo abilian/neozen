@@ -7,6 +7,7 @@ import getpass
 import json
 import secrets
 import sys
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,23 +119,24 @@ def create(args: argparse.Namespace) -> int:
         print("Error: Invalid email format.", file=sys.stderr)
         return 1
 
-    async def run(session: AsyncSession) -> int:
-        try:
-            await PasswordPolicyValidator(PasswordPolicy()).validate(password)
-            result = await _create_subject(session, email, password, username)
-        except (PasswordPolicyViolation, ValueError) as e:
-            print(f"Error: {e}", file=sys.stderr)
-            return 1
-        print("Subject created successfully!")
-        print(f"  ID:       {result['id']}")
-        print(f"  Email:    {result['email']}")
-        if result["username"]:
-            print(f"  Username: {result['username']}")
-        print(f"  Active:   {result['is_active']}")
-        print(f"  Verified: {result['is_verified']}")
-        return 0
+    async def run(session: AsyncSession) -> dict[str, Any]:
+        await PasswordPolicyValidator(PasswordPolicy()).validate(password)
+        return await _create_subject(session, email, password, username)
 
-    return in_session(run)
+    try:
+        result = in_session(run)
+    except (PasswordPolicyViolation, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    # Once committed: a failed commit must not have said "created".
+    print("Subject created successfully!")
+    print(f"  ID:       {result['id']}")
+    print(f"  Email:    {result['email']}")
+    if result["username"]:
+        print(f"  Username: {result['username']}")
+    print(f"  Active:   {result['is_active']}")
+    print(f"  Verified: {result['is_verified']}")
+    return 0
 
 
 def list_subjects(args: argparse.Namespace) -> int:
