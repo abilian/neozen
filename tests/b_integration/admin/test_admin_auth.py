@@ -130,10 +130,13 @@ class TestAnonymousAccess:
         assert response.status_code == 200
         assert "admin123" not in response.text
 
-    def test_serve_health_endpoints_are_public(self, db_url: str) -> None:
+    def test_serve_health_endpoints_are_public(
+        self, db_url: str, tmp_path: Path
+    ) -> None:
         app = build_serve_app(
             ServeConfig(
                 db_url=db_url,
+                session_dir=str(tmp_path / "sessions"),
                 secret_key=SECRET_KEY,
                 bootstrap_admin=False,
             )
@@ -147,11 +150,12 @@ class TestAnonymousAccess:
 
 class TestLogin:
     def test_bootstrap_credentials_log_in(
-        self, capsys: pytest.CaptureFixture[str], db_url: str
+        self, capsys: pytest.CaptureFixture[str], db_url: str, tmp_path: Path
     ) -> None:
         app = build_serve_app(
             ServeConfig(
                 db_url=db_url,
+                session_dir=str(tmp_path / "sessions"),
                 secret_key=SECRET_KEY,
                 bootstrap_admin=True,
                 bootstrap_admin_email="ops@example.com",
@@ -203,16 +207,25 @@ class TestPermissionToggleEscaping:
         with superadmin_client(app) as client:
             client.post(
                 "/roles/create",
-                data={"name": "editor", "permissions": "post:read"},
+                data={
+                    "name": "editor",
+                    "permissions": "post:read",
+                    "description": payload,
+                },
                 follow_redirects=False,
             )
-            response = client.post(
+            toggled = client.post(
                 "/permissions/toggle",
                 data={"role_name": "editor", "permission": payload, "enabled": "true"},
             )
-        assert response.status_code == 200
-        assert "<script>" not in response.text
-        assert "onmouseover='" not in response.text
+            page = client.get("/roles/editor")
+        # Refused, so not echoed: what the toggle answers is checked first,
+        # or "no <script>" holds whatever happened.
+        assert "Invalid permission" in toggled.text
+        # Echoed, escaped.
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page.text
+        assert "<script>alert(1)" not in page.text
+        assert "onmouseover='" not in page.text
 
     def test_unknown_role_shows_generic_message(self, db_url: str) -> None:
         app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
@@ -401,10 +414,11 @@ class TestErrorMessages:
         assert "UNIQUE" not in response.text
         assert "INSERT" not in response.text
 
-    def test_readyz_hides_database_errors(self, db_url: str) -> None:
+    def test_readyz_hides_database_errors(self, db_url: str, tmp_path: Path) -> None:
         app = build_serve_app(
             ServeConfig(
                 db_url=db_url,
+                session_dir=str(tmp_path / "sessions"),
                 secret_key=SECRET_KEY,
                 bootstrap_admin=False,
             )
@@ -427,13 +441,18 @@ def _static_get_paths() -> list[str]:
     })
 
 
+# The pages that answer with a redirect, signed in.
+_REDIRECTED = {"/login": 303, "/subjects": 303}
+
+
 @pytest.mark.parametrize("path", _static_get_paths())
 def test_every_admin_page_renders(path: str, db_url: str) -> None:
     """Catches broken templates (a missing macro import broke four pages)."""
     app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
     with superadmin_client(app) as client:
         response = client.get(path, follow_redirects=False)
-    assert response.status_code < 500
+    # Not "< 500": a broken sign-in would send every page to /login.
+    assert response.status_code == _REDIRECTED.get(path, 200)
 
 
 def test_detail_pages_render(db_url: str) -> None:

@@ -239,9 +239,10 @@ class TestFormatBootstrapNotice:
 
 
 @pytest.fixture
-def serve_client(db_url: str) -> TestClient:
+def serve_client(db_url: str, tmp_path: Path) -> TestClient:
     config = ServeConfig(
         db_url=db_url,
+        session_dir=str(tmp_path / "sessions"),
         secret_key=SECRET_KEY,
         bootstrap_admin=False,  # don't pollute test stdout
     )
@@ -302,12 +303,13 @@ class TestServeAppMountsAdmin:
 
 class TestServeAppBootstrapIntegration:
     def test_first_request_after_bootstrap_finds_admin(
-        self, capsys: pytest.CaptureFixture, db_url: str
+        self, capsys: pytest.CaptureFixture, db_url: str, tmp_path: Path
     ) -> None:
         """Booting with bootstrap_admin=True creates an admin and prints
         the credentials to stdout exactly once."""
         config = ServeConfig(
             db_url=db_url,
+            session_dir=str(tmp_path / "sessions"),
             secret_key=SECRET_KEY,
             bootstrap_admin=True,
             bootstrap_admin_email="bootstrap@example.com",
