@@ -10,10 +10,8 @@ import pytest
 
 from neozen.core.crypto import get_token_hash
 from neozen.core.oauth.models import (
-    OAuthAccessTokenModel,
     OAuthAuthorizationCodeModel,
-    OAuthClientModel,
-    OAuthRefreshTokenModel,
+    OAuthClientMethods,
 )
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import DefaultClaimsProvider
@@ -75,13 +73,15 @@ class TestDiscoveryEndpoint:
 
 
 @dataclasses.dataclass
-class MockOAuthClient(OAuthClientModel):
+class MockOAuthClient(OAuthClientMethods):
     client_id: str
     is_active: bool = True
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
-class MockOAuthAccessToken(OAuthAccessTokenModel):
+class MockOAuthAccessToken:
     token_hash: str
     client_id: str
     subject_id: str
@@ -92,7 +92,7 @@ class MockOAuthAccessToken(OAuthAccessTokenModel):
 
 
 @dataclasses.dataclass
-class MockOAuthRefreshToken(OAuthRefreshTokenModel):
+class MockOAuthRefreshToken:
     token_hash: str
     client_id: str
     subject_id: str

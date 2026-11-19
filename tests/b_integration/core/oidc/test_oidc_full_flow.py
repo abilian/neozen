@@ -27,10 +27,7 @@ from pwdlib import PasswordHash
 from neozen.core.crypto import get_token_hash
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.models import (
-    OAuthAccessTokenModel,
-    OAuthAuthorizationCodeModel,
-    OAuthClientModel,
-    OAuthRefreshTokenModel,
+    OAuthClientMethods,
 )
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc import (
@@ -54,7 +51,7 @@ from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
-class MockClient(OAuthClientModel):
+class MockClient(OAuthClientMethods):
     client_id: str
     redirect_uris: str = ""
     allowed_grant_types: str = "authorization_code refresh_token"
@@ -64,10 +61,12 @@ class MockClient(OAuthClientModel):
     client_secret_hash: str | None = dataclasses.field(
         default_factory=lambda: HASHER.hash(CLIENT_SECRET)
     )
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
-class MockAuthCode(OAuthAuthorizationCodeModel):
+class MockAuthCode:
     code: str
     client_id: str
     subject_id: str
@@ -82,7 +81,7 @@ class MockAuthCode(OAuthAuthorizationCodeModel):
 
 
 @dataclasses.dataclass
-class MockAccessToken(OAuthAccessTokenModel):
+class MockAccessToken:
     token_hash: str
     client_id: str
     subject_id: str
@@ -93,7 +92,7 @@ class MockAccessToken(OAuthAccessTokenModel):
 
 
 @dataclasses.dataclass
-class MockRefreshToken(OAuthRefreshTokenModel):
+class MockRefreshToken:
     token_hash: str
     client_id: str
     subject_id: str

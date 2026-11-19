@@ -5,6 +5,7 @@ from __future__ import annotations
 from neozen.core.oauth.models.base import (
     OAuthAccessTokenModel,
     OAuthAuthorizationCodeModel,
+    OAuthClientMethods,
     OAuthClientModel,
     OAuthGrantModel,
     OAuthRefreshTokenModel,
@@ -13,6 +14,7 @@ from neozen.core.oauth.models.base import (
 __all__ = [
     "OAuthAccessTokenModel",
     "OAuthAuthorizationCodeModel",
+    "OAuthClientMethods",
     "OAuthClientModel",
     "OAuthGrantModel",
     "OAuthRefreshTokenModel",

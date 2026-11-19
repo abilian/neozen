@@ -7,25 +7,24 @@ from datetime import datetime
 
 from neozen.core.oauth import (
     CodeChallengeMethod,
-    OAuthAccessTokenModel,
-    OAuthAuthorizationCodeModel,
-    OAuthClientModel,
-    OAuthRefreshTokenModel,
 )
+from neozen.core.oauth.models import OAuthClientMethods
 
 
 @dataclasses.dataclass
-class MockOAuthClient(OAuthClientModel):
+class MockOAuthClient(OAuthClientMethods):
     client_id: str
     allowed_grant_types: str = "authorization_code refresh_token client_credentials"
     allowed_scopes: str = "read write openid profile email"
     client_type: str = "public"
     client_secret_hash: str | None = None
     is_active: bool = True
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
-class MockOAuthAuthorizationCode(OAuthAuthorizationCodeModel):
+class MockOAuthAuthorizationCode:
     code: str
     client_id: str
     subject_id: str
@@ -40,7 +39,7 @@ class MockOAuthAuthorizationCode(OAuthAuthorizationCodeModel):
 
 
 @dataclasses.dataclass
-class MockOAuthAccessToken(OAuthAccessTokenModel):
+class MockOAuthAccessToken:
     token_hash: str
     client_id: str
     subject_id: str
@@ -51,7 +50,7 @@ class MockOAuthAccessToken(OAuthAccessTokenModel):
 
 
 @dataclasses.dataclass
-class MockOAuthRefreshToken(OAuthRefreshTokenModel):
+class MockOAuthRefreshToken:
     token_hash: str
     client_id: str
     subject_id: str

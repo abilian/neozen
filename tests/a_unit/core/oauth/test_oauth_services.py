@@ -14,10 +14,6 @@ from neozen.core.oauth import (
     ClientMismatchError,
     CodeChallengeMethod,
     InvalidClientError,
-    OAuthAccessTokenModel,
-    OAuthAuthorizationCodeModel,
-    OAuthClientModel,
-    OAuthRefreshTokenModel,
     PKCEVerificationFailedError,
     RedirectUriMismatchError,
     RefreshTokenExpiredError,
@@ -25,6 +21,7 @@ from neozen.core.oauth import (
     RefreshTokenRevokedError,
     ScopeExceedsGrantError,
 )
+from neozen.core.oauth.models import OAuthClientMethods
 from neozen.core.oauth.services import OAuthTokenService
 from tests.conftest import MockStorage
 
@@ -34,14 +31,16 @@ from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
-class MockOAuthClient(OAuthClientModel):
+class MockOAuthClient(OAuthClientMethods):
     client_id: str
     client_type: str = "confidential"
     allowed_grant_types: str = "authorization_code refresh_token"
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
-class MockOAuthAuthorizationCode(OAuthAuthorizationCodeModel):
+class MockOAuthAuthorizationCode:
     code: str
     client_id: str
     subject_id: str
@@ -56,7 +55,7 @@ class MockOAuthAuthorizationCode(OAuthAuthorizationCodeModel):
 
 
 @dataclasses.dataclass
-class MockOAuthAccessToken(OAuthAccessTokenModel):
+class MockOAuthAccessToken:
     token_hash: str
     client_id: str
     subject_id: str
@@ -67,7 +66,7 @@ class MockOAuthAccessToken(OAuthAccessTokenModel):
 
 
 @dataclasses.dataclass
-class MockOAuthRefreshToken(OAuthRefreshTokenModel):
+class MockOAuthRefreshToken:
     token_hash: str
     client_id: str
     subject_id: str

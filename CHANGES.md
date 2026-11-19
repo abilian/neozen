@@ -16,6 +16,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- The OAuth model types in `neozen.core.oauth.models` are read-only protocols, as the token stores' became in 0.10: `OAuthGrantModel`, `OAuthAuthorizationCodeModel`, `OAuthAccessTokenModel` and `OAuthRefreshTokenModel` were base classes nothing subclassed, so NeoZen's own SQL models, and a host's, didn't type-check against the OAuth services. A model of your own matches them by its attributes. `OAuthClientModel`'s methods (`is_scope_allowed` and the others) move to the `OAuthClientMethods` mixin, which NeoZen's `OAuthClient` uses; a client model of your own inherits it, or defines them
 - NeoZen's emails are translated: `NotificationService(locale="fr")` sends them in French, as does `MagicLinkConfig(locale="fr")` for the sign-in link (now the `magic_link_email` template), and each template takes `locale` and `translator`. Their text comes from the built-in catalog, which no template read before, so every email was in English. Some English wording changed slightly, and the HTML versions are plain paragraphs. The catalog's email keys changed (`email.greeting`, `email.link_expiry` and `email.ignore` are shared; `email.password_reset.greeting`, `.expiry`, `.ignore` and `email.otp.ignore` are gone)
 
 ### Fixed

@@ -1,4 +1,4 @@
-"""Base OAuth models for NeoZen."""
+"""What NeoZen reads of OAuth storage models: protocols."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import json
 import typing
 from datetime import datetime
 
-from neozen.core.models import NeoZenModel
 from neozen.core.oauth.types import CodeChallengeMethod
 
 
 class OAuthClientModel(typing.Protocol):
-    """Base model for OAuth client implementations.
+    """What NeoZen reads of an OAuth client.
+
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches. `OAuthClientMethods` gives a
+    model the methods from its fields.
 
     Attributes:
         client_id: Unique identifier for the client.
@@ -25,83 +28,178 @@ class OAuthClientModel(typing.Protocol):
         is_active: Whether the client is active.
         created_at: When the client was created.
         updated_at: When the client was last updated.
+        require_pkce: False lets a confidential client start the code flow
+            without PKCE, for relying parties that send none; a public
+            client always needs it.
+        backchannel_logout_uri: Where the client receives logout tokens
+            (OIDC Back-Channel Logout 1.0), None for a client that takes none.
     """
 
-    client_id: str
-    client_name: str
-    client_secret_hash: str | None
-    client_type: str  # "public" | "confidential"
-    redirect_uris: str  # JSON array
-    allowed_scopes: str  # Space-separated
-    allowed_grant_types: str  # Space-separated
-    token_endpoint_auth_method: str
-    is_active: bool
-    created_at: datetime
-    updated_at: datetime | None
-    # False lets a confidential client start the code flow without PKCE, for
-    # relying parties that send none; a public client always needs it.
-    require_pkce: bool = True
-    # Where the client receives logout tokens (OIDC Back-Channel Logout 1.0),
-    # None for a client that takes none.
-    backchannel_logout_uri: str | None = None
+    @property
+    def client_id(self) -> str: ...
 
-    def get_redirect_uris(self) -> list[str]:
+    @property
+    def client_name(self) -> str: ...
+
+    @property
+    def client_secret_hash(self) -> str | None: ...
+
+    @property
+    def client_type(self) -> str: ...
+
+    @property
+    def redirect_uris(self) -> str: ...
+
+    @property
+    def allowed_scopes(self) -> str: ...
+
+    @property
+    def allowed_grant_types(self) -> str: ...
+
+    @property
+    def token_endpoint_auth_method(self) -> str: ...
+
+    @property
+    def is_active(self) -> bool: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def updated_at(self) -> datetime | None: ...
+
+    @property
+    def require_pkce(self) -> bool: ...
+
+    @property
+    def backchannel_logout_uri(self) -> str | None: ...
+
+    def get_redirect_uris(self) -> list[str]: ...
+
+    def is_redirect_uri_allowed(self, uri: str) -> bool: ...
+
+    def is_scope_allowed(self, scope: str) -> bool: ...
+
+    def is_grant_type_allowed(self, grant_type: str) -> bool: ...
+
+    def is_public_client(self) -> bool: ...
+
+    def is_confidential_client(self) -> bool: ...
+
+
+class _ClientFields(typing.Protocol):
+    """The fields `OAuthClientMethods` reads."""
+
+    @property
+    def client_type(self) -> str: ...
+
+    @property
+    def redirect_uris(self) -> str: ...
+
+    @property
+    def allowed_scopes(self) -> str: ...
+
+    @property
+    def allowed_grant_types(self) -> str: ...
+
+
+class OAuthClientMethods:
+    """`OAuthClientModel`'s methods, from its fields: a mixin for models."""
+
+    def get_redirect_uris(self: _ClientFields) -> list[str]:
         """Parse and return the list of allowed redirect URIs."""
         if not self.redirect_uris:
             return []
         # Invalid JSON is a corrupt record: an error, not "no URI allowed".
         return json.loads(self.redirect_uris)
 
-    def is_redirect_uri_allowed(self, uri: str) -> bool:
+    def is_redirect_uri_allowed(self: _ClientFields, uri: str) -> bool:
         """Check if a redirect URI is allowed for this client."""
-        return uri in self.get_redirect_uris()
+        return uri in OAuthClientMethods.get_redirect_uris(self)
 
-    def is_scope_allowed(self, scope: str) -> bool:
-        """Check if a scope is allowed for this client."""
+    def is_scope_allowed(self: _ClientFields, scope: str) -> bool:
+        """Check if every scope in a space-separated list is allowed."""
         return set(scope.split()) <= set(self.allowed_scopes.split())
 
-    def is_grant_type_allowed(self, grant_type: str) -> bool:
+    def is_grant_type_allowed(self: _ClientFields, grant_type: str) -> bool:
         """Check if a grant type is allowed for this client."""
         return grant_type in self.allowed_grant_types.split()
 
-    def is_public_client(self) -> bool:
+    def is_public_client(self: _ClientFields) -> bool:
         """Check if this is a public client (no secret)."""
         return self.client_type == "public"
 
-    def is_confidential_client(self) -> bool:
+    def is_confidential_client(self: _ClientFields) -> bool:
         """Check if this is a confidential client (has secret)."""
         return self.client_type == "confidential"
 
 
-class OAuthGrantModel(NeoZenModel):
-    """Base model for OAuth grant implementations."""
+class OAuthGrantModel(typing.Protocol):
+    """What NeoZen reads of OAuth grant implementations.
 
-    client_id: str
-    subject_id: typing.Any
-    granted_at: datetime
-    scope: str
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
+    """
+
+    @property
+    def client_id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> typing.Any: ...
+
+    @property
+    def granted_at(self) -> datetime: ...
+
+    @property
+    def scope(self) -> str: ...
 
 
-class OAuthAuthorizationCodeModel(NeoZenModel):
-    """Base model for OAuth authorization code implementations."""
+class OAuthAuthorizationCodeModel(typing.Protocol):
+    """What NeoZen reads of OAuth authorization code implementations.
 
-    code: str
-    client_id: str
-    subject_id: typing.Any
-    expires_at: datetime
-    response_type: str
-    redirect_uri: str | None
-    scope: str
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
+    """
+
+    @property
+    def code(self) -> str: ...
+
+    @property
+    def client_id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> typing.Any: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def response_type(self) -> str: ...
+
+    @property
+    def redirect_uri(self) -> str | None: ...
+
+    @property
+    def scope(self) -> str: ...
+
     # None only for a client exempt from PKCE (`require_pkce` false).
-    code_challenge: str | None
-    code_challenge_method: CodeChallengeMethod | None
-    nonce: str | None  # OIDC: echoed in the ID token
+    @property
+    def code_challenge(self) -> str | None: ...
+
+    @property
+    def code_challenge_method(self) -> CodeChallengeMethod | None: ...
+
+    # OIDC: echoed in the ID token
+    @property
+    def nonce(self) -> str | None: ...
+
     # Set by the exchange; the row stays so a replay can be recognized.
-    used_at: datetime | None
+    @property
+    def used_at(self) -> datetime | None: ...
 
 
-class OAuthAccessTokenModel(NeoZenModel):
-    """Base model for OAuth access token implementations.
+class OAuthAccessTokenModel(typing.Protocol):
+    """What NeoZen reads of OAuth access token implementations.
 
     Access tokens are short-lived tokens used to access protected resources.
     They should be stored with their hash, not the plaintext token.
@@ -115,19 +213,34 @@ class OAuthAccessTokenModel(NeoZenModel):
         created_at: When the token was created.
         revoked_at: When the token was revoked (None if active).
 
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
     """
 
-    token_hash: str
-    client_id: str
-    subject_id: typing.Any
-    scope: str
-    expires_at: datetime
-    created_at: datetime
-    revoked_at: datetime | None
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def client_id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> typing.Any: ...
+
+    @property
+    def scope(self) -> str: ...
+
+    @property
+    def expires_at(self) -> datetime: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def revoked_at(self) -> datetime | None: ...
 
 
-class OAuthRefreshTokenModel(NeoZenModel):
-    """Base model for OAuth refresh token implementations.
+class OAuthRefreshTokenModel(typing.Protocol):
+    """What NeoZen reads of OAuth refresh token implementations.
 
     Refresh tokens are long-lived tokens used to obtain new access tokens.
     They should be stored with their hash, not the plaintext token.
@@ -142,21 +255,39 @@ class OAuthRefreshTokenModel(NeoZenModel):
         revoked_at: When the token was revoked (None if active).
         access_token_hash: Hash of the associated access token (optional).
 
+    Read-only, so a storage model whose columns are typed otherwise
+    (SQLAlchemy's ``Mapped``) still matches.
     """
 
-    token_hash: str
-    client_id: str
-    subject_id: typing.Any
-    scope: str
-    expires_at: datetime | None
-    created_at: datetime
-    revoked_at: datetime | None
-    access_token_hash: str | None
+    @property
+    def token_hash(self) -> str: ...
+
+    @property
+    def client_id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> typing.Any: ...
+
+    @property
+    def scope(self) -> str: ...
+
+    @property
+    def expires_at(self) -> datetime | None: ...
+
+    @property
+    def created_at(self) -> datetime: ...
+
+    @property
+    def revoked_at(self) -> datetime | None: ...
+
+    @property
+    def access_token_hash(self) -> str | None: ...
 
 
 __all__ = [
     "OAuthAccessTokenModel",
     "OAuthAuthorizationCodeModel",
+    "OAuthClientMethods",
     "OAuthClientModel",
     "OAuthGrantModel",
     "OAuthRefreshTokenModel",

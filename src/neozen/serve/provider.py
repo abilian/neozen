@@ -13,12 +13,11 @@ factor, no SCIM routes. Add them when a deployment needs them.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from typing import Any
 
 from litestar import Request, Response, Router, get, post
 from pwdlib import PasswordHash
-from sqlalchemy.ext.asyncio import AsyncEngine, async_scoped_session, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from neozen.admin.routes.auth import password_matches
 from neozen.admin.web import flash, redirect, render_template
@@ -26,7 +25,6 @@ from neozen.config.factory import NeoZenFactory
 from neozen.config.types import NeoZenConfig, OAuthServerConfig, SecurityConfig
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oidc import DefaultClaimsProvider
-from neozen.core.repository import ClaimingRepositoryProtocol, RepositoryProtocol
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage import DoesNotExist
@@ -95,32 +93,6 @@ def _signin_failed(request: Request, target: str, message: str) -> Response:
     return redirect(request, f"/signin?next={target}")
 
 
-@dataclass(frozen=True)
-class _Stores:
-    """The OAuth stores, typed as the core's repository protocols.
-
-    ken: with Any: the SQL OAuth models don't subclass the core OAuth base
-    classes the services' type variables are bound to (an API cleanup item).
-    """
-
-    clients: RepositoryProtocol[Any]
-    grants: RepositoryProtocol[Any]
-    codes: ClaimingRepositoryProtocol[Any]
-    access_tokens: RepositoryProtocol[Any]
-    refresh_tokens: ClaimingRepositoryProtocol[Any]
-
-    @classmethod
-    def on(cls, sessions: async_scoped_session) -> _Stores:
-        """The SQL stores, on the per-request session proxy."""
-        return cls(
-            OAuthClientRepository(session=sessions),
-            OAuthGrantRepository(session=sessions),
-            OAuthAuthorizationCodeRepository(session=sessions),
-            OAuthAccessTokenRepository(session=sessions),
-            OAuthRefreshTokenRepository(session=sessions),
-        )
-
-
 class _ActiveSubjects:
     """What `DefaultClaimsProvider` asks for: active subjects only."""
 
@@ -148,20 +120,24 @@ def provider_handlers(
     # Repositories built once, on a proxy giving each request its own session.
     sessions = request_sessions(session_factory)
     transaction = request_transaction(sessions)
-    stores = _Stores.on(sessions)
+    clients = OAuthClientRepository(session=sessions)
+    grants = OAuthGrantRepository(session=sessions)
+    codes = OAuthAuthorizationCodeRepository(session=sessions)
+    access_tokens = OAuthAccessTokenRepository(session=sessions)
+    refresh_tokens = OAuthRefreshTokenRepository(session=sessions)
     client_service = OAuthClientService(
-        stores.clients,
+        clients,
         PasswordHash.recommended(),
-        grant_repository=stores.grants,
-        authorization_code_repository=stores.codes,
-        access_token_repository=stores.access_tokens,
-        refresh_token_repository=stores.refresh_tokens,
+        grant_repository=grants,
+        authorization_code_repository=codes,
+        access_token_repository=access_tokens,
+        refresh_token_repository=refresh_tokens,
     )
     token_service = factory.create_oauth_token_service(
-        stores.clients,
-        stores.codes,
-        stores.access_tokens,
-        stores.refresh_tokens,
+        clients,
+        codes,
+        access_tokens,
+        refresh_tokens,
         subject_status=ActiveSubjects(session_factory),
     )
     load_subject = create_subject_loader(session_factory)
@@ -191,9 +167,7 @@ def provider_handlers(
     oauth = create_oauth_router(
         client_service,
         token_service,
-        factory.create_authorization_endpoint(
-            client_service, stores.grants, stores.codes
-        ),
+        factory.create_authorization_endpoint(client_service, grants, codes),
         transaction=transaction,
         get_current_subject=signed_in,
         login_url="/signin",

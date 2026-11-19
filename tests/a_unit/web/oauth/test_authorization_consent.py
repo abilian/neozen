@@ -11,9 +11,7 @@ from pwdlib import PasswordHash
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.models import (
-    OAuthAuthorizationCodeModel,
-    OAuthClientModel,
-    OAuthGrantModel,
+    OAuthClientMethods,
 )
 from neozen.web.oauth.authorization_endpoint import (
     AuthorizationEndpoint,
@@ -27,7 +25,7 @@ CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
 
 @dataclasses.dataclass
-class Client(OAuthClientModel):
+class Client(OAuthClientMethods):
     client_id: str
     client_name: str = "App"
     client_type: str = "confidential"
@@ -35,10 +33,12 @@ class Client(OAuthClientModel):
     allowed_scopes: str = "openid profile"
     allowed_grant_types: str = "authorization_code"
     is_active: bool = True
+    require_pkce: bool = True
+    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
-class Grant(OAuthGrantModel):
+class Grant:
     client_id: str
     subject_id: str
     granted_at: datetime
@@ -46,7 +46,7 @@ class Grant(OAuthGrantModel):
 
 
 @dataclasses.dataclass
-class AuthCode(OAuthAuthorizationCodeModel):
+class AuthCode:
     code: str
     client_id: str
     subject_id: str

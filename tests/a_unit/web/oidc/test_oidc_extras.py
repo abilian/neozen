@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from neozen.core.oauth.client_service import OAuthClientService
-from neozen.core.oauth.models import OAuthClientModel
+from neozen.core.oauth.models import OAuthClientMethods
 from neozen.core.oidc.id_token import IDTokenGenerator, IDTokenVerifier
 from neozen.core.oidc.keys import InMemoryKeyManager
 from neozen.web.oidc import (
@@ -31,7 +31,7 @@ from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
-class MockClient(OAuthClientModel):
+class MockClient(OAuthClientMethods):
     client_id: str
     client_name: str = ""
     client_secret_hash: str | None = None

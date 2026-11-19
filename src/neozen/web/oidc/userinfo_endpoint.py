@@ -6,15 +6,9 @@ access token with the `openid` scope.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from neozen.core.oauth.models import (
-        OAuthAccessTokenModel,
-        OAuthClientModel,
-        OAuthRefreshTokenModel,
-    )
-    from neozen.core.oauth.services import OAuthTokenService
     from neozen.core.oidc.claims import ClaimsProvider
 
 
@@ -60,6 +54,14 @@ class UserInfoError(Exception):
         return body, self.status_code, header
 
 
+class AccessTokenIntrospector(Protocol):
+    """What UserInfo needs of the token service: `OAuthTokenService` is one."""
+
+    async def introspect_access_token(self, token: str) -> dict[str, Any] | None:
+        """The token's introspection, None if unknown."""
+        ...
+
+
 class UserInfoEndpoint:
     """HTTP adapter for the OIDC UserInfo endpoint.
 
@@ -83,12 +85,7 @@ class UserInfoEndpoint:
 
     def __init__(
         self,
-        token_service: OAuthTokenService[
-            OAuthClientModel,
-            Any,
-            OAuthAccessTokenModel,
-            OAuthRefreshTokenModel,
-        ],
+        token_service: AccessTokenIntrospector,
         claims_provider: ClaimsProvider,
     ) -> None:
         self.token_service = token_service

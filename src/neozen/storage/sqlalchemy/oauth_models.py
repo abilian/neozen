@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
+from neozen.core.oauth.models import OAuthClientMethods
 from neozen.core.oauth.types import CodeChallengeMethod
 from neozen.storage.sqlalchemy.base import Base
 
 
-class OAuthClient(Base):
+class OAuthClient(OAuthClientMethods, Base):
     """SQLAlchemy model for OAuth clients.
 
     Attributes:
@@ -56,42 +56,6 @@ class OAuthClient(Base):
         Boolean, default=True, server_default=true(), nullable=False
     )
     backchannel_logout_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    def get_redirect_uris(self) -> list[str]:
-        """Get redirect URIs as a list."""
-        return json.loads(self.redirect_uris)
-
-    def get_allowed_scopes(self) -> set[str]:
-        """Get allowed scopes as a set."""
-        if not self.allowed_scopes:
-            return set()
-        return set(self.allowed_scopes.split())
-
-    def get_allowed_grant_types(self) -> set[str]:
-        """Get allowed grant types as a set."""
-        if not self.allowed_grant_types:
-            return set()
-        return set(self.allowed_grant_types.split())
-
-    def is_redirect_uri_allowed(self, uri: str) -> bool:
-        """Check if a redirect URI is allowed."""
-        return uri in self.get_redirect_uris()
-
-    def is_scope_allowed(self, scope: str) -> bool:
-        """Check if every scope in a space-separated list is allowed."""
-        return set(scope.split()) <= self.get_allowed_scopes()
-
-    def is_grant_type_allowed(self, grant_type: str) -> bool:
-        """Check if a grant type is allowed."""
-        return grant_type in self.get_allowed_grant_types()
-
-    def is_public_client(self) -> bool:
-        """Check if this is a public client."""
-        return self.client_type == "public"
-
-    def is_confidential_client(self) -> bool:
-        """Check if this is a confidential client."""
-        return self.client_type == "confidential"
 
 
 class OAuthGrant(Base):
