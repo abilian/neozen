@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.pool import NullPool
 
-from neozen.storage.sqlalchemy.base import Base, create_engine
+from neozen.storage.sqlalchemy.base import create_engine
+from neozen.storage.sqlalchemy.schema import prepare_schema
 from tests.database import empty_database_url
 
 
@@ -69,8 +70,9 @@ async def async_engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     opened it.
     """
     engine = create_engine(database_url, poolclass=NullPool)
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    # As the console and `neozen serve` do: every table, whichever model
+    # modules the tests so far happened to import.
+    await prepare_schema(engine)
     yield engine
     await engine.dispose()
 
