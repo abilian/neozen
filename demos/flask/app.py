@@ -93,8 +93,8 @@ DATA_DIR = Path(__file__).parent / "data"
 # The browser tests point NEOZEN_DEMO_DB at a database of their own.
 DB_PATH = Path(os.environ.get("NEOZEN_DEMO_DB", DATA_DIR / "neozen.db"))
 
-# Ensure data directory exists
-DATA_DIR.mkdir(exist_ok=True)
+# Ensure the database's directory exists
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__, template_folder=str(TEMPLATES_DIR))
 app.secret_key = "demo-secret-key-change-in-production"

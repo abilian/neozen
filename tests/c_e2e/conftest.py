@@ -5,11 +5,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from sqlalchemy.pool import NullPool
 
-from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.base import create_engine
+from neozen.storage.sqlalchemy.schema import prepare_schema
 
 # Add project root to path for demos package
 project_root = Path(__file__).parent.parent.parent
@@ -24,23 +24,16 @@ def create_test_database(db_path: str) -> tuple[AsyncEngine, async_sessionmaker]
     aiosqlite connection stays bound to the loop that opened it.
     """
     db_url = f"sqlite+aiosqlite:///{db_path}"
-    engine = create_async_engine(db_url, poolclass=NullPool)
+    # NeoZen's own engine: SQLite checks foreign keys, as the servers do.
+    engine = create_engine(db_url, poolclass=NullPool)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     return engine, session_factory
 
 
 async def init_test_database(engine: AsyncEngine) -> None:
-    """Initialize database tables."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
-
-@pytest.fixture
-def test_db_dir(tmp_path: Path) -> Path:
-    """Create a temporary directory for test databases."""
-    db_dir = tmp_path / "data"
-    db_dir.mkdir()
-    return db_dir
+    """The schema, as the applications build it: every table, whichever
+    model modules the tests so far happened to import."""
+    await prepare_schema(engine)
 
 
 def pytest_sessionfinish(session, exitstatus):

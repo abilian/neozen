@@ -35,13 +35,16 @@ def pytest_configure(config: pytest.Config) -> None:
     The configuration is looked for in `NEOZEN_CONFIG` and in
     `~/.config/neozen/`, and the database in `NEOZEN_DATABASE_URL`: from the
     developer's environment, a CLI test would run against their database.
-    Only the test database's own variable is kept. Here rather than in a
+    Only the test database's own variable is kept, and the demos' database
+    is a temporary file. Here rather than in a
     fixture, so session fixtures and the servers they start see it too.
     """
     for name in list(os.environ):
         if name.startswith("NEOZEN_") and name != "NEOZEN_TEST_DATABASE_URL":
             del os.environ[name]
     os.environ["HOME"] = tempfile.mkdtemp(prefix="neozen-tests-home-")
+    # The demos open their database at import: not in demos/*/data.
+    os.environ["NEOZEN_DEMO_DB"] = str(Path(os.environ["HOME"]) / "demo.db")
 
 
 # Quiet INFO-level lifecycle logs from `tortoise` and `databases`.
