@@ -116,6 +116,11 @@ async def login_user(
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
 
+    # The session this one replaces ends now, not at its expiry.
+    previous = session_token(request.scope, config.cookie_name)
+    if previous:
+        await config.revoke_session(previous)
+
     # Create session
     token = await config.create_session(
         subject_id=subject.id,

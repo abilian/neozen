@@ -82,3 +82,18 @@ async def test_an_account_named_like_an_address_key_is_still_cleared(
 
     attempt = _attempt(limiter, account="x:ip:y", ip="5.6.7.8")
     assert (await attempt.check()).remaining_attempts == MAX - 1
+
+
+@pytest.mark.anyio
+async def test_an_account_has_one_count_whatever_its_spelling(
+    limiter: RateLimiter,
+) -> None:
+    """On a case-insensitive lookup, each spelling got a count of its own."""
+    spellings = ["Alice@X.org", "alice@x.org", "ALICE@x.ORG"]
+    attempts = [
+        _attempt(limiter, account=spellings[n % 3], ip=f"10.0.0.{n}") for n in range(10)
+    ]
+
+    allowed = [(await attempt.check()).allowed for attempt in attempts]
+
+    assert allowed.count(True) == MAX

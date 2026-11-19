@@ -200,9 +200,11 @@ class _Sessions:
 
     def __init__(self) -> None:
         self.started: dict[str, datetime] = {}
+        self.issued = 0  # not len(started): a revoked token's name comes back
 
     async def create_session(self, subject_id: str, **_: Any) -> str:
-        token = f"token-{len(self.started)}"
+        self.issued += 1
+        token = f"token-{self.issued}"
         self.started[token] = datetime.now(UTC)
         return token
 
@@ -681,3 +683,23 @@ def test_an_api_route_answers_401_to_an_anonymous_visitor(decorator: Any) -> Non
         return "ok"
 
     assert app.test_client().get("/api").status_code == 401
+
+
+def test_signing_in_again_ends_the_session_it_replaces() -> None:
+    """The old token stayed valid until it expired."""
+    app = _app()
+    sessions = _Sessions()
+    NeoZen(app, session_service=sessions)
+
+    @app.route("/login")
+    def login():
+        login_user(_User("123"))
+        return ""
+
+    client = app.test_client()
+    client.get("/login")
+    first = client.get_cookie("neozen_session").value
+    client.get("/login")
+
+    assert first not in sessions.started
+    assert client.get_cookie("neozen_session").value in sessions.started

@@ -71,7 +71,7 @@ async def signin(request: Request) -> Response:
     attempt = SignInAttempt.start(
         request.app.state.login_limiter,
         get_client_ip(request.scope),
-        email.lower(),
+        email,
         action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:

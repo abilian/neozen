@@ -81,6 +81,12 @@ def login_user(subject: Subject, *, remember: bool = False) -> bool:
     ip_address = request.remote_addr
     user_agent = request.headers.get("User-Agent")
 
+    # The session this one replaces ends now, not at its expiry.
+    previous = request.cookies.get(neozen.cookie_name)
+    if previous:
+        with contextlib.suppress(SessionError):  # signed out already
+            run_sync(state.session_service.revoke_session_by_token(previous))
+
     # Create session token
     token = run_sync(
         state.session_service.create_session(

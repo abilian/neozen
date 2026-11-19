@@ -260,8 +260,9 @@ async def test_a_planted_session_cookie_is_not_adopted_at_sign_in(
     )
 
     assert victim.cookies["neozen_session"] != planted
+    # The session the sign-in replaced, the attacker's, ends with it.
     client.cookies.set("neozen_session", planted)
-    assert (await client.get("/api/me")).json()["email"] == "attacker@example.com"
+    assert (await client.get("/api/me")).status_code == 401
 
 
 @pytest.mark.anyio

@@ -17,6 +17,8 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- `login_user` on the three adapters revokes the session it replaces (the request's cookie, or its bearer token on Litestar), which stayed valid until it expired. Signing in again over a planted session ends it
+- `SignInAttempt` folds the account to lowercase: on a case-insensitive lookup, each spelling of an email had a count of its own
 - The TOTP factor's `subject_repository` needs `advance(obj, field, value)`. It was optional, and without it two requests bringing one code at the same moment both passed, silently; NeoZen's `SubjectRepository` has it. `AdvancingRepositoryProtocol`, which detected it, is gone
 - `neozen.toml`: an unknown section is an error, as an unknown key already was (`[oauthserver]` loaded as all defaults, and `config validate` said the file was valid); a number, string or list setting given a value of another type is an error naming the setting
 - `PasswordResetService`'s `subject_lookup` needs `get_by_id(subject_id)` besides `get_by_email`: completing a reset checks that the account is still active. A lookup of your own adds the method

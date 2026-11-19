@@ -127,7 +127,7 @@ async def login(request: Request, service: NamedDependency[AdminService]) -> Res
     attempt = SignInAttempt.start(
         request.app.state.login_limiter,
         get_client_ip(request.scope),
-        email.lower(),
+        email,
         action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:
@@ -184,7 +184,7 @@ async def change_password(
     attempt = SignInAttempt.start(
         request.app.state.login_limiter,
         get_client_ip(request.scope),
-        admin.email.lower(),
+        admin.email,
         action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:

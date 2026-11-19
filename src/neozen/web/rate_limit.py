@@ -71,11 +71,17 @@ class SignInAttempt:
         subject_id: str | None = None,
         action: str = "login",
     ) -> SignInAttempt:
-        """The attempt from `ip_address` on the account `subject_id`."""
+        """The attempt from `ip_address` on the account `subject_id`.
+
+        The account is folded to lowercase: it is usually the email typed,
+        and on a case-insensitive lookup each spelling would otherwise get
+        a count of its own.
+        """
+        account = subject_id.lower() if subject_id else None
         return cls(
             limiter,
             limiter.make_keys(ip_address, None, action),
-            limiter.make_keys(None, subject_id, action),
+            limiter.make_keys(None, account, action),
         )
 
     async def check(self) -> RateLimitResult:
