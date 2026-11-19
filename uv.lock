@@ -1882,7 +1882,7 @@ requires-dist = [
     { name = "jinja2", marker = "extra == 'demo'", specifier = ">=3.1.0" },
     { name = "ldap3", marker = "extra == 'ldap'", specifier = ">=2.9.1" },
     { name = "litestar", marker = "extra == 'demo'", specifier = ">=2.0.0" },
-    { name = "litestar", extras = ["standard"], specifier = ">=2.19.0" },
+    { name = "litestar", extras = ["standard"], specifier = ">=2.23.0" },
     { name = "neozen", extras = ["password", "postgres", "phone", "totp", "oauth-client", "webauthn", "oidc", "ldap", "sqlalchemy", "peewee", "tortoise", "databases", "flask", "starlette", "demo"], marker = "extra == 'all'" },
     { name = "peewee", marker = "extra == 'peewee'", specifier = ">=3.17.0" },
     { name = "phonenumbers", marker = "extra == 'phone'", specifier = ">=9.0.0" },

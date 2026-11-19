@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.auth import get_current_admin, require_power_to_grant
@@ -22,7 +23,9 @@ from neozen.admin.web import (
 
 
 @get("/groups")
-async def list_groups(request: Request, service: AdminService) -> Response:
+async def list_groups(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """List all groups."""
     search = request.query_params.get("search")
     groups = await service.list_groups(search=search)
@@ -38,7 +41,9 @@ def create_group_form(request: Request) -> Response:
 
 
 @post("/groups/create")
-async def create_group(request: Request, service: AdminService) -> Response:
+async def create_group(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Create a new group."""
     form_data = await request.form()
     name = form_data.get("name", "").strip()
@@ -60,7 +65,7 @@ async def create_group(request: Request, service: AdminService) -> Response:
 
 @get("/groups/{group_id:str}")
 async def group_detail(
-    request: Request, service: AdminService, group_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], group_id: FromPath[str]
 ) -> Response:
     """View group details."""
     tab = request.query_params.get("tab", "members")
@@ -90,7 +95,7 @@ async def group_detail(
 
 @post("/groups/{group_id:str}/members/add")
 async def add_group_member(
-    request: Request, service: AdminService, group_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], group_id: FromPath[str]
 ) -> Response:
     """Add a member to a group."""
     form_data = await request.form()
@@ -116,7 +121,7 @@ async def add_group_member(
 @post("/groups/{group_id:str}/members/{subject_id:str}/remove")
 async def remove_group_member(
     request: Request,
-    service: AdminService,
+    service: NamedDependency[AdminService],
     group_id: FromPath[str],
     subject_id: FromPath[str],
 ) -> Response:
@@ -132,7 +137,7 @@ async def remove_group_member(
 
 @post("/groups/{group_id:str}/roles/add")
 async def add_group_role(
-    request: Request, service: AdminService, group_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], group_id: FromPath[str]
 ) -> Response:
     """Add a role to a group."""
     form_data = await request.form()
@@ -158,7 +163,7 @@ async def add_group_role(
 @post("/groups/{group_id:str}/roles/{role_name:str}/remove")
 async def remove_group_role(
     request: Request,
-    service: AdminService,
+    service: NamedDependency[AdminService],
     group_id: FromPath[str],
     role_name: FromPath[str],
 ) -> Response:
@@ -175,7 +180,7 @@ async def remove_group_role(
 
 @post("/groups/{group_id:str}/delete")
 async def delete_group(
-    request: Request, service: AdminService, group_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], group_id: FromPath[str]
 ) -> Response:
     """Delete a group: with its roles, so only if the admin may grant them."""
     admin = get_current_admin(request)

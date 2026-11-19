@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from markupsafe import escape
 
 from neozen.admin.auth import superadmin_only
@@ -26,7 +27,9 @@ from neozen.storage import DoesNotExist
 
 
 @get("/permissions")
-async def permission_matrix(request: Request, service: AdminService) -> Response:
+async def permission_matrix(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Show the permission matrix view."""
     roles = await service.list_roles()
     permissions = await service.get_all_permissions()
@@ -48,7 +51,9 @@ async def permission_matrix(request: Request, service: AdminService) -> Response
 
 
 @post("/permissions/toggle", guards=[superadmin_only])
-async def toggle_permission(request: Request, service: AdminService) -> Response:
+async def toggle_permission(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Toggle a permission for a role (HTMX endpoint)."""
     form_data = await request.form()
     role_name = form_data.get("role_name", "").strip()
@@ -107,7 +112,9 @@ def role_builder_form(request: Request) -> Response:
 
 
 @post("/permissions/role-builder", guards=[superadmin_only])
-async def create_custom_role(request: Request, service: AdminService) -> Response:
+async def create_custom_role(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Create a custom role from the role builder."""
     form_data = await request.form()
     name = form_data.get("name", "").strip()
@@ -140,7 +147,9 @@ async def create_custom_role(request: Request, service: AdminService) -> Respons
 
 
 @get("/permissions/access-analyzer")
-async def access_analyzer(request: Request, service: AdminService) -> Response:
+async def access_analyzer(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Show the access analyzer page."""
     query_type = request.query_params.get("type")
     query_value = request.query_params.get("value", "").strip()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.services import AdminService
@@ -21,7 +22,9 @@ from neozen.admin.web import (
 
 
 @get("/organizations")
-async def list_organizations(request: Request, service: AdminService) -> Response:
+async def list_organizations(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """List all organizations."""
     search = request.query_params.get("search")
     organizations = await service.list_organizations(search=search)
@@ -39,7 +42,9 @@ def create_organization_form(request: Request) -> Response:
 
 
 @post("/organizations/create")
-async def create_organization(request: Request, service: AdminService) -> Response:
+async def create_organization(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Create a new organization."""
     form_data = await request.form()
     name = form_data.get("name", "").strip()
@@ -65,7 +70,7 @@ async def create_organization(request: Request, service: AdminService) -> Respon
 
 @get("/organizations/{org_id:str}")
 async def organization_detail(
-    request: Request, service: AdminService, org_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], org_id: FromPath[str]
 ) -> Response:
     """View organization details."""
     try:
@@ -89,7 +94,7 @@ async def organization_detail(
 
 @post("/organizations/{org_id:str}/update")
 async def update_organization(
-    request: Request, service: AdminService, org_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], org_id: FromPath[str]
 ) -> Response:
     """Update an organization."""
     form_data = await request.form()
@@ -111,7 +116,7 @@ async def update_organization(
 
 @post("/organizations/{org_id:str}/delete")
 async def delete_organization(
-    request: Request, service: AdminService, org_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], org_id: FromPath[str]
 ) -> Response:
     """Delete an organization."""
     try:

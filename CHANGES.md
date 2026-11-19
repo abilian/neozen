@@ -24,6 +24,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- NeoZen needs Litestar 2.23 or later: the admin console names its dependencies with `NamedDependency`, as Litestar 3 will require
 - The admin console, `neozen serve` and `NeoZenFactory` refuse a secret key shorter than 32 characters, with the same message. `neozen serve` only warned, and the console accepted any key. `ServeConfig.check_secret_key()` is removed
 - `create_admin_app()` without a config reads `security.secret_key` and `database.url` from `neozen.toml` too, as `neozen serve` does
 - Flask's `rate_limit` and Litestar's `RateLimitGuard` count failed sign-ins per client address and, on Flask, per account tried; a success doesn't count. The handler reports the outcome with `report_login`. Their default action is now `"login"`, and `RateLimitGuard` needs `NeoZenPlugin`, which records the outcome after the handler

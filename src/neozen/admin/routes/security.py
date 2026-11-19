@@ -6,6 +6,7 @@ import dataclasses
 
 from jinja2 import Environment
 from litestar import Request, Response, get
+from litestar.di import NamedDependency
 
 from neozen.admin.config import SESSION_MAX_AGE
 from neozen.admin.routes.auth import ADMIN_PASSWORD_POLICY
@@ -20,7 +21,9 @@ from neozen.admin.web import (
 
 
 @get("/security")
-async def security_dashboard(request: Request, service: AdminService) -> Response:
+async def security_dashboard(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Security dashboard with metrics and insights."""
 
     # Get audit stats
@@ -45,7 +48,9 @@ async def security_dashboard(request: Request, service: AdminService) -> Respons
 
 
 @get("/security/stats")
-async def security_stats(request: Request, service: AdminService) -> Response:
+async def security_stats(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """HTMX live-polling endpoint for the security dashboard counters.
 
     Returns just the security stats partial. The security dashboard

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from jinja2 import Environment
 from litestar import Request, Response, get
+from litestar.di import NamedDependency
 
 from neozen.admin.services import AdminService, UserListFilters
 from neozen.admin.web import (
@@ -16,7 +17,9 @@ from neozen.admin.web import (
 
 
 @get("/")
-async def dashboard(request: Request, service: AdminService) -> Response:
+async def dashboard(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Admin dashboard with statistics."""
     stats = await service.get_dashboard_stats()
     newest = await service.list_subjects_paginated(
@@ -43,7 +46,9 @@ async def dashboard(request: Request, service: AdminService) -> Response:
 
 
 @get("/dashboard/stats")
-async def dashboard_stats(request: Request, service: AdminService) -> Response:
+async def dashboard_stats(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """HTMX live-polling endpoint for the main dashboard counters.
 
     Returns just the dashboard stats partial. The dashboard polls

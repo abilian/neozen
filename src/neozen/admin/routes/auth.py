@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 import anyio.to_thread
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
@@ -98,7 +99,7 @@ async def login_page(request: Request) -> Response:
 
 
 @post("/login", exclude_from_auth=True)
-async def login(request: Request, service: AdminService) -> Response:
+async def login(request: Request, service: NamedDependency[AdminService]) -> Response:
     """Process login form."""
     form_data = await request.form()
     email = form_data.get("email", "").strip()
@@ -147,7 +148,9 @@ def change_password_page(request: Request) -> Response:
 
 
 @post("/account/password")
-async def change_password(request: Request, service: AdminService) -> Response:
+async def change_password(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Change the signed-in admin's password and end their other sessions."""
     form_data = await request.form()
     new_password = form_data.get("new_password", "")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.auth import superadmin_only
@@ -22,7 +23,9 @@ from neozen.admin.web import (
 
 
 @get("/roles")
-async def list_roles(request: Request, service: AdminService) -> Response:
+async def list_roles(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """List all roles."""
     roles = await service.list_roles()
     return render_template(request, "roles/list.html", {"roles": roles})
@@ -35,7 +38,9 @@ def create_role_form(request: Request) -> Response:
 
 
 @post("/roles/create", guards=[superadmin_only])
-async def create_role(request: Request, service: AdminService) -> Response:
+async def create_role(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Create a new role."""
     form_data = await request.form()
     name = form_data.get("name", "").strip()
@@ -63,7 +68,7 @@ async def create_role(request: Request, service: AdminService) -> Response:
 
 @get("/roles/{role_name:str}")
 async def role_detail(
-    request: Request, service: AdminService, role_name: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], role_name: FromPath[str]
 ) -> Response:
     """View role details."""
     try:
@@ -85,7 +90,7 @@ async def role_detail(
 
 @post("/roles/{role_name:str}/delete", guards=[superadmin_only])
 async def delete_role(
-    request: Request, service: AdminService, role_name: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], role_name: FromPath[str]
 ) -> Response:
     """Delete a role."""
     try:

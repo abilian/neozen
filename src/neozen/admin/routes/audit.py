@@ -6,6 +6,7 @@ import contextlib
 
 from jinja2 import Environment
 from litestar import Request, Response, get
+from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.services import AdminService
@@ -24,7 +25,7 @@ from neozen.storage import DoesNotExist
 
 @get("/audit")
 async def list_audit_logs(
-    request: Request, service: AdminService, page: Page = 1
+    request: Request, service: NamedDependency[AdminService], page: Page = 1
 ) -> Response:
     """List audit logs with filters."""
     # Parse query parameters
@@ -72,7 +73,9 @@ async def list_audit_logs(
 
 
 @get("/audit/tail")
-async def audit_log_tail(request: Request, service: AdminService) -> Response:
+async def audit_log_tail(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """HTMX live-tail endpoint for the audit log table.
 
     Returns just the audit log table partial. The audit list page polls
@@ -102,7 +105,7 @@ async def audit_log_tail(request: Request, service: AdminService) -> Response:
 
 @get("/audit/{entry_id:str}")
 async def audit_log_detail(
-    request: Request, service: AdminService, entry_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], entry_id: FromPath[str]
 ) -> Response:
     """View audit log entry details."""
     entry = await service.get_audit_log(entry_id)

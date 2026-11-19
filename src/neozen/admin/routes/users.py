@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from email_validator import EmailNotValidError, validate_email
 from litestar import Request, Response, get, post
+from litestar.di import NamedDependency
 from litestar.params import FromPath
 
 from neozen.admin.auth import (
@@ -38,7 +39,10 @@ from neozen.admin.web import (
 
 @get("/users")
 async def list_users(
-    request: Request, service: AdminService, page: Page = 1, per_page: PerPage = 50
+    request: Request,
+    service: NamedDependency[AdminService],
+    page: Page = 1,
+    per_page: PerPage = 50,
 ) -> Response:
     """List all users with search, filters, and pagination."""
     # Parse query parameters
@@ -85,7 +89,7 @@ async def list_users(
 
 @get("/users/{user_id:str}")
 async def user_detail(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """View user details with tabs."""
     tab = request.query_params.get("tab", "profile")
@@ -113,7 +117,7 @@ async def user_detail(
 
 @post("/users/{user_id:str}/activate")
 async def activate_user(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """Activate a user."""
     await require_power_over(service, get_current_admin(request), user_id)
@@ -128,7 +132,7 @@ async def activate_user(
 
 @post("/users/{user_id:str}/deactivate")
 async def deactivate_user(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """Deactivate a user."""
     await require_power_over(service, get_current_admin(request), user_id)
@@ -148,7 +152,9 @@ def create_user_form(request: Request) -> Response:
 
 
 @post("/users/create")
-async def create_user(request: Request, service: AdminService) -> Response:
+async def create_user(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Create a new user."""
     form_data = await request.form()
     email = form_data.get("email", "").strip()
@@ -177,7 +183,7 @@ async def create_user(request: Request, service: AdminService) -> Response:
 
 @post("/users/{user_id:str}/delete")
 async def delete_user(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """Delete a user."""
     await require_power_over(service, get_current_admin(request), user_id)
@@ -194,7 +200,7 @@ async def delete_user(
 
 @post("/users/{user_id:str}/revoke-sessions")
 async def revoke_user_sessions(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """Revoke all sessions for a user."""
     await require_power_over(service, get_current_admin(request), user_id)
@@ -209,7 +215,7 @@ async def revoke_user_sessions(
 
 @post("/users/{user_id:str}/roles/add")
 async def add_user_role(
-    request: Request, service: AdminService, user_id: FromPath[str]
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
 ) -> Response:
     """Add a role to a user."""
     form_data = await request.form()
@@ -236,7 +242,7 @@ async def add_user_role(
 @post("/users/{user_id:str}/roles/{role_name:str}/remove")
 async def remove_user_role(
     request: Request,
-    service: AdminService,
+    service: NamedDependency[AdminService],
     user_id: FromPath[str],
     role_name: FromPath[str],
 ) -> Response:
@@ -285,7 +291,9 @@ def _import_summary(result: BulkImportResult, *, dry_run: bool) -> tuple[str, st
 
 
 @post("/users/import")
-async def import_users(request: Request, service: AdminService) -> Response:
+async def import_users(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Process bulk user import from CSV via the bulk-ops module.
 
     Supports two modes via the form's `action` field:
@@ -336,7 +344,9 @@ async def import_users(request: Request, service: AdminService) -> Response:
 
 
 @get("/users/export")
-async def export_users(request: Request, service: AdminService) -> Response:
+async def export_users(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Export all subjects as CSV."""
     csv_text = await export_subjects_to_csv(service)
     await commit_audited(request, service)  # who took the user list, and when

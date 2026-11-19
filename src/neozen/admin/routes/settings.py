@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from litestar import Request, Response, get
+from litestar.di import NamedDependency
 from sqlalchemy.engine import make_url
 
 from neozen.admin.config import SESSION_MAX_AGE, AdminConfig
@@ -74,7 +75,9 @@ def settings(request: Request) -> Response:
 
 
 @get("/settings/identity-providers")
-async def identity_providers(request: Request, service: AdminService) -> Response:
+async def identity_providers(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Where subjects come from: the console's database."""
     return render_template(
         request,
@@ -107,7 +110,9 @@ def webhooks(request: Request) -> Response:
 
 
 @get("/settings/oauth-clients")
-async def oauth_clients(request: Request, service: AdminService) -> Response:
+async def oauth_clients(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """The registered OAuth clients and the OAuth server's settings."""
     return render_template(
         request,
@@ -135,7 +140,9 @@ def email_templates(request: Request) -> Response:
 
 
 @get("/settings/health")
-async def system_health(request: Request, service: AdminService) -> Response:
+async def system_health(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Versions, the database's response and schema, what it holds."""
     config: AdminConfig = request.app.state.config
     return render_template(
