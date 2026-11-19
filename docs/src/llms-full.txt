@@ -1103,6 +1103,8 @@ notifications = NotificationService(
 )
 ```
 
+Password reset, account recovery, magic links and email codes send an email only to accounts that exist, and answer the same either way. With a sender that talks to the mail server during the request, the answer comes later when the account exists, which tells it apart: give `NotificationService` a sender that puts the message on a queue (your task queue, or a background task), not one that sends it inline.
+
 Another language: add a catalog with the same keys as `neozen.core.i18n.builtin.EN_MESSAGES`, `builtin_translator.merge_catalog("de", Catalog({...}))`, or pass `translator=` your own.
 
 ## Email Change
