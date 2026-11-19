@@ -45,7 +45,7 @@
         </tr>
     </table>
 
-    {% if not role.is_system %}
+    {% if not role.is_system and current_admin.is_superadmin %}
     <div class="actions">
         <form method="post" action="roles/{{ role.name }}/delete" data-confirm="Are you sure you want to delete this role?">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">

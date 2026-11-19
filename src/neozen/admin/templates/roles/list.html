@@ -6,7 +6,9 @@
 <h1>Roles</h1>
 
 <p>
+    {% if current_admin.is_superadmin %}
     <a href="roles/create" role="button">Create Role</a>
+    {% endif %}
 </p>
 
 <table>

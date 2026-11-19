@@ -182,11 +182,6 @@
                     </dd>
                 </div>
             </dl>
-            <div class="mt-6">
-                <button type="button" class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50" disabled>
-                    Reset Password
-                </button>
-            </div>
         </div>
     </div>
 
@@ -217,13 +212,6 @@
                 </div>
                 {% endif %}
             </dl>
-            {% if user.totp_enabled %}
-            <div class="mt-6">
-                <button type="button" class="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 hover:bg-red-100" disabled>
-                    Disable MFA
-                </button>
-            </div>
-            {% endif %}
         </div>
     </div>
 </div>

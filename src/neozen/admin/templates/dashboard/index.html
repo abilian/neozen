@@ -140,6 +140,7 @@
                 <p class="truncate text-sm text-gray-500">Add a new user account</p>
             </div>
         </a>
+        {% if current_admin.is_superadmin %}
         <a href="roles/create" class="relative flex items-center space-x-3 rounded-lg border border-gray-300 bg-white px-6 py-5 shadow-sm hover:border-gray-400 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2">
             <div class="flex-shrink-0">
                 <svg class="h-10 w-10 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
@@ -152,6 +153,7 @@
                 <p class="truncate text-sm text-gray-500">Define a new role</p>
             </div>
         </a>
+        {% endif %}
         <a href="audit" class="relative flex items-center space-x-3 rounded-lg border border-gray-300 bg-white px-6 py-5 shadow-sm hover:border-gray-400 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:ring-offset-2">
             <div class="flex-shrink-0">
                 <svg class="h-10 w-10 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">

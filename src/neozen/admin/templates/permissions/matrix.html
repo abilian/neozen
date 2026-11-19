@@ -7,7 +7,9 @@
 {% block page_header %}
 {% call page_header("Permission Matrix", subtitle="View and manage role permissions", breadcrumbs=[{"label": "Permissions"}]) %}
     <div class="flex gap-2">
+        {% if current_admin.is_superadmin %}
         {{ button("Role Builder", variant="secondary", href="permissions/role-builder") }}
+        {% endif %}
         {{ button("Access Analyzer", variant="secondary", href="permissions/access-analyzer") }}
     </div>
 {% endcall %}
@@ -75,7 +77,9 @@
                         <td class="whitespace-nowrap px-3 py-4 text-center">
                             {% set has_permission = permission in matrix.get(role.name, []) %}
                             {% set has_wildcard = '*:*' in matrix.get(role.name, []) or (permission.split(':')[0] ~ ':*') in matrix.get(role.name, []) %}
-                            {% if role.is_system %}
+                            {# Read-only to whoever can't change it: a plain admin's
+                               toggle was refused, and the box stayed flipped. #}
+                            {% if role.is_system or not current_admin.is_superadmin %}
                                 {% if has_permission or has_wildcard %}
                                 <svg class="h-5 w-5 mx-auto text-green-500" viewBox="0 0 20 20" fill="currentColor">
                                     <path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd" />

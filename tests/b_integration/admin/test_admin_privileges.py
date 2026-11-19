@@ -251,3 +251,24 @@ def test_admin_cannot_join_a_group_whose_roles_they_could_not_grant(
         joined = portal.call(members, group)
     assert response.status_code == 403
     assert joined == []
+
+
+def test_a_plain_admin_sees_no_control_it_cannot_use(db_url: str) -> None:
+    """The matrix's checkboxes flipped, were refused, and stayed flipped."""
+    app = _app(db_url)
+    with admin_client(app) as client, client.portal() as portal:
+        portal.call(_billing_role, app)
+        matrix = client.get("/permissions")
+        roles = client.get("/roles")
+    assert (matrix.status_code, roles.status_code) == (200, 200)
+    assert 'hx-post="permissions/toggle"' not in matrix.text
+    assert "permissions/role-builder" not in matrix.text
+    assert 'href="roles/create"' not in roles.text
+
+
+def test_a_superadmin_keeps_the_controls(db_url: str) -> None:
+    app = _app(db_url)
+    with superadmin_client(app) as client, client.portal() as portal:
+        portal.call(_billing_role, app)
+        matrix = client.get("/permissions")
+    assert 'hx-post="permissions/toggle"' in matrix.text
