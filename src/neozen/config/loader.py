@@ -282,12 +282,38 @@ def _section[C: DataclassInstance](
             value = parse_duration(value)
         elif isinstance(value, list):
             value = tuple(value)
-        # "false" is truthy: a quoted boolean would turn a setting on.
-        elif hint is bool and not isinstance(value, bool):
-            msg = f"{f.name} in [{name}] must be true or false"
-            raise ConfigError(msg)
+        else:
+            _check_type(value, hint, f"{f.name} in [{name}]")
         values[f.name] = value
     return cls(**values)
+
+
+# What a TOML value must be for a field typed so; the others aren't checked.
+_EXPECTED: dict[Any, tuple[type | tuple[type, ...], str]] = {
+    # "false" is truthy: a quoted boolean would turn a setting on.
+    bool: (bool, "true or false"),
+    int: (int, "a whole number"),
+    float: ((int, float), "a number"),
+    str: (str, "a string"),
+}
+
+
+def _check_type(value: Any, hint: Any, where: str) -> None:
+    """Refuse a value of the wrong type, naming the setting.
+
+    A list setting given a string came out one letter per item, and a
+    number given as a string failed later, without saying which setting.
+    """
+    if typing.get_origin(hint) is tuple:
+        msg = f"{where} must be a list"
+        raise ConfigError(msg)
+    expected = _EXPECTED.get(hint)
+    if expected is None:
+        return
+    types, words = expected
+    if not isinstance(value, types) or (hint is not bool and isinstance(value, bool)):
+        msg = f"{where} must be {words}"
+        raise ConfigError(msg)
 
 
 def _oauth_provider(name: str, table: dict[str, Any]) -> OAuthProviderConfig:
@@ -311,6 +337,11 @@ def _build_config(data: dict[str, Any]) -> NeoZenConfig:
         NeoZenConfig instance.
 
     """
+    # A typo in a section's name must not leave all of it at its defaults.
+    sections = {f.name for f in dataclasses.fields(NeoZenConfig)}
+    if unknown := set(data) - sections:
+        msg = f"Unknown section: {', '.join(f'[{n}]' for n in sorted(unknown))}"
+        raise ConfigError(msg)
     simple = {
         "database": DatabaseConfig,
         "session": SessionConfig,

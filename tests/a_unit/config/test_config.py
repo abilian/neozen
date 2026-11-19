@@ -269,6 +269,15 @@ class TestSections:
             ("[oauth_server]\ntypo = 1\n", "[oauth_server]"),
             ("[email.smtp]\ntypo = 1\n", "[email.smtp]"),
             ("[oauth.providers.google]\nenabled = 'yes'\n", "[oauth.providers.google]"),
+            # A misspelled section loaded as all defaults.
+            ("[oauthserver]\nenabled = true\n", "[oauthserver]"),
+            # Wrong types: a string for a number failed later without
+            # naming the key, a string for a list came out letter by letter.
+            ("[password]\nmin_length = '12'\n", "min_length in [password]"),
+            (
+                "[oauth.providers.google]\nscopes = 'openid email'\n",
+                "scopes in [oauth.providers.google]",
+            ),
         ],
     )
     def test_errors_name_the_toml_section(

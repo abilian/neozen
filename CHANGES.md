@@ -17,6 +17,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- `neozen.toml`: an unknown section is an error, as an unknown key already was (`[oauthserver]` loaded as all defaults, and `config validate` said the file was valid); a number, string or list setting given a value of another type is an error naming the setting
 - `PasswordResetService`'s `subject_lookup` needs `get_by_id(subject_id)` besides `get_by_email`: completing a reset checks that the account is still active. A lookup of your own adds the method
 - `RoleService` is generic over its role and assignment models (`RoleService[Role, RoleAssignment]`), and `RoleModelProtocol` and `RoleAssignmentModelProtocol` are read-only: NeoZen's SQL repositories, and a host's, type-check against it without silencers. Its methods return the repository's own model
 - The OAuth model types in `neozen.core.oauth.models` are read-only protocols, as the token stores' became in 0.10: `OAuthGrantModel`, `OAuthAuthorizationCodeModel`, `OAuthAccessTokenModel` and `OAuthRefreshTokenModel` were base classes nothing subclassed, so NeoZen's own SQL models, and a host's, didn't type-check against the OAuth services. A model of your own matches them by its attributes. `OAuthClientModel`'s methods (`is_scope_allowed` and the others) move to the `OAuthClientMethods` mixin, which NeoZen's `OAuthClient` uses; a client model of your own inherits it, or defines them
