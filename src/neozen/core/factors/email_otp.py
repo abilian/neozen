@@ -42,6 +42,7 @@ class EmailOTPConfig:
         max_attempts: Wrong guesses a code allows; after that it fails
             until it expires, still counting as pending.
         app_name: Name shown in the email.
+        locale: The language of the email ("en", "fr").
     """
 
     code_length: int = 6
@@ -50,6 +51,7 @@ class EmailOTPConfig:
     rate_limit_window: timedelta = timedelta(hours=1)
     max_attempts: int = 5
     app_name: str = "NeoZen"
+    locale: str = "en"
 
 
 class EmailOTPCode(Protocol):
@@ -102,7 +104,11 @@ class EmailOTPCodeRepository(Protocol):
         ...
 
     async def count_pending(self, subject_id: str, since: datetime) -> int:
-        """Count the subject's unused codes created since `since`."""
+        """Count the subject's unused codes created since `since`.
+
+        Expired ones too: otherwise each expiry makes room for another
+        email, and the limit on requests is not one.
+        """
         ...
 
     async def invalidate_all(self, subject_id: str) -> int: ...
@@ -228,6 +234,7 @@ class EmailOTPFactor:
             code=code,
             lifetime=self.config.code_lifetime,
             app_name=self.config.app_name,
+            locale=self.config.locale,
         )
         await self.email_sender.send(message)
 
