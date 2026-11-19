@@ -51,6 +51,7 @@ from neozen.web.oauth.http import (
     in_transaction,
     introspection_reply,
     oauth_endpoints,
+    one_value_each,
     revocation_reply,
     token_reply,
 )
@@ -82,7 +83,9 @@ def _form_handler(
 
     @post(path, exclude_from_csrf=True)
     async def handler(request: Request) -> Response:
-        form = await request.form()
+        form = one_value_each((await request.form()).multi_items())
+        if isinstance(form, HttpReply):
+            return _response(form)
         auth = request.headers.get("Authorization")
         return _response(await reply(endpoints, form, auth))
 
@@ -115,7 +118,9 @@ def _create_authorize_handler(
     @get("/authorize")
     async def authorize_handler(request: Request) -> Response:
         """OAuth 2.1 Authorization Endpoint."""
-        payload = dict(request.query_params)
+        payload = one_value_each(request.query_params.multi_items())
+        if isinstance(payload, HttpReply):
+            return _response(payload)
         subject = await current_subject(get_current_subject, request)
         response = await in_transaction(
             transaction,
@@ -152,10 +157,12 @@ def _create_authorize_consent_handler(
         subject = await current_subject(get_current_subject, request)
         if not subject:
             return _response(NOT_SIGNED_IN)
-        form = await request.form()
+        form = one_value_each((await request.form()).multi_items())
+        if isinstance(form, HttpReply):
+            return _response(form)
         response = await in_transaction(
             transaction,
-            lambda: authorization_endpoint.handle_consent(dict(form), subject),
+            lambda: authorization_endpoint.handle_consent(form, subject),
         )
         match authorize_outcome(response):
             case str(url):

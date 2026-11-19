@@ -182,6 +182,27 @@ async def test_issued_token_is_committed(framework: str, engine: AsyncEngine) ->
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_a_repeated_parameter_is_refused(
+    framework: str, engine: AsyncEngine
+) -> None:
+    """RFC 6749 §3.2; the frameworks kept the first value, or the last."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+
+    async with _http(framework, _app(framework, factory)) as http:
+        reply = await http.post(
+            "/oauth/token",
+            content="grant_type=client_credentials&scope=read&scope=write",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            auth=(client_id, secret),
+        )
+
+    assert reply.status_code == 400
+    assert reply.json()["error"] == "invalid_request"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
 async def test_concurrent_requests_get_their_own_session(
     framework: str, engine: AsyncEngine
 ) -> None:

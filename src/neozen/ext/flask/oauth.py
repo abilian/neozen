@@ -63,6 +63,7 @@ from neozen.web.oauth.http import (
     in_transaction,
     introspection_reply,
     oauth_endpoints,
+    one_value_each,
     revocation_reply,
     token_reply,
 )
@@ -89,8 +90,11 @@ def _form_handler(reply: FormReply, endpoints: OAuthEndpoints) -> typing.Callabl
     """A token, introspection or revocation view: the form, then `reply`."""
 
     def view() -> ResponseValue:
+        form = one_value_each(request.form.items(multi=True))
+        if isinstance(form, HttpReply):
+            return _response(form)
         auth = request.headers.get("Authorization")
-        return _response(run_sync(reply(endpoints, request.form, auth)))
+        return _response(run_sync(reply(endpoints, form, auth)))
 
     return view
 
@@ -133,7 +137,9 @@ def _create_authorize_handler(
 
     def authorize() -> ResponseValue:
         """OAuth 2.1 Authorization Endpoint."""
-        payload = dict(request.args)
+        payload = one_value_each(request.args.items(multi=True))
+        if isinstance(payload, HttpReply):
+            return _response(payload)
         subject = _signed_in(get_current_subject)
         response = run_sync(
             in_transaction(
@@ -173,7 +179,9 @@ def _create_authorize_consent_handler(
         subject = _signed_in(get_current_subject)
         if not subject:
             return _response(NOT_SIGNED_IN)
-        form = dict(request.form)
+        form = one_value_each(request.form.items(multi=True))
+        if isinstance(form, HttpReply):
+            return _response(form)
         response = run_sync(
             in_transaction(
                 transaction,

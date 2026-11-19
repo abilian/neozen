@@ -28,7 +28,7 @@ from neozen.web.oauth.utils import (
 )
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping
+    from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from neozen.core.oauth.client_service import OAuthClientService
@@ -126,6 +126,29 @@ def client_credentials(
     if client_id:
         return client_id, client_secret
     return _text(form.get("client_id")), _text(form.get("client_secret"))
+
+
+def one_value_each(
+    pairs: Iterable[tuple[str, typing.Any]],
+) -> dict[str, typing.Any] | HttpReply:
+    """The request's parameters, or `invalid_request` if one repeats.
+
+    RFC 6749 §3.1 and §3.2: a parameter must not be sent more than once.
+    The frameworks would otherwise keep the first or the last, each its own.
+    """
+    fields: dict[str, typing.Any] = {}
+    for name, value in pairs:
+        if name in fields:
+            return HttpReply(
+                400,
+                {
+                    "error": "invalid_request",
+                    "error_description": f"{name} is given more than once.",
+                },
+                NO_STORE_HEADERS,
+            )
+        fields[name] = value
+    return fields
 
 
 def _text(value: typing.Any) -> str | None:
@@ -294,6 +317,7 @@ __all__ = [
     "in_transaction",
     "introspection_reply",
     "oauth_endpoints",
+    "one_value_each",
     "revocation_reply",
     "token_reply",
 ]

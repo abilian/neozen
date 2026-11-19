@@ -25,6 +25,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The OAuth endpoints refuse a request that repeats a parameter (`invalid_request`, RFC 6749 §3.1 and §3.2), on every adapter: Flask kept the first value, Starlette and Litestar the last
 - The Flask extension takes `cookie_path` and `cookie_domain` (`NEOZEN_COOKIE_PATH`, `NEOZEN_COOKIE_DOMAIN`), as the Starlette and Litestar adapters do, and clears the cookie on the same path and domain at sign-out. It had neither, so a Flask app couldn't share its sign-in across subdomains
 - The discovery document no longer lists the `auth_time` claim, which no ID token carries, nor the `offline_access` scope, which nothing handles
 - `SessionServiceFactory` and `session_service()` take `max_sessions_per_subject`, as the configuration reference said; `1` ends a subject's previous session when it signs in again. They dropped it, so the adapters' sessions had no limit
