@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_plus
 
@@ -105,49 +104,7 @@ def parse_basic_auth(header: str | None) -> tuple[str | None, str | None]:
         return None, None
 
 
-@dataclass(frozen=True)
-class ClientCredentials:
-    """OAuth client credentials extracted from request."""
-
-    client_id: str | None
-    client_secret: str | None
-
-    @classmethod
-    def from_auth_header(cls, header: str | None) -> ClientCredentials:
-        """Extract credentials from Authorization header."""
-        client_id, client_secret = parse_basic_auth(header)
-        return cls(client_id=client_id, client_secret=client_secret)
-
-    def with_fallback(
-        self,
-        client_id: str | None,
-        client_secret: str | None,
-    ) -> ClientCredentials:
-        """Return credentials with fallback values if current are None."""
-        return ClientCredentials(
-            client_id=self.client_id or client_id,
-            client_secret=self.client_secret or client_secret,
-        )
-
-
-@dataclass(frozen=True)
-class OAuthErrorResponse:
-    """Standard OAuth error response."""
-
-    error: str
-    error_description: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary for JSON serialization."""
-        result: dict[str, Any] = {"error": self.error}
-        if self.error_description:
-            result["error_description"] = self.error_description
-        return result
-
-
 __all__ = [
-    "ClientCredentials",
-    "OAuthErrorResponse",
     "invalid_parameter",
     "parse_basic_auth",
     "parse_request",

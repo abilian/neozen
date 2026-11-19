@@ -28,6 +28,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Removed
 
+- `ClientCredentials` and `OAuthErrorResponse` in `neozen.web.oauth`: unused, and `ClientCredentials.with_fallback` combined a Basic-auth id with a form secret, which RFC 6749 §2.3 forbids and `client_credentials()` refuses
 - `RolePolicy`: listed before a DENY policy in a chain, a role's ALLOW won, against the rule that a DENY overrides any role; `has_permission` checks the roles itself, after the policies
 - `neozen.toml`'s `password.hibp_threshold`, `webauthn.authenticator_attachment` and `webauthn.resident_key`: validated, applied nowhere
 - Litestar's `login_required(scopes=)` and `LoginRequiredGuard(scopes=)`: the parameter did nothing. `roles_required` and `permissions_required` check what a subject may do
