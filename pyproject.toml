@@ -141,6 +141,8 @@ dev = [
     "flask[async]>=3.0.0",
     "uvicorn>=0.30.0",
     "httpx>=0.28.0",
+    # starlette.testclient's client from Starlette 1.10 on
+    "httpx2>=2.16",
     "jinja2>=3.1.0",
     "itsdangerous>=2.0.0",
     "python-multipart>=0.0.21",
@@ -163,6 +165,9 @@ dev = [
 ]
 playwright = [
     "pytest-playwright>=0.7.0",
+    # Its base_url fixture; pytest-playwright 0.10's fallback is one pytest 9.2
+    # deprecates.
+    "pytest-base-url>=2.1",
 ]
 
 #
@@ -183,6 +188,9 @@ markers = [
 filterwarnings = [
     # ldap3 (unmaintained) imports names pyasn1 deprecated.
     "ignore:(tagMap|typeMap) is deprecated:DeprecationWarning:ldap3",
+    # Advanced Alchemy 1.12, the latest, still decorates its mixins with
+    # declarative_mixin, a no-op since SQLAlchemy 2.1.
+    "ignore:The declarative_mixin decorator:sqlalchemy.exc.SADeprecationWarning:advanced_alchemy",
 ]
 
 [tool.mypy]
