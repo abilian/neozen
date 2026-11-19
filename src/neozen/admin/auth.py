@@ -141,10 +141,6 @@ class RotatingSessionConfig(ServerSideSessionConfig):
     _backend_class = RotatingSessionBackend
 
 
-# Session key for storing impersonation state
-IMPERSONATION_KEY = "impersonating_user"
-
-
 def get_current_admin(request: Request) -> AdminUser | None:
     """The admin that `AdminAuthMiddleware` verified for this request.
 
@@ -175,46 +171,6 @@ def clear_current_admin(request: Request) -> None:
         request: The request object
     """
     request.session.pop(ADMIN_SESSION_KEY, None)
-    request.session.pop(IMPERSONATION_KEY, None)
-
-
-def start_impersonation(
-    request: Request, user_id: str, user_email: str, user_name: str | None = None
-) -> None:
-    """Start impersonating a user.
-
-    Args:
-        request: The request object
-        user_id: ID of the user to impersonate
-        user_email: Email of the user to impersonate
-        user_name: Optional name of the user
-    """
-    request.session[IMPERSONATION_KEY] = {
-        "user_id": user_id,
-        "user_email": user_email,
-        "user_name": user_name or user_email,
-    }
-
-
-def stop_impersonation(request: Request) -> None:
-    """Stop impersonating a user.
-
-    Args:
-        request: The request object
-    """
-    request.session.pop(IMPERSONATION_KEY, None)
-
-
-def get_impersonation(request: Request) -> dict[str, str] | None:
-    """Get current impersonation state.
-
-    Args:
-        request: The request object
-
-    Returns:
-        Dict with user_id, user_email, user_name if impersonating, None otherwise
-    """
-    return request.session.get(IMPERSONATION_KEY)
 
 
 def redirect_to_login() -> Response:
@@ -369,7 +325,6 @@ __all__ = [
     "admin_role_for",
     "clear_current_admin",
     "get_current_admin",
-    "get_impersonation",
     "password_stamp",
     "redirect_to_login",
     "redirect_to_login_handler",
@@ -379,7 +334,5 @@ __all__ = [
     "require_superadmin",
     "require_superadmin_for_role",
     "set_current_admin",
-    "start_impersonation",
-    "stop_impersonation",
     "superadmin_only",
 ]

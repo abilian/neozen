@@ -12,7 +12,6 @@ from neozen.admin.app import SECURITY_HEADERS, create_admin_app
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 from neozen.admin.web import TEMPLATES_DIR
-from neozen.core.audit.types import AuditActions
 
 from .conftest import BASE_URL, SECRET_KEY, superadmin_client
 
@@ -73,33 +72,6 @@ def test_bad_pagination_is_a_client_error(query: str, db_url: str) -> None:
 def test_audit_page_must_be_a_number(db_url: str) -> None:
     with superadmin_client(_app(db_url)) as client:
         assert client.get("/audit?page=x").status_code == 400
-
-
-def test_impersonation_is_audited(db_url: str) -> None:
-    app = _app(db_url)
-    admin = superadmin_client(app)
-
-    async def create_target() -> str:
-        async with app.state.session_factory() as session:
-            subject = await AdminService(session).create_subject(email="u@x.org")
-            await session.commit()
-            return subject.id
-
-    async def audit_entries() -> list[tuple[str, str | None, str | None]]:
-        async with app.state.session_factory() as session:
-            logs = await AdminService(session).list_audit_logs(event_type="admin")
-            return [(e.action, e.actor_id, e.subject_id) for e in logs]
-
-    with admin as client, client.portal() as portal:
-        target = portal.call(create_target)
-        client.post(f"/users/{target}/impersonate")
-        client.post("/stop-impersonation")
-        entries = portal.call(audit_entries)
-
-    assert sorted(entries) == [
-        (AuditActions.ADMIN_IMPERSONATE, admin.subject_id, target),
-        (AuditActions.ADMIN_IMPERSONATE_END, admin.subject_id, target),
-    ]
 
 
 def test_detail_pages_render_and_writes_commit(db_url: str) -> None:

@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from neozen.admin.auth import (
     get_current_admin,
-    get_impersonation,
 )
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
@@ -60,7 +59,6 @@ def render_template(
     ctx["messages"] = request.session.pop("messages", [])
     ctx["request"] = request
     ctx["current_admin"] = get_current_admin(request)
-    ctx["impersonation"] = get_impersonation(request)
     ctx["csrf_token"] = csrf_token({"request": request})
     ctx["asset_version"] = asset_version()
     content = templates.get_template(template_name).render(**ctx)

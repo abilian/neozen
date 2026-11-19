@@ -8,13 +8,10 @@ from litestar.params import FromPath
 
 from neozen.admin.auth import (
     get_current_admin,
-    get_impersonation,
     require_power_over,
     require_power_to_grant,
     require_superadmin,
     require_superadmin_for_role,
-    start_impersonation,
-    stop_impersonation,
 )
 from neozen.admin.bulk import (
     BulkImportResult,
@@ -33,8 +30,6 @@ from neozen.admin.web import (
     redirect,
     render_template,
 )
-from neozen.core.audit.types import AuditActions
-from neozen.ext.litestar.rate_limit import get_client_ip
 
 # -----------------------------------------------------------------------------
 # User Management (formerly Subject Management)
@@ -354,54 +349,6 @@ async def export_users(request: Request, service: AdminService) -> Response:
             "Cache-Control": "no-store",
         },
     )
-
-
-@post("/users/{user_id:str}/impersonate")
-async def impersonate_user(
-    request: Request, service: AdminService, user_id: FromPath[str]
-) -> Response:
-    """Start impersonating a user."""
-    admin = get_current_admin(request)
-    if not admin or not admin.is_superadmin:
-        flash(request, "Only superadmins can impersonate users.", "error")
-        return redirect(f"/users/{user_id}")
-
-    try:
-        user = await service.get_subject(user_id)
-        await service.record_admin_action(
-            action=AuditActions.ADMIN_IMPERSONATE,
-            actor_id=admin.id,
-            subject_id=user.id,
-            ip_address=get_client_ip(request.scope),
-        )
-        await service.commit()
-        start_impersonation(request, user.id, user.email, user.username)
-        flash(
-            request,
-            f"Now impersonating {user.email}. Click 'Stop Impersonation' to return.",
-            "success",
-        )
-    except ADMIN_ERRORS as e:
-        flash(request, f"Error starting impersonation: {describe_error(e)}", "error")
-    return redirect(f"/users/{user_id}")
-
-
-@post("/stop-impersonation")
-async def end_impersonation(request: Request, service: AdminService) -> Response:
-    """Stop impersonating a user."""
-    impersonation = get_impersonation(request)
-    admin = get_current_admin(request)
-    if impersonation and admin:
-        await service.record_admin_action(
-            action=AuditActions.ADMIN_IMPERSONATE_END,
-            actor_id=admin.id,
-            subject_id=impersonation["user_id"],
-            ip_address=get_client_ip(request.scope),
-        )
-        await service.commit()
-    stop_impersonation(request)
-    flash(request, "Stopped impersonation.", "success")
-    return redirect("/")
 
 
 # Legacy routes for backwards compatibility

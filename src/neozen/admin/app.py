@@ -102,9 +102,7 @@ from neozen.admin.routes.users import (
     create_user_form,
     deactivate_user,
     delete_user,
-    end_impersonation,
     export_users,
-    impersonate_user,
     import_users,
     import_users_form,
     list_subjects,
@@ -160,8 +158,6 @@ ROUTE_HANDLERS: list[Any] = [
     revoke_user_sessions,
     add_user_role,
     remove_user_role,
-    impersonate_user,
-    end_impersonation,
     list_subjects,  # Legacy redirect
     # Roles
     list_roles,

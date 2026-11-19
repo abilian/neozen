@@ -13,18 +13,6 @@
     breadcrumbs=[{"label": "Users", "href": "/users"}, {"label": user.email or "User"}]
 ) %}
     <div class="flex gap-2">
-        {% if current_admin and current_admin.is_superadmin %}
-        <form action="/users/{{ user.id }}/impersonate" method="POST" class="inline">
-            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
-            <button type="submit"
-                    class="inline-flex items-center rounded-md bg-yellow-500 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-yellow-400">
-                <svg class="-ml-0.5 mr-1.5 h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path d="M10 8a3 3 0 100-6 3 3 0 000 6zM3.465 14.493a1.23 1.23 0 00.41 1.412A9.957 9.957 0 0010 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 00-13.074.003z" />
-                </svg>
-                Impersonate
-            </button>
-        </form>
-        {% endif %}
         {% if user.is_active %}
         <button type="button"
                 @click="$dispatch('open-confirm-deactivate', { action: '/users/{{ user.id }}/deactivate' })"
