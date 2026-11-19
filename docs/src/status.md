@@ -36,7 +36,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Roles assigned to groups | The admin console assigns them and counts them in its permission views; `has_permission` and the guards ignore them |
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
 | `neozen.toml` | `neozen serve` reads `database`, `security.secret_key` and `session.cookie_secure`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
-| PostgreSQL | The integration tests that use the database fixtures can run on PostgreSQL (`NEOZEN_TEST_DATABASE_URL`, or `make test-postgres-docker`). The other tests, and CI, use SQLite |
+| PostgreSQL | The integration tests that use the database fixtures run on PostgreSQL in CI, and locally with `NEOZEN_TEST_DATABASE_URL` or `make test-postgres-docker`. The other tests use SQLite |
 | MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
 
 ## Sketch

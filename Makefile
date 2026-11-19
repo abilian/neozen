@@ -25,8 +25,10 @@ assets:
 	cd frontend && npm ci && npm run build
 
 # A project name per run, so that several runs on one Docker host don't
-# share a database. CI adds compose files through DOCKER_TESTS_EXTRA.
-DOCKER_TESTS = docker-compose -p neozen-tests-$$$$ \
+# share a database. CI adds compose files through DOCKER_TESTS_EXTRA, and
+# runs Compose as a Docker plugin (DOCKER_COMPOSE="docker compose").
+DOCKER_COMPOSE ?= docker-compose
+DOCKER_TESTS = $(DOCKER_COMPOSE) -p neozen-tests-$$$$ \
 	-f tests/docker/compose.yaml $(DOCKER_TESTS_EXTRA)
 
 ## Run the integration tests against PostgreSQL or MariaDB, all in Docker

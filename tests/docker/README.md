@@ -9,6 +9,8 @@ make test-mariadb-docker
 
 The code is copied into the image (not bind-mounted), so it also works with a remote Docker context.
 
+CI (`.builds/alpine.yml`) runs the PostgreSQL target with `compose.host-network.yaml` added, which puts every container on the host network: creating a Docker network hangs on builds.sr.ht. The databases then use the host's ports 5432 and 3306. The Makefile runs `docker-compose`; with Compose as a Docker plugin, pass `DOCKER_COMPOSE="docker compose"`.
+
 To run a subset of the tests (use `tests-mariadb` for MariaDB):
 
 ```bash

@@ -1,0 +1,21 @@
+# Override for CI (.builds/alpine.yml): on the builds.sr.ht VM, creating a
+# Docker network hangs, so every container, and the image build, uses the
+# host network instead. The databases then listen on the host's 5432 and
+# 3306 ports.
+services:
+  postgresql:
+    network_mode: host
+  mariadb:
+    network_mode: host
+  tests-postgres:
+    build:
+      network: host
+    network_mode: host
+    environment:
+      NEOZEN_TEST_DATABASE_URL: postgresql+asyncpg://neozen:neozen@127.0.0.1/neozen_test
+  tests-mariadb:
+    build:
+      network: host
+    network_mode: host
+    environment:
+      NEOZEN_TEST_DATABASE_URL: mysql+aiomysql://neozen:neozen@127.0.0.1/neozen_test?charset=utf8mb4

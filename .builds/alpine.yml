@@ -3,6 +3,10 @@ packages:
   - uv
   - gcc
   - python3-dev
+  # The PostgreSQL tests (tests/docker/)
+  - docker
+  - docker-cli-compose
+  - make
 
 secrets:
   - b88a4c2c-944c-42a6-9fbb-7483049c458a
@@ -14,6 +18,9 @@ tasks:
       cd neozen*
       # Playwright has no musl wheels; browser tests run on Ubuntu.
       uv sync --no-group playwright
+      # Each task is a new login, so the group applies from the next task on.
+      sudo addgroup build docker
+      sudo service docker start
   - test: |
       cd neozen*
       uv run --no-group playwright pytest -q --tb=short
@@ -21,3 +28,9 @@ tasks:
       cd neozen*
       uv run --no-group playwright ruff check
       uv run --no-group playwright ty check src
+  # The integration tests on PostgreSQL, in containers. The host network,
+  # since creating a Docker network hangs on builds.sr.ht.
+  - test-postgres: |
+      cd neozen*
+      make test-postgres-docker DOCKER_COMPOSE="docker compose" \
+        DOCKER_TESTS_EXTRA="-f tests/docker/compose.host-network.yaml"
