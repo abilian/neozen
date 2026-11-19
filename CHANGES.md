@@ -16,7 +16,8 @@ Code that may need changing (details under Changed, Removed and Fixed):
 - Durations are `timedelta`s: `SessionService(lifetime=, inactivity_timeout=)`, and the others listed under Changed
 - Repositories of your own: `mark_used` returns whether it claimed the row, several need `claim`, `count_pending` counts expired tokens too, `EmailOTPCodeRepository.increment_attempts` counts in one statement, the group membership `get` is `get_membership`, the invitation `claim` is `settle`; custom models need `used_at` (authorization codes) and `totp_last_counter` (subjects)
 - OAuth and OIDC: resource servers that introspect other clients' tokens go in `introspectors`; pass the signed-in subject to `EndSessionEndpoint` as `subject_id`; `RegistrationEndpoint` registers `authorization_code` and `refresh_token` clients only by default
-- TOTP: `TOTPConfig.algorithm` is now used, so an application that set SHA256 or SHA512 must keep `SHA1` or have users enroll again; check a code from a field taking backup codes too with `verify`
+- TOTP: the attempt limit now holds across requests (it locked nobody out before), and each call to `authenticate` or `use_backup_code` counts. A form whose one field takes either kind of code, checked with `authenticate` and then `use_backup_code`, counts each wrong code twice, and a few typos lock the user out of their backup codes too: call `verify(subject, code)` instead, which checks both as one attempt
+- TOTP: `TOTPConfig.algorithm` is now used, so an application that set SHA256 or SHA512 must keep `SHA1` or have users enroll again
 - `LDAPConfig` refuses a bind password over a connection neither `ldaps://` nor StartTLS
 - Admin console: `cookie_secure` defaults to `True`; templates of your own can't use inline scripts; mounted in Litestar, it needs `mount_path`
 - Flask's `login_user` takes no `duration` or `fresh`
