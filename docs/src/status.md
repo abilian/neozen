@@ -28,7 +28,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 
 | Feature | What is missing |
 |---------|-----------------|
-| OpenID Connect provider | `prompt=login` and `max_age` are refused (`login_required`) for a signed-in subject, not honored. ID tokens carry no `auth_time`, though discovery lists it. Discovery lists the `offline_access` scope, which nothing handles, and a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself) |
+| OpenID Connect provider | `prompt=login` and `max_age` are refused (`login_required`) for a signed-in subject, not honored, and ID tokens carry no `auth_time`. Discovery lists a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself; `neozen serve` mounts it) |
 | SCIM 2.0 | Framework-neutral handlers only: no adapter routes, not mounted by `neozen serve` |
 | `neozen serve` as an OpenID Connect provider | With `[oauth_server] enabled = true`: the OAuth endpoints, discovery, JWKS and UserInfo, with a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. Clients are registered with `neozen client create` |
 | LDAP | Read-only: no writes, no connection pooling, no group lookups |

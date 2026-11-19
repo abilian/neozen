@@ -36,7 +36,6 @@ class OIDCProviderMetadata:
             "email",
             "address",
             "phone",
-            "offline_access",
         ]
     )
 
@@ -74,7 +73,6 @@ class OIDCProviderMetadata:
             "aud",
             "exp",
             "iat",
-            "auth_time",
             "nonce",
             "name",
             "given_name",

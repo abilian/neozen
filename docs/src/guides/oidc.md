@@ -57,7 +57,7 @@ Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litesta
 ## Endpoints
 
 !!! note "Not mounted for you"
-    The adapters' OIDC routers mount discovery and JWKS only: mount `UserInfoEndpoint` (and the end-session and registration endpoints) in your app, at the paths discovery advertises. Discovery also lists the `auth_time` claim, which ID tokens don't carry yet, and the `offline_access` scope, which nothing handles. `neozen serve` mounts discovery, JWKS and UserInfo when `[oauth_server]` is enabled ([self-hosted quickstart](../get-started/self-hosted.md#sign-apps-in-through-neozen)).
+    The adapters' OIDC routers mount discovery and JWKS only: mount `UserInfoEndpoint` (and the end-session and registration endpoints) in your app, at the paths discovery advertises. `neozen serve` mounts discovery, JWKS and UserInfo when `[oauth_server]` is enabled ([self-hosted quickstart](../get-started/self-hosted.md#sign-apps-in-through-neozen)).
 
 | Endpoint | Path | Returns |
 |----------|------|---------|

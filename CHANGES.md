@@ -16,6 +16,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- The discovery document no longer lists the `auth_time` claim, which no ID token carries, nor the `offline_access` scope, which nothing handles
 - `SessionServiceFactory` and `session_service()` take `max_sessions_per_subject`, as the configuration reference said; `1` ends a subject's previous session when it signs in again. They dropped it, so the adapters' sessions had no limit
 - `request_sessions` works in an application built before its event loop starts (at import time, as `neozen serve` builds its own): building the OAuth repositories on it raised `RuntimeError: no running event loop`
 
