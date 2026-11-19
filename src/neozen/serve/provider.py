@@ -16,12 +16,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlencode
 
-from litestar import Request, Response, Router, get, post
+from litestar import Request, Response, Router, get, post, route
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from neozen.admin.auth import password_stamp, rotate_session_id
-from neozen.admin.routes.auth import subject_for_password
+from neozen.admin.routes.auth import SIGN_IN_ACTION, subject_for_password
 from neozen.admin.web import flash, redirect, render_template
 from neozen.config.factory import NeoZenFactory
 from neozen.config.types import NeoZenConfig, OAuthServerConfig, SecurityConfig
@@ -31,6 +31,7 @@ from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage.sqlalchemy import (
     ActiveSubjects,
+    SessionServiceFactory,
     Subject,
     SubjectRepository,
     create_subject_loader,
@@ -45,7 +46,7 @@ from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthRefreshTokenRepository,
 )
 from neozen.web.auth.redirects import local_path
-from neozen.web.oauth.http import in_transaction
+from neozen.web.oauth.http import NO_STORE_HEADERS, in_transaction
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint, UserInfoEndpoint
 from neozen.web.oidc.userinfo_endpoint import UserInfoError
 from neozen.web.rate_limit import SignInAttempt
@@ -71,7 +72,7 @@ async def signin(request: Request) -> Response:
         request.app.state.login_limiter,
         get_client_ip(request.scope),
         email.lower(),
-        action="signin",
+        action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:
         return _signin_failed(request, target, "Too many failed sign-ins. Try later.")
@@ -82,14 +83,33 @@ async def signin(request: Request) -> Response:
     await attempt.record(success=subject is not None)
     if subject is None:
         return _signin_failed(request, target, "Invalid email or password.")
-    # As the console's sign-in: the stamp ends it when the password changes,
-    # the new session ID ends any ID planted before it (session fixation).
+    # A NeoZen session, so revoking the subject's sessions (the console, a
+    # password reset) ends this sign-in; the stamp ends it when the password
+    # changes; the new session ID ends any ID planted before (fixation).
+    token = await _end_user_sessions(request).create_session(
+        subject.id,
+        ip_address=get_client_ip(request.scope),
+        user_agent=request.headers.get("user-agent"),
+    )
+    request.session.clear()  # one identity per session: no one else's stays
     request.session[END_USER_KEY] = {
-        "id": subject.id,
+        "token": token,
         "password_stamp": password_stamp(subject.hashed_password),
     }
     rotate_session_id(request)
     return Response(content=None, status_code=303, headers={"Location": target})
+
+
+def _end_user_sessions(request: Request) -> SessionServiceFactory:
+    """NeoZen's sessions, on the console's database and secret key."""
+    state = request.app.state
+    return SessionServiceFactory(state.session_factory, state.config.secret_key)
+
+
+def _to_signin(request: Request, _params: dict[str, Any]) -> Response:
+    """To the sign-in page and back, under the console's base path."""
+    back = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return redirect(request, "/signin?" + urlencode({"next": back}))
 
 
 def _signin_failed(request: Request, target: str, message: str) -> Response:
@@ -153,7 +173,10 @@ def provider_handlers(
         signed = request.session.get(END_USER_KEY)
         if signed is None:
             return None
-        subject = await load_subject(signed["id"])
+        session = await _end_user_sessions(request).validate_session(signed["token"])
+        if session is None:  # revoked or expired
+            return None
+        subject = await load_subject(session.subject_id)
         if subject is None:
             return None
         if password_stamp(subject.hashed_password) != signed["password_stamp"]:
@@ -162,7 +185,13 @@ def provider_handlers(
 
     userinfo_endpoint = UserInfoEndpoint(token_service, claims)
 
-    @get("/userinfo", exclude_from_auth=True)
+    # GET and POST (OIDC Core §5.3.1); the bearer token stands for CSRF.
+    @route(
+        "/userinfo",
+        http_method=["GET", "POST"],
+        exclude_from_auth=True,
+        exclude_from_csrf=True,
+    )
     async def userinfo(request: Request) -> Response:
         authorization = request.headers.get("Authorization")
         try:
@@ -172,7 +201,9 @@ def provider_handlers(
         except UserInfoError as e:
             body, status, headers = e.to_response()
             return Response(content=body, status_code=status, headers=headers)
-        return Response(content=body, media_type="application/json")
+        return Response(
+            content=body, media_type="application/json", headers=NO_STORE_HEADERS
+        )
 
     oauth = create_oauth_router(
         client_service,
@@ -180,7 +211,7 @@ def provider_handlers(
         factory.create_authorization_endpoint(client_service, grants, codes),
         transaction=transaction,
         get_current_subject=signed_in,
-        login_url="/signin",
+        login_redirect=_to_signin,
         consent_template_func=_consent_page,
         id_token_generator=factory.create_id_token_generator(),
         claims_provider=claims,

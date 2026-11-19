@@ -158,6 +158,7 @@ def set_current_admin(request: Request, admin: AdminUser) -> None:
     reloads the subject and its roles on every request, and refuses the
     session once the password has changed.
     """
+    request.session.clear()  # one identity per session: no one else's stays
     request.session[ADMIN_SESSION_KEY] = {
         "id": admin.id,
         "password_stamp": admin.password_stamp,
@@ -177,7 +178,8 @@ def clear_current_admin(request: Request) -> None:
     Args:
         request: The request object
     """
-    request.session.pop(ADMIN_SESSION_KEY, None)
+    # The whole session: an end user's sign-in in `neozen serve` too.
+    request.session.clear()
 
 
 def base_path(connection: ASGIConnection[Any, Any, Any, Any]) -> str:

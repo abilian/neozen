@@ -20,7 +20,7 @@ from pwdlib import PasswordHash
 from neozen.config.types import OAuthServerConfig
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.serve import ServeConfig, build_serve_app
-from neozen.storage.sqlalchemy import SubjectRepository
+from neozen.storage.sqlalchemy import SessionServiceFactory, SubjectRepository
 from neozen.storage.sqlalchemy.oauth_repositories import OAuthClientRepository
 from tests.b_integration.admin.conftest import SECRET_KEY
 
@@ -149,9 +149,9 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
 
         discovery = http.get("/.well-known/openid-configuration").json()
         keys = http.get("/.well-known/jwks.json").json()
-        userinfo = http.get(
-            "/userinfo", headers={"Authorization": f"Bearer {tokens['access_token']}"}
-        ).json()
+        bearer = {"Authorization": f"Bearer {tokens['access_token']}"}
+        userinfo = http.get("/userinfo", headers=bearer).json()
+        posted = http.post("/userinfo", headers=bearer)  # OIDC Core §5.3.1
 
     assert discovery["issuer"] == ISSUER
     header = jwt.get_unverified_header(tokens["id_token"])
@@ -165,6 +165,8 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
     )
     assert (claims["sub"], claims["nonce"]) == ("alice", "n-1")
     assert userinfo["email"] == "alice@example.com"
+    assert posted.json() == userinfo
+    assert posted.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize("password", ["wrong", PASSWORD])
@@ -220,3 +222,80 @@ def test_a_password_change_ends_the_end_users_sign_in(tmp_path: Path) -> None:
 
     assert signed_in.status_code == 200, signed_in.text  # the consent page
     assert after.headers["location"].startswith("/signin")
+
+
+def _authorize_status(http: TestClient, provider: Provider) -> str:
+    """Where an authorization request goes: "consent", or "signin"."""
+    reply = http.get(_authorize_url(provider, _pkce()[1]), follow_redirects=False)
+    if reply.status_code == 200:
+        return "consent"
+    assert "/signin" in reply.headers["location"], reply.headers
+    return "signin"
+
+
+def test_revoking_the_subjects_sessions_ends_the_sign_in(tmp_path: Path) -> None:
+    """The console's "Revoke sessions" and a password reset end it too."""
+    provider = Provider(tmp_path)
+
+    async def revoke() -> None:
+        sessions = SessionServiceFactory(provider.app.state.session_factory, SECRET_KEY)
+        await sessions.revoke_all_sessions("alice")
+
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        _sign_in(http, PASSWORD)
+        before = _authorize_status(http, provider)
+        http.blocking_portal.call(revoke)
+        after = _authorize_status(http, provider)
+
+    assert (before, after) == ("consent", "signin")
+
+
+def test_one_sign_in_limit_for_both_doors(tmp_path: Path) -> None:
+    """Five wrong passwords in all, here or at the console: then even the
+    right one is refused for a while."""
+    provider = Provider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        for _ in range(3):
+            _sign_in(http, "wrong")
+        for _ in range(2):
+            page = http.get("/login")
+            http.post(
+                "/login",
+                data={
+                    **_hidden(page.text),
+                    "email": "alice@example.com",
+                    "password": "wrong",
+                },
+            )
+        _sign_in(http, PASSWORD)
+        status = _authorize_status(http, provider)
+
+    assert status == "signin"
+
+
+def test_a_disabled_account_is_refused_with_the_right_password(
+    tmp_path: Path,
+) -> None:
+    provider = Provider(tmp_path)
+
+    async def disable() -> None:
+        async with provider.app.state.session_factory() as session:
+            subjects = SubjectRepository(session=session)
+            alice = await subjects.get_one_by(id="alice")
+            await subjects.update_obj(alice, is_active=False)
+            await session.commit()
+
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        http.blocking_portal.call(disable)
+        _sign_in(http, PASSWORD)
+        status = _authorize_status(http, provider)
+
+    assert status == "signin"
+
+
+def test_next_cannot_leave_the_site(tmp_path: Path) -> None:
+    provider = Provider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        reply = _sign_in(http, PASSWORD, "//evil.test/x")
+
+    assert reply.headers["location"] == "/"

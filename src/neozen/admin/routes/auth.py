@@ -60,6 +60,9 @@ def _console_hasher() -> PasswordHash:
 
 
 _password_hash = _console_hasher()
+# The rate limit's action for a password sign-in, the console's and
+# `neozen serve`'s alike: one password, one count, whichever door.
+SIGN_IN_ACTION = "sign_in"
 # Applied when an admin changes their own password.
 ADMIN_PASSWORD_POLICY = PasswordPolicy()
 # Checked when the email is unknown, so every failed login costs one hash
@@ -125,7 +128,7 @@ async def login(request: Request, service: NamedDependency[AdminService]) -> Res
         request.app.state.login_limiter,
         get_client_ip(request.scope),
         email.lower(),
-        action="admin_login",
+        action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:
         flash(request, "Too many failed sign-ins. Try again later.", "error")
@@ -182,7 +185,7 @@ async def change_password(
         request.app.state.login_limiter,
         get_client_ip(request.scope),
         admin.email.lower(),
-        action="admin_login",
+        action=SIGN_IN_ACTION,
     )
     if not (await attempt.check()).allowed:
         flash(request, "Too many wrong passwords. Try again later.", "error")
