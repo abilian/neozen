@@ -25,6 +25,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- A consent form that echoes an absent `nonce`, `state` or `scope` as an empty field was refused ("The consent form has expired or is invalid"): the consent token was signed with the field absent. Every empty field now counts as absent, as the PKCE fields already did
 - The OAuth endpoints refuse a request that repeats a parameter (`invalid_request`, RFC 6749 §3.1 and §3.2), on every adapter: Flask kept the first value, Starlette and Litestar the last
 - The Flask extension takes `cookie_path` and `cookie_domain` (`NEOZEN_COOKIE_PATH`, `NEOZEN_COOKIE_DOMAIN`), as the Starlette and Litestar adapters do, and clears the cookie on the same path and domain at sign-out. It had neither, so a Flask app couldn't share its sign-in across subdomains
 - The discovery document no longer lists the `auth_time` claim, which no ID token carries, nor the `offline_access` scope, which nothing handles

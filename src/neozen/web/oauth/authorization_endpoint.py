@@ -64,14 +64,15 @@ class AuthorizationRequest(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _empty_pkce_fields_are_absent(cls, data: typing.Any) -> typing.Any:
-        """HTML forms send an empty hidden field as ``""``."""
+    def _empty_fields_are_absent(cls, data: typing.Any) -> typing.Any:
+        """HTML forms send an empty hidden field as ``""``.
+
+        The consent form echoes every field, so an absent one comes back
+        empty: read as given, the consent token, signed over the request,
+        no longer matched (a request without a nonce, state or scope).
+        """
         if isinstance(data, dict):
-            return {
-                key: value
-                for key, value in data.items()
-                if not (key.startswith("code_challenge") and value == "")
-            }
+            return {key: value for key, value in data.items() if value != ""}
         return data
 
 

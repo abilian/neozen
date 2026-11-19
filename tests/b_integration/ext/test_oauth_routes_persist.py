@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import anyio
 import httpx
@@ -50,8 +51,10 @@ from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthAccessTokenRepository,
     OAuthAuthorizationCodeRepository,
     OAuthClientRepository,
+    OAuthGrantRepository,
     OAuthRefreshTokenRepository,
 )
+from neozen.web.oauth import AuthorizationEndpoint
 
 FRAMEWORKS = ["litestar", "starlette", "flask"]
 HASH_KEY = "k" * 32
@@ -70,10 +73,21 @@ class Claims:
         return SubjectClaims(sub=subject_id)
 
 
-def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> Any:
+def _app(
+    framework: str,
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    signed_in: str | None = None,
+) -> Any:
+    """The OAuth routes on `framework`, `signed_in` the app's signed-in subject."""
     sessions = request_sessions(session_factory)
     client_service = OAuthClientService(
-        OAuthClientRepository(session=sessions), PasswordHash.recommended()
+        OAuthClientRepository(session=sessions),
+        PasswordHash.recommended(),
+        grant_repository=OAuthGrantRepository(session=sessions),
+        authorization_code_repository=OAuthAuthorizationCodeRepository(
+            session=sessions
+        ),
     )
     token_service = OAuthTokenService(
         OAuthClientRepository(session=sessions),
@@ -87,6 +101,18 @@ def _app(framework: str, session_factory: async_sessionmaker[AsyncSession]) -> A
     oidc: dict[str, Any] = {
         "id_token_generator": IDTokenGenerator(InMemoryKeyManager(), ISSUER),
         "claims_provider": Claims(),
+        "authorization_endpoint": AuthorizationEndpoint(
+            client_service=client_service,
+            grant_repository=OAuthGrantRepository(session=sessions),
+            authorization_code_repository=OAuthAuthorizationCodeRepository(
+                session=sessions
+            ),
+            code_hash_key=HASH_KEY,
+        ),
+        # Flask's getter takes no request; the others take one.
+        "get_current_subject": (
+            (lambda: signed_in) if framework == "flask" else (lambda _: signed_in)
+        ),
     }
     if framework == "litestar":
         router = create_oauth_router(
@@ -148,6 +174,7 @@ class _FlaskTransport(httpx.AsyncBaseTransport):
         def call() -> Any:
             return self.client.open(
                 request.url.path,
+                query_string=request.url.query.decode(),
                 method=request.method,
                 headers=dict(request.headers),
                 data=body,
@@ -432,3 +459,65 @@ async def test_flask_token_endpoint_survives_csrf_protect(engine: AsyncEngine) -
         )
 
     assert reply.status_code == 200, reply.text
+
+
+async def _subject(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    async with session_factory() as session:
+        session.add(Subject(id="alice", email="alice@example.com"))
+        await session.commit()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_the_authorization_code_flow(framework: str, engine: AsyncEngine) -> None:
+    """/authorize, consent, then the code for tokens, on every adapter."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    await _subject(factory)
+    async with factory() as session:
+        client, credentials = await OAuthClientService(
+            OAuthClientRepository(session=session), PasswordHash.recommended()
+        ).create_client(
+            "app",
+            ["https://app.example/cb"],
+            client_type="confidential",
+            allowed_scopes=["openid"],
+            allowed_grant_types=["authorization_code"],
+            require_pkce=False,
+        )
+        await session.commit()
+    request = {
+        "response_type": "code",
+        "client_id": client.client_id,
+        "redirect_uri": "https://app.example/cb",
+        "scope": "openid",
+        "state": "xyz",
+    }
+
+    async with _http(framework, _app(framework, factory)) as http:
+        to_login = await http.get("/oauth/authorize", params=request)
+    async with _http(framework, _app(framework, factory, signed_in="alice")) as http:
+        # No consent page in this app: the consent data comes as JSON.
+        consent = (await http.get("/oauth/authorize", params=request)).json()
+        approved = await http.post(
+            "/oauth/authorize",
+            data={
+                **{k: v or "" for k, v in consent["consent_data"].items()},
+                "approved": "true",
+            },
+        )
+        assert approved.status_code in {302, 303}, (consent, approved.text)
+        code = parse_qs(urlsplit(approved.headers["location"]).query)["code"][0]
+        tokens = await http.post(
+            "/oauth/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": "https://app.example/cb",
+            },
+            auth=(client.client_id, credentials.client_secret or ""),
+        )
+
+    assert to_login.status_code in {302, 303}
+    assert to_login.headers["location"].startswith("/login?next=")
+    assert tokens.status_code == 200, tokens.text
+    assert tokens.json()["id_token"]
