@@ -77,7 +77,7 @@ async def dashboard(request: Request) -> Response:
     return render_template(request, "dashboard.html", {"current_user": user})
 ```
 
-A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. With `redirect=False` (on `login_required`, `roles_required` and `permissions_required`), for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
+A visitor who isn't signed in is redirected to `login_path`, with the page they asked for in `next`. Your login handler sends them back there once signed in: pass `next` through `neozen.web.auth.redirects.local_path` first, which keeps it only if it is a path on this site, or the login page becomes an open redirect. With `redirect=False` (on `login_required`, `roles_required` and `permissions_required`), for an API, they get a 401 instead. To handle it differently, register your own exception handler for `AuthenticationRequiredError`: it takes precedence over the plugin's.
 
 For a sensitive action, `fresh_login_required` also wants the session to have started recently (15 minutes by default, `max_age=` to change it), and sends an older one to sign in again, then back. Your login page must then let a signed-in user sign in again rather than redirect them away:
 

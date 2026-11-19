@@ -6,7 +6,13 @@ NeoZen provides a Flask extension at `neozen.ext.flask` that handles session man
 
 ```python
 from flask import Flask
-from neozen.ext.flask import NeoZen, current_user, login_required, login_user, logout_user
+from neozen.ext.flask import (
+    NeoZen,
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
 from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_loader
 
 app = Flask(__name__)
@@ -27,12 +33,15 @@ neozen.subject_loader(create_subject_loader(session_factory))
 
 ```python
 from neozen.ext.flask import UserMixin
+from neozen.web.auth.redirects import local_path
+
 
 class User(UserMixin):
     def __init__(self, id, email, hashed_password, **kwargs):
         self.id = id
         self.email = email
         self.hashed_password = hashed_password
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -46,12 +55,17 @@ def login():
         user = User.get_by_email(email)
         if user and user.check_password(password):
             login_user(user, remember=True)
-            return redirect(url_for("dashboard"))
+            # Back to the page that sent them here; a path on this site only.
+            return redirect(
+                local_path(request.args.get("next")) or url_for("dashboard")
+            )
 
         flash("Invalid email or password", "error")
 
     return render_template("login.html")
 ```
+
+The protected pages send a visitor here with the page they asked for in `next`. Pass it through `neozen.web.auth.redirects.local_path` before redirecting to it, as above: it returns the value only if it is a path on this site, so `next=https://evil.test` can't make your login page an open redirect.
 
 ## Protected Routes
 
@@ -67,8 +81,7 @@ The decorators work on `async def` views too. For a sensitive action, `fresh_log
 ```python
 @app.route("/settings/password", methods=["POST"])
 @fresh_login_required
-def change_password():
-    ...
+def change_password(): ...
 ```
 
 API clients get the same JSON from every adapter: `{"error": "unauthorized", "detail": ...}` with a 401, and `{"error": "forbidden", "detail": ...}` with a 403 (with Flask, `roles_required` and `permissions_required` call `abort(403)`, so your 403 error handler decides).
@@ -91,6 +104,7 @@ def logout():
 from flask import session
 from neozen.ext.flask import user_logged_in
 
+
 @user_logged_in.connect_via(app)
 def on_login(sender, *, user, ip_address, **extra):
     session.pop("cart", None)  # keys that belonged to the previous user
@@ -105,6 +119,7 @@ After the signed-in user sets a new password, end their other sessions, so a sto
 
 ```python
 from neozen.ext.flask import logout_other_sessions
+
 
 @app.route("/account/password", methods=["POST"])
 @login_required
@@ -122,6 +137,7 @@ NeoZen's services are async; Flask is not. `run_sync` bridges the two: it runs a
 
 ```python
 from neozen.ext.flask import run_sync
+
 
 @app.route("/team/<subject_id>/promote", methods=["POST"])
 @roles_required("admin")
@@ -175,15 +191,16 @@ neozen = NeoZen(
     role_service=RoleServiceFactory(session_factory),
 )
 
+
 @app.route("/admin")
 @roles_required("admin")
 def admin_dashboard():
     return render_template("admin/dashboard.html")
 
+
 @app.route("/articles/<id>", methods=["DELETE"])
 @permissions_required("article:delete")
-def delete_article(id):
-    ...
+def delete_article(id): ...
 ```
 
 `roles_required` wants one of the roles, `permissions_required` all of the permissions, granted by the subject's global roles. A visitor who isn't signed in is sent to sign in. A signed-in one without them gets your app's 403. In your code, `has_role("admin")` and `has_permission("article:delete")` answer the same questions; if you keep your own user table, your `User.has_role` can delegate to them. The roles are loaded once per request, however many checks the page makes.
