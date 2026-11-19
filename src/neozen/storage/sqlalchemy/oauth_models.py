@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from neozen.core.oauth.models import OAuthClientMethods
@@ -107,6 +107,11 @@ class OAuthAccessToken(Base):
     """SQLAlchemy model for OAuth access tokens."""
 
     __tablename__ = "oauth_access_tokens"
+    # Revoking a subject's tokens for a client (a replayed code, a reused
+    # refresh token) and deleting a client filter on these.
+    __table_args__ = (
+        Index("ix_oauth_access_tokens_client_subject", "client_id", "subject_id"),
+    )
 
     token_hash: Mapped[str] = mapped_column(
         String(64), primary_key=True, nullable=False
@@ -131,6 +136,11 @@ class OAuthRefreshToken(Base):
     """SQLAlchemy model for OAuth refresh tokens."""
 
     __tablename__ = "oauth_refresh_tokens"
+    # Revoking a subject's tokens for a client (a replayed code, a reused
+    # refresh token) and deleting a client filter on these.
+    __table_args__ = (
+        Index("ix_oauth_refresh_tokens_client_subject", "client_id", "subject_id"),
+    )
 
     token_hash: Mapped[str] = mapped_column(
         String(64), primary_key=True, nullable=False

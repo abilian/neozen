@@ -6,7 +6,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
-**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it creates the `email_change_tokens` table.
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it creates the `email_change_tokens` table, and indexes the OAuth access and refresh tokens by client and subject.
 
 ### Added
 
@@ -30,6 +30,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- Revoking a subject's OAuth tokens for a client (a replayed code, a reused refresh token) and deleting a client scanned both token tables: they are indexed by client and subject now
 - **Security**: a password reset link requested before an account was disabled still changed its password; it is now refused as an unknown link. Account recovery answered a disabled account as an active one and emailed it a code
 - Admin console: granting a role to someone who held it on a team, or expired, saved nothing, said it had, and wrote the grant in the audit log. Grants go through `RoleService.assign_role` now, which renews per scope; removing a role removes the global assignment the console shows
 - Admin console: a plain admin could remove a role they couldn't grant, and join or leave a group, or delete an organization, whose roles they couldn't grant
