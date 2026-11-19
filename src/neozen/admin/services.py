@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, overload
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
@@ -217,6 +217,21 @@ class LastSuperadminError(ValueError):
         super().__init__("This is the last active superadmin; appoint another first.")
 
 
+def _in_force() -> list[ColumnElement[bool]]:
+    """An assignment enforcement counts: global, and not expired.
+
+    The console's views, the analyzer and the last-superadmin check read
+    roles through it, so they can't disagree with `has_permission`.
+    """
+    return [
+        RoleAssignment.scope_type == ScopeType.GLOBAL,
+        or_(
+            RoleAssignment.expires_at.is_(None),
+            RoleAssignment.expires_at > datetime.now(UTC),
+        ),
+    ]
+
+
 class AdminService:
     """Admin operations service.
 
@@ -359,7 +374,8 @@ class AdminService:
         return await self.update_subject(subject_id, is_active=False)
 
     async def get_subject_roles(self, subject_id: str) -> list[Role]:
-        """Get roles assigned to a subject.
+        """The roles a subject holds in force: global and unexpired, as
+        enforcement reads them.
 
         Args:
             subject_id: The subject ID
@@ -370,7 +386,7 @@ class AdminService:
         stmt = (
             select(Role)
             .join(RoleAssignment, RoleAssignment.role_id == Role.id)
-            .where(RoleAssignment.subject_id == subject_id)
+            .where(RoleAssignment.subject_id == subject_id, *_in_force())
         )
         return list((await self.session.scalars(stmt)).all())
 
@@ -548,23 +564,12 @@ class AdminService:
         Returns:
             The role assignment
         """
-        role = await self.get_role(role_name)
-
-        # Check if already assigned
-        existing = await self.role_assignment_repo.get_many_by(
-            subject_id=subject_id, role_id=role.id
+        # Global, as the console grants it; renewed if the subject holds it
+        # globally already. A team-scoped or expired grant of the same role
+        # used to count as "already assigned", and nothing was saved.
+        return await self.role_service.assign_role(
+            subject_id, role_name, granted_by=granted_by
         )
-        if existing:
-            return existing[0]
-
-        assignment = RoleAssignment(
-            id=generate_id(),
-            subject_id=subject_id,
-            role_id=role.id,
-            granted_by=granted_by,
-            granted_at=datetime.now(UTC),
-        )
-        return await self.role_assignment_repo.add(assignment)
 
     async def remove_role_from_subject(
         self,
@@ -580,8 +585,9 @@ class AdminService:
         role = await self.get_role(role_name)
         if role_name == SUPERUSER_ROLE:
             await self._keep_a_superadmin(subject_id)
+        # The global assignment the console shows and grants; a team's stays.
         assignments = await self.role_assignment_repo.get_many_by(
-            subject_id=subject_id, role_id=role.id
+            subject_id=subject_id, role_id=role.id, scope_type=ScopeType.GLOBAL
         )
         for assignment in assignments:
             await self.role_assignment_repo.delete(assignment)
@@ -592,7 +598,12 @@ class AdminService:
         Recovering from that takes the command line: the first-run admin is
         only created on an empty database.
         """
-        now = datetime.now(UTC)
+        # Two superadmins removing each other at once would both count two;
+        # the lock on the role makes the second wait for the first's commit.
+        # (SQLite has no row locks: its writers are serialized anyway.)
+        await self.session.execute(
+            select(Role.id).where(Role.name == SUPERUSER_ROLE).with_for_update()
+        )
         stmt = (
             select(Subject.id)
             .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
@@ -600,10 +611,7 @@ class AdminService:
             .where(
                 Role.name == SUPERUSER_ROLE,
                 Subject.is_active.is_(True),
-                RoleAssignment.scope_type == ScopeType.GLOBAL,
-                or_(
-                    RoleAssignment.expires_at.is_(None), RoleAssignment.expires_at > now
-                ),
+                *_in_force(),
             )
             .distinct()
         )
@@ -858,7 +866,11 @@ class AdminService:
         stmt = (
             select(Subject, RoleAssignment.role_id)
             .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
-            .where(RoleAssignment.role_id.in_(role_ids))
+            .where(
+                RoleAssignment.role_id.in_(role_ids),
+                Subject.is_active.is_(True),
+                *_in_force(),
+            )
             .order_by(RoleAssignment.granted_at)
         )
         for subject, role_id in (await self.session.execute(stmt)).all():
@@ -1110,12 +1122,14 @@ class AdminService:
         if role not in set(GroupRole):
             msg = f"Unknown membership role {role!r}: owner, admin or member"
             raise ValueError(msg)
-        # Check if already a member
+        # Already a member: the new role replaces the old one.
         existing = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
         )
         if existing:
-            return existing[0]
+            membership = existing[0]
+            membership.role = role
+            return await self.group_membership_repo.update(membership)
 
         membership = GroupMembership(
             id=generate_id(),

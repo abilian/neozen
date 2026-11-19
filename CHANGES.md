@@ -27,6 +27,12 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- Admin console: granting a role to someone who held it on a team, or expired, saved nothing, said it had, and wrote the grant in the audit log. Grants go through `RoleService.assign_role` now, which renews per scope; removing a role removes the global assignment the console shows
+- Admin console: a plain admin could remove a role they couldn't grant, and join or leave a group, or delete an organization, whose roles they couldn't grant
+- Admin console: the access analyzer and a user's Roles tab counted team-scoped and expired assignments, and inactive users, as roles in force
+- Admin console: two superadmins removing each other at the same moment could leave none on PostgreSQL; the check now locks the role first
+- Admin console: re-adding a group member with another role kept the old one
+- Admin console: every audit entry's page answered 500, and no audit page named the admin who acted
 - **Security**: `LDAPConfig` refuses an unencrypted connection (neither `ldaps://` nor StartTLS) unless `allow_cleartext_bind=True`, with or without a `bind_password`. With an anonymous search, every sign-in sent the user's password in clear
 - A consent form that echoes an absent `nonce`, `state` or `scope` as an empty field was refused ("The consent form has expired or is invalid"): the consent token was signed with the field absent. Every empty field now counts as absent, as the PKCE fields already did
 - The OAuth endpoints refuse a request that repeats a parameter (`invalid_request`, RFC 6749 §3.1 and §3.2), on every adapter: Flask kept the first value, Starlette and Litestar the last

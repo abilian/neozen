@@ -332,6 +332,15 @@ async def require_power_to_grant(
             raise PermissionDeniedException(msg)
 
 
+async def require_power_over_group(
+    service: AdminService, admin: AdminUser | None, group_id: str
+) -> None:
+    """Refuse a plain admin a change to a group whose roles they couldn't
+    grant: its members hold them, so adding one grants them."""
+    for role in await service.get_group_roles(group_id):
+        await require_power_to_grant(service, admin, role.name)
+
+
 __all__ = [
     "ADMIN_SESSION_KEY",
     "SUPERUSER_ROLE",
@@ -350,6 +359,7 @@ __all__ = [
     "redirect_to_login_handler",
     "reload_admin",
     "require_power_over",
+    "require_power_over_group",
     "require_power_to_grant",
     "require_superadmin",
     "require_superadmin_for_role",

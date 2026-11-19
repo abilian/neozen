@@ -12,7 +12,6 @@ from neozen.admin.auth import (
     require_power_over,
     require_power_to_grant,
     require_superadmin,
-    require_superadmin_for_role,
 )
 from neozen.admin.bulk import (
     BulkImportResult,
@@ -248,7 +247,8 @@ async def remove_user_role(
 ) -> Response:
     """Remove a role from a user."""
     admin = get_current_admin(request)
-    require_superadmin_for_role(admin, role_name)
+    # Whoever couldn't grant the role can't take it away either.
+    await require_power_to_grant(service, admin, role_name)
     await require_power_over(service, admin, user_id)
     try:
         await service.remove_role_from_subject(user_id, role_name)

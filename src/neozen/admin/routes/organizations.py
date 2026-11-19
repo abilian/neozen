@@ -6,6 +6,7 @@ from litestar import Request, Response, get, post
 from litestar.di import NamedDependency
 from litestar.params import FromPath
 
+from neozen.admin.auth import get_current_admin, require_power_over_group
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
     ADMIN_ERRORS,
@@ -118,7 +119,11 @@ async def update_organization(
 async def delete_organization(
     request: Request, service: NamedDependency[AdminService], org_id: FromPath[str]
 ) -> Response:
-    """Delete an organization."""
+    """Delete an organization, with its groups: only if the admin may
+    delete each of them."""
+    admin = get_current_admin(request)
+    for group in await service.list_groups(organization_id=org_id):
+        await require_power_over_group(service, admin, group.id)
     try:
         await service.delete_organization(org_id)
         await commit_audited(request, service)

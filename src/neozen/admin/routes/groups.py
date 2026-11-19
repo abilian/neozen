@@ -6,7 +6,11 @@ from litestar import Request, Response, get, post
 from litestar.di import NamedDependency
 from litestar.params import FromPath
 
-from neozen.admin.auth import get_current_admin, require_power_to_grant
+from neozen.admin.auth import (
+    get_current_admin,
+    require_power_over_group,
+    require_power_to_grant,
+)
 from neozen.admin.services import AdminService
 from neozen.admin.web import (
     ADMIN_ERRORS,
@@ -107,6 +111,7 @@ async def add_group_member(
         return redirect(request, f"/groups/{group_id}?tab=members")
 
     admin = get_current_admin(request)
+    await require_power_over_group(service, admin, group_id)
     try:
         await service.add_group_member(
             group_id, subject_id, role=role, added_by=admin.id if admin else None
@@ -126,6 +131,7 @@ async def remove_group_member(
     subject_id: FromPath[str],
 ) -> Response:
     """Remove a member from a group."""
+    await require_power_over_group(service, get_current_admin(request), group_id)
     try:
         await service.remove_group_member(group_id, subject_id)
         await commit_audited(request, service)
@@ -184,8 +190,7 @@ async def delete_group(
 ) -> Response:
     """Delete a group: with its roles, so only if the admin may grant them."""
     admin = get_current_admin(request)
-    for role in await service.get_group_roles(group_id):
-        await require_power_to_grant(service, admin, role.name)
+    await require_power_over_group(service, admin, group_id)
     try:
         await service.delete_group(group_id)
         await commit_audited(request, service)

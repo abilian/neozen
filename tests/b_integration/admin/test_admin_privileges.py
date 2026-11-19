@@ -10,6 +10,7 @@ from neozen.admin.app import create_admin_app
 from neozen.admin.auth import SUPERUSER_ROLE
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
+from neozen.core.authz.models import ScopeType
 
 from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
@@ -179,3 +180,74 @@ def test_admin_still_manages_ordinary_users(db_url: str) -> None:
 
 
 __all__ = ["SuperadminClient"]
+
+
+def test_a_role_held_on_a_team_is_still_granted_globally(db_url: str) -> None:
+    """A team-scoped grant counted as "already assigned": nothing was saved,
+    and the console reported success."""
+    app = _app(db_url)
+
+    async def on_a_team(subject_id: str) -> None:
+        async with app.state.session_factory() as session:
+            await AdminService(session).role_service.assign_role(
+                subject_id, "admin", scope_type=ScopeType.TEAM, scope_id="t1"
+            )
+            await session.commit()
+
+    with superadmin_client(app) as client, client.portal() as portal:
+        user = portal.call(_create, app, "user@example.com")
+        portal.call(on_a_team, user)
+        assert "admin" not in portal.call(_roles, app, user)  # a team's only
+        client.post(f"/users/{user}/roles/add", data={"role_name": "admin"})
+        roles = portal.call(_roles, app, user)
+    assert "admin" in roles
+
+
+async def _billing_role(app: Litestar) -> None:
+    async with app.state.session_factory() as session:
+        await AdminService(session).create_role("billing", ["billing:*"])
+        await session.commit()
+
+
+def test_admin_cannot_remove_a_role_they_could_not_grant(db_url: str) -> None:
+    app = _app(db_url)
+    with admin_client(app) as client, client.portal() as portal:
+        portal.call(_billing_role, app)
+        user = portal.call(_create, app, "user@example.com", "billing")
+        response = client.post(
+            f"/users/{user}/roles/billing/remove", follow_redirects=False
+        )
+        roles = portal.call(_roles, app, user)
+    assert response.status_code == 403
+    assert "billing" in roles
+
+
+def test_admin_cannot_join_a_group_whose_roles_they_could_not_grant(
+    db_url: str,
+) -> None:
+    app = _app(db_url)
+
+    async def superuser_group() -> str:
+        async with app.state.session_factory() as session:
+            service = AdminService(session)
+            group = await service.create_group("bosses")
+            await service.assign_role_to_group(group.id, SUPERUSER_ROLE)
+            await session.commit()
+            return group.id
+
+    async def members(group_id: str) -> list[str]:
+        async with app.state.session_factory() as session:
+            found = await AdminService(session).get_group_members(group_id)
+            return [subject.id for subject, _ in found]
+
+    admin = admin_client(app)
+    with admin as client, client.portal() as portal:
+        group = portal.call(superuser_group)
+        response = client.post(
+            f"/groups/{group}/members/add",
+            data={"subject_id": admin.subject_id},
+            follow_redirects=False,
+        )
+        joined = portal.call(members, group)
+    assert response.status_code == 403
+    assert joined == []
