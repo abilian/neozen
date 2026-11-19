@@ -286,15 +286,19 @@ class NeoZenFactory:
 
         return IDTokenGenerator(key_manager=self.key_manager, issuer=self._issuer())
 
-    def create_discovery_metadata(self, base_url: str) -> OIDCProviderMetadata:
-        """Create the discovery document for a server reachable at `base_url`."""
+    def create_discovery_metadata(
+        self, base_url: str | None = None
+    ) -> OIDCProviderMetadata:
+        """Create the discovery document for a server reachable at `base_url`,
+        by default its issuer."""
         from neozen.core.oidc.discovery import (  # ruff: ignore[import-outside-top-level]
             build_metadata_from_base_url,
         )
 
+        issuer = self._issuer()
         return build_metadata_from_base_url(
-            issuer=self._issuer(),
-            base_url=base_url,
+            issuer=issuer,
+            base_url=issuer if base_url is None else base_url,
             signing_algorithm=self._oauth_server().jwt_algorithm,
         )
 

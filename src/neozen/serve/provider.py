@@ -14,12 +14,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import urlencode
 
 from litestar import Request, Response, Router, get, post
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
-from neozen.admin.routes.auth import password_matches
+from neozen.admin.auth import password_stamp, rotate_session_id
+from neozen.admin.routes.auth import subject_for_password
 from neozen.admin.web import flash, redirect, render_template
 from neozen.config.factory import NeoZenFactory
 from neozen.config.types import NeoZenConfig, OAuthServerConfig, SecurityConfig
@@ -27,7 +29,6 @@ from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oidc import DefaultClaimsProvider
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
-from neozen.storage import DoesNotExist
 from neozen.storage.sqlalchemy import (
     ActiveSubjects,
     Subject,
@@ -75,25 +76,28 @@ async def signin(request: Request) -> Response:
     if not (await attempt.check()).allowed:
         return _signin_failed(request, target, "Too many failed sign-ins. Try later.")
     async with request.app.state.session_factory() as session:
-        try:
-            subject = await SubjectRepository(session=session).get_one_by(email=email)
-        except DoesNotExist:
-            subject = None
-    hashed = subject.hashed_password if subject else None
-    matches = await password_matches(form.get("password", ""), hashed)
-    await attempt.record(success=matches and subject is not None)
-    if not matches or subject is None or not subject.is_active:
+        subject = await subject_for_password(
+            SubjectRepository(session=session), email, form.get("password", "")
+        )
+    await attempt.record(success=subject is not None)
+    if subject is None:
         return _signin_failed(request, target, "Invalid email or password.")
-    request.session[END_USER_KEY] = subject.id
+    # As the console's sign-in: the stamp ends it when the password changes,
+    # the new session ID ends any ID planted before it (session fixation).
+    request.session[END_USER_KEY] = {
+        "id": subject.id,
+        "password_stamp": password_stamp(subject.hashed_password),
+    }
+    rotate_session_id(request)
     return Response(content=None, status_code=303, headers={"Location": target})
 
 
 def _signin_failed(request: Request, target: str, message: str) -> Response:
     flash(request, message, "error")
-    return redirect(request, f"/signin?next={target}")
+    return redirect(request, "/signin?" + urlencode({"next": target}))
 
 
-class _ActiveSubjects:
+class _ClaimsSubjects:
     """What `DefaultClaimsProvider` asks for: active subjects only."""
 
     def __init__(self, load: Callable[[str], Awaitable[Subject | None]]) -> None:
@@ -141,14 +145,20 @@ def provider_handlers(
         subject_status=ActiveSubjects(session_factory),
     )
     load_subject = create_subject_loader(session_factory)
-    claims = DefaultClaimsProvider(_ActiveSubjects(load_subject))
+    claims = DefaultClaimsProvider(_ClaimsSubjects(load_subject))
 
     async def signed_in(request: Request) -> str | None:
-        """The end user's subject id, while that subject is active."""
-        subject_id = request.session.get(END_USER_KEY)
-        if subject_id is None or await load_subject(subject_id) is None:
+        """The end user's subject id, while that subject is active and its
+        password the one it signed in with."""
+        signed = request.session.get(END_USER_KEY)
+        if signed is None:
             return None
-        return subject_id
+        subject = await load_subject(signed["id"])
+        if subject is None:
+            return None
+        if password_stamp(subject.hashed_password) != signed["password_stamp"]:
+            return None
+        return subject.id
 
     userinfo_endpoint = UserInfoEndpoint(token_service, claims)
 
@@ -176,7 +186,7 @@ def provider_handlers(
         claims_provider=claims,
     )
     oidc = create_oidc_router(
-        DiscoveryEndpoint(factory.create_discovery_metadata(oauth_server.issuer or "")),
+        DiscoveryEndpoint(factory.create_discovery_metadata()),
         JWKSEndpoint(factory.key_manager),
     )
     protocol = Router(

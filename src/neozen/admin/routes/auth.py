@@ -38,6 +38,7 @@ from neozen.core.factors.password_policy import (
 )
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage import DoesNotExist
+from neozen.storage.sqlalchemy import Subject, SubjectRepository
 from neozen.web.rate_limit import SignInAttempt
 
 # -----------------------------------------------------------------------------
@@ -72,6 +73,24 @@ async def password_matches(password: str, hashed: str | None) -> bool:
     return matches and hashed is not None
 
 
+async def subject_for_password(
+    subjects: SubjectRepository, email: str, password: str
+) -> Subject | None:
+    """The active subject with this email and password, or None.
+
+    The console's sign-in and `neozen serve`'s end users' both check here:
+    an unknown email costs one hash too, so timing doesn't tell accounts.
+    """
+    try:
+        subject = await subjects.get_one_by(email=email)
+    except DoesNotExist:
+        subject = None
+    hashed = subject.hashed_password if subject else None
+    if not await password_matches(password, hashed) or subject is None:
+        return None
+    return subject if subject.is_active else None
+
+
 async def _authenticate_admin(
     service: AdminService, email: str, password: str, require_role: str
 ) -> AdminUser | None:
@@ -80,12 +99,8 @@ async def _authenticate_admin(
     The subject must exist, be active, have a password that matches, and
     hold a role that grants admin console access (see ``admin_role_for``).
     """
-    try:
-        subject = await service.subject_repo.get_one_by(email=email)
-    except DoesNotExist:
-        subject = None
-    hashed = subject.hashed_password if subject else None
-    if not await password_matches(password, hashed) or subject is None:
+    subject = await subject_for_password(service.subject_repo, email, password)
+    if subject is None:
         return None
     return await admin_for_subject(service, subject, require_role)
 

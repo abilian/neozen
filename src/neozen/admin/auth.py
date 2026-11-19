@@ -162,6 +162,12 @@ def set_current_admin(request: Request, admin: AdminUser) -> None:
         "id": admin.id,
         "password_stamp": admin.password_stamp,
     }
+    rotate_session_id(request)
+
+
+def rotate_session_id(request: Request) -> None:
+    """Give the session a fresh ID with this response: call it at every
+    sign-in into the session, or an ID planted before it stays valid."""
     request.scope.setdefault("state", {})[_ROTATE_SESSION_ID] = True
 
 
@@ -347,6 +353,7 @@ __all__ = [
     "require_power_to_grant",
     "require_superadmin",
     "require_superadmin_for_role",
+    "rotate_session_id",
     "set_current_admin",
     "superadmin_only",
 ]

@@ -10,6 +10,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import httpx
 import jwt
 import pytest
 from litestar import Litestar
@@ -82,20 +83,33 @@ def _hidden(page: str) -> dict[str, str]:
     return {name: html.unescape(value) for name, value in fields}
 
 
+def _authorize_url(provider: Provider, challenge: str) -> str:
+    return "/oauth/authorize?" + urlencode({
+        "response_type": "code",
+        "client_id": provider.client_id,
+        "redirect_uri": REDIRECT_URI,
+        "scope": "openid email",
+        "state": "xyz",
+        "nonce": "n-1",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    })
+
+
+def _sign_in(http: TestClient, password: str, next_url: str = "/") -> httpx.Response:
+    page = http.get("/signin", params={"next": next_url})
+    return http.post(
+        "/signin",
+        data={**_hidden(page.text), "email": "alice@example.com", "password": password},
+        follow_redirects=False,
+    )
+
+
 def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> None:
     provider = Provider(tmp_path)
     verifier, challenge = _pkce()
     with TestClient(provider.app, base_url=ISSUER) as http:
-        authorize = "/oauth/authorize?" + urlencode({
-            "response_type": "code",
-            "client_id": provider.client_id,
-            "redirect_uri": REDIRECT_URI,
-            "scope": "openid email",
-            "state": "xyz",
-            "nonce": "n-1",
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        })
+        authorize = _authorize_url(provider, challenge)
 
         # Not signed in: to the sign-in page, and back.
         to_signin = http.get(authorize, follow_redirects=False)
@@ -154,18 +168,55 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize("password", ["wrong", PASSWORD])
-def test_a_wrong_password_or_an_admin_session_signs_nobody_in(
-    tmp_path: Path, password: str
-) -> None:
+def test_no_end_user_sign_in_opens_the_console(tmp_path: Path, password: str) -> None:
     provider = Provider(tmp_path)
     with TestClient(provider.app, base_url=ISSUER) as http:
-        form = _hidden(http.get("/signin").text)
-        http.post(
-            "/signin",
-            data={**form, "email": "alice@example.com", "password": password},
-        )
+        _sign_in(http, password)
         console = http.get("/", follow_redirects=False)
 
     # Signed in as an end user or not, the console wants an admin.
     assert console.status_code in {302, 303}
     assert "/login" in console.headers["location"]
+
+
+def test_signing_in_gives_the_session_a_new_id(tmp_path: Path) -> None:
+    """Session fixation: an ID planted before the sign-in must not carry it."""
+    provider = Provider(tmp_path)
+    cookie = provider.app.state.config.cookie_name
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        _sign_in(http, "wrong")  # the session now has an ID
+        planted = http.cookies[cookie]
+        _sign_in(http, PASSWORD)
+
+        assert http.cookies[cookie] != planted
+
+
+def test_a_failed_sign_in_keeps_the_whole_way_back(tmp_path: Path) -> None:
+    provider = Provider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        authorize = _authorize_url(provider, _pkce()[1])
+        again = http.get(_sign_in(http, "wrong", authorize).headers["location"])
+
+        assert _hidden(again.text)["next"] == authorize
+
+
+def test_a_password_change_ends_the_end_users_sign_in(tmp_path: Path) -> None:
+    provider = Provider(tmp_path)
+
+    async def change_password() -> None:
+        async with provider.app.state.session_factory() as session:
+            subjects = SubjectRepository(session=session)
+            alice = await subjects.get_one_by(id="alice")
+            new = PasswordHash.recommended().hash("another long password")
+            await subjects.update_obj(alice, hashed_password=new)
+            await session.commit()
+
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        authorize = _authorize_url(provider, _pkce()[1])
+        _sign_in(http, PASSWORD)
+        signed_in = http.get(authorize, follow_redirects=False)
+        http.blocking_portal.call(change_password)
+        after = http.get(authorize, follow_redirects=False)
+
+    assert signed_in.status_code == 200, signed_in.text  # the consent page
+    assert after.headers["location"].startswith("/signin")
