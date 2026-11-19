@@ -309,32 +309,17 @@ class AdminService:
         *,
         offset: int = 0,
         limit: int | None = 50,
-        search: str | None = None,
     ) -> list[Subject]:
-        """List subjects with pagination and optional search.
+        """List subjects, a page of them (`list_subjects_paginated` searches).
 
         Args:
             offset: Number of records to skip
             limit: Maximum number of records to return (None for all)
-            search: Optional search term (matches email)
 
         Returns:
             List of subjects
         """
-        # For now, get all and filter in memory
-        # TODO: Add proper search to repository
-        subjects = await self.subject_repo.get_many_by(offset=offset, limit=limit)
-
-        if search:
-            search_lower = search.lower()
-            subjects = [
-                s
-                for s in subjects
-                if search_lower in s.email.lower()
-                or (s.username and search_lower in s.username.lower())
-            ]
-
-        return subjects
+        return await self.subject_repo.get_many_by(offset=offset, limit=limit)
 
     async def get_subject(self, subject_id: str) -> Subject:
         """Get a subject by ID.
@@ -678,18 +663,6 @@ class AdminService:
         """
         await self.role_service.delete_role(name)
 
-    async def get_role_assignments(self, role_name: str) -> list[RoleAssignment]:
-        """Get all assignments for a role.
-
-        Args:
-            role_name: The role name
-
-        Returns:
-            List of role assignments
-        """
-        role = await self.get_role(role_name)
-        return await self.role_assignment_repo.get_many_by(role_id=role.id)
-
     async def get_role_assignments_with_subjects(
         self, role: Role
     ) -> list[tuple[RoleAssignment, Subject | None]]:
@@ -705,22 +678,6 @@ class AdminService:
     async def ensure_builtin_roles(self) -> None:
         """Ensure built-in roles exist."""
         await self.role_service.ensure_builtin_roles()
-
-    async def update_role_permissions(
-        self, role_name: str, permissions: list[str]
-    ) -> Role:
-        """Update a role's permissions.
-
-        Args:
-            role_name: The role name
-            permissions: New list of permissions
-
-        Returns:
-            The updated role
-        """
-        role = await self.get_role(role_name)
-        role.set_permissions_list(permissions)
-        return await self.role_repo.update(role)
 
     async def toggle_role_permission(
         self, role_name: str, permission: str, *, enabled: bool
@@ -1249,20 +1206,6 @@ class AdminService:
             DoesNotExist: If organization not found
         """
         return await self.organization_repo.get_one_by(id=org_id)
-
-    async def get_organization_by_slug(self, slug: str) -> Organization:
-        """Get an organization by slug.
-
-        Args:
-            slug: The organization slug
-
-        Returns:
-            The organization
-
-        Raises:
-            DoesNotExist: If organization not found
-        """
-        return await self.organization_repo.get_one_by(slug=slug)
 
     async def create_organization(
         self,

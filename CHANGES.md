@@ -48,6 +48,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Admin console: two superadmins removing each other at the same moment could leave none on PostgreSQL; the check now locks the role first
 - Admin console: re-adding a group member with another role kept the old one
 - Admin console: the access analyzer answered 500 to a malformed permission, and an organization's domain couldn't be cleared
+- Admin console: the users on a role's page and on the sessions page linked to `subjects/<id>`, which no route serves
 - Admin console: every audit entry's page answered 500, and no audit page named the admin who acted
 - Admin console: audit entries for creating a user, role, group or organization named nothing created, and those for granting a role, toggling a permission, adding a member or importing users didn't say which role, permission, member or how many
 - **Security**: `LDAPConfig` refuses an unencrypted connection (neither `ldaps://` nor StartTLS) unless `allow_cleartext_bind=True`, with or without a `bind_password`. With an anonymous search, every sign-in sent the user's password in clear
