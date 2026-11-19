@@ -1047,7 +1047,7 @@ class TestClientAuthentication:
         response = await token_endpoint({**payload, "client_secret": SERVICE_SECRET})
         assert response.access_token
 
-    async def test_refresh_needs_the_secret(
+    async def test_refresh_needs_the_right_secret(
         self,
         client_storage: MockStorage[MockOAuthClient],
         auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
@@ -1063,6 +1063,9 @@ class TestClientAuthentication:
         }
         with pytest.raises(TokenInvalidClientError):
             await token_endpoint(refresh)
+        with pytest.raises(TokenInvalidClientError):
+            await token_endpoint(refresh, client_secret="not-the-secret")
+        # Refused before rotation: the refresh token still works.
         assert await token_endpoint(refresh, client_secret=SERVICE_SECRET)
 
     async def test_inactive_client_refused(
