@@ -348,7 +348,9 @@ async def import_users(
     )
 
 
-@get("/users/export")
+# A POST: it writes an audit entry, which a cross-site link or a prefetch
+# must not do.
+@post("/users/export", status_code=200)  # a download, not a creation
 async def export_users(
     request: Request, service: NamedDependency[AdminService]
 ) -> Response:

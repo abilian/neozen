@@ -100,7 +100,7 @@ async def update_organization(
     """Update an organization."""
     form_data = await request.form()
     name = form_data.get("name", "").strip() or None
-    domain = form_data.get("domain", "").strip() or None
+    domain = form_data.get("domain", "").strip()  # empty: cleared
     plan = form_data.get("plan", "").strip() or None
     is_active = form_data.get("is_active") == "on"
 

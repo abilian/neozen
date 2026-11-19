@@ -108,7 +108,7 @@ class TestSecretKey:
 
 
 class TestAnonymousAccess:
-    @pytest.mark.parametrize("path", ["/", "/users", "/users/export", "/audit"])
+    @pytest.mark.parametrize("path", ["/", "/users", "/audit"])
     def test_admin_routes_redirect_to_login(self, path: str, db_url: str) -> None:
         app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
         with TestClient(app=app, base_url=BASE_URL) as client:

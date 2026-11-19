@@ -296,7 +296,7 @@ class TestServeAppMountsAdmin:
 
     def test_admin_users_export_reachable(self, serve_client: TestClient) -> None:
         with serve_client as client:
-            response = client.get("/users/export")
+            response = client.post("/users/export")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/csv")
 

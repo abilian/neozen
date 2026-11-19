@@ -83,6 +83,15 @@ class TestRoleServiceCRUD:
         assert role.is_system is False
 
     @pytest.mark.anyio
+    @pytest.mark.parametrize("name", ["a/b", "x y", 'q"', "?", "", "-lead"])
+    async def test_a_role_name_must_fit_in_a_url(
+        self, role_service: RoleService, name: str
+    ) -> None:
+        """The admin console puts it in paths and forms as it is."""
+        with pytest.raises(ValueError, match="role name"):
+            await role_service.create_role(name=name, permissions=["x:y"])
+
+    @pytest.mark.anyio
     async def test_create_role_duplicate_raises(
         self, role_service: RoleService
     ) -> None:

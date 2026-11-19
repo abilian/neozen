@@ -1308,7 +1308,7 @@ class AdminService:
         Args:
             org_id: The organization ID
             name: New name
-            domain: New domain
+            domain: New domain; an empty one clears it
             plan: New plan
             is_active: New active status
 
@@ -1320,7 +1320,7 @@ class AdminService:
         if name is not None:
             updates["name"] = name
         if domain is not None:
-            updates["domain"] = domain
+            updates["domain"] = domain or None
         if plan is not None:
             updates["plan"] = plan
         if is_active is not None:

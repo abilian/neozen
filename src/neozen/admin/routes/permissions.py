@@ -165,7 +165,10 @@ async def access_analyzer(
     if query_type and query_value:
         if query_type == "permission":
             # Who has access to this permission?
-            results = await service.get_subjects_with_permission(query_value)
+            try:
+                results = await service.get_subjects_with_permission(query_value)
+            except ValueError:  # not resource:action[:scope]
+                flash(request, f"Invalid permission: {query_value}", "error")
         elif query_type == "user":
             # What can this user do?
             results = await service.get_effective_permissions(query_value)

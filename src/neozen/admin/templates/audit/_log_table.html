@@ -127,13 +127,13 @@
             </div>
             <div class="flex flex-1 justify-between sm:justify-end gap-2">
                 {% if page > 1 %}
-                <a href="?page={{ page - 1 }}{% if search %}&search={{ search }}{% endif %}{% if event_type %}&event_type={{ event_type }}{% endif %}{% if action %}&action={{ action }}{% endif %}{% if outcome %}&outcome={{ outcome }}{% endif %}"
+                <a href="?page={{ page - 1 }}{% if search %}&search={{ search|urlencode }}{% endif %}{% if event_type %}&event_type={{ event_type|urlencode }}{% endif %}{% if action %}&action={{ action|urlencode }}{% endif %}{% if outcome %}&outcome={{ outcome|urlencode }}{% endif %}"
                    class="relative inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                     Previous
                 </a>
                 {% endif %}
                 {% if page < total_pages %}
-                <a href="?page={{ page + 1 }}{% if search %}&search={{ search }}{% endif %}{% if event_type %}&event_type={{ event_type }}{% endif %}{% if action %}&action={{ action }}{% endif %}{% if outcome %}&outcome={{ outcome }}{% endif %}"
+                <a href="?page={{ page + 1 }}{% if search %}&search={{ search|urlencode }}{% endif %}{% if event_type %}&event_type={{ event_type|urlencode }}{% endif %}{% if action %}&action={{ action|urlencode }}{% endif %}{% if outcome %}&outcome={{ outcome|urlencode }}{% endif %}"
                    class="relative inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
                     Next
                 </a>

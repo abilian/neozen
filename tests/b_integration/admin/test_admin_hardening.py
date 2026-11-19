@@ -132,7 +132,7 @@ def test_admin_actions_and_exports_are_audited(db_url: str) -> None:
     with admin as client, client.portal() as portal:
         user = portal.call(create_user)
         client.post(f"/users/{user}/deactivate")
-        export = client.get("/users/export")
+        export = client.post("/users/export")
         logged = portal.call(actions)
 
     assert ("admin_deactivate_user", user) in logged
@@ -238,3 +238,39 @@ def test_audit_entries_say_what_was_created_and_granted(db_url: str) -> None:
 
     assert logged["admin_create_user"][0] == user
     assert logged["admin_add_user_role"][1]["role"] == "admin"
+
+
+def test_the_access_analyzer_reports_an_invalid_permission(db_url: str) -> None:
+    """It answered 500."""
+    with superadmin_client(_app(db_url)) as client:
+        response = client.get(
+            "/permissions/access-analyzer", params={"type": "permission", "value": "a:"}
+        )
+    assert response.status_code == 200
+    assert "Invalid permission" in response.text
+
+
+def test_an_organization_domain_can_be_cleared(db_url: str) -> None:
+    """An empty field read as "unchanged"."""
+    app = _app(db_url)
+
+    async def organization() -> str:
+        async with app.state.session_factory() as session:
+            org = await AdminService(session).create_organization(
+                name="Org", slug="org", domain="org.example"
+            )
+            await session.commit()
+            return org.id
+
+    async def domain(org_id: str) -> str | None:
+        async with app.state.session_factory() as session:
+            return (await AdminService(session).get_organization(org_id)).domain
+
+    with superadmin_client(app) as client, client.portal() as portal:
+        org = portal.call(organization)
+        client.post(
+            f"/organizations/{org}/update",
+            data={"name": "Org", "domain": "", "is_active": "on"},
+        )
+        cleared = portal.call(domain, org)
+    assert cleared is None

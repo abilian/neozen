@@ -71,7 +71,7 @@ class TestImportPostDryRun:
 
         # Verify nothing was persisted by hitting export
         with admin_client as client:
-            export = client.get("/users/export")
+            export = client.post("/users/export")
         assert export.status_code == 200
         assert "alice@example.com" not in export.text
         assert "bob@example.com" not in export.text
@@ -116,7 +116,7 @@ class TestImportPostApply:
 
         # Verify they actually exist via export
         with admin_client as client:
-            export = client.get("/users/export")
+            export = client.post("/users/export")
         assert export.status_code == 200
         assert "alice@example.com" in export.text
         assert "bob@example.com" in export.text
@@ -153,7 +153,7 @@ class TestExport:
         self, admin_client: TestClient
     ) -> None:
         with admin_client as client:
-            response = client.get("/users/export")
+            response = client.post("/users/export")
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("text/csv")
         assert "attachment" in response.headers["content-disposition"]

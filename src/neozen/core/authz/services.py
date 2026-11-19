@@ -5,6 +5,7 @@ Provides business logic for role management and authorization checking.
 
 from __future__ import annotations
 
+import re
 import typing
 from datetime import UTC, datetime
 
@@ -24,6 +25,9 @@ from neozen.core.authz.models import (
 from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
+
+# What a role name may be.
+ROLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
 
 
 class RoleModelProtocol(typing.Protocol):
@@ -135,7 +139,16 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
 
         Raises:
             RoleAlreadyExists: If a role with this name already exists
+            ValueError: A name other than letters, digits and ``_.:-``, or
+                a malformed permission.
         """
+        # It goes into URLs and forms as it is (the admin console's).
+        if not ROLE_NAME.fullmatch(name):
+            msg = (
+                f"Invalid role name {name!r}: up to 64 letters, digits and "
+                "_ . : -, starting with a letter or digit"
+            )
+            raise ValueError(msg)
         # Check for existing role
         if await self.role_repository.exists(name=name):
             raise RoleAlreadyExists(name)

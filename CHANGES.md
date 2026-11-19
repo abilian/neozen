@@ -17,6 +17,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- `RoleService.create_role` refuses a name other than up to 64 letters, digits and `_ . : -` (starting with a letter or digit): the admin console puts role names in URLs and forms as they are, and one with `/`, `?` or `"` couldn't be removed. Admin console: the user export is a POST, since it writes an audit entry, which a link or a prefetch must not
 - `login_user` on the three adapters revokes the session it replaces (the request's cookie, or its bearer token on Litestar), which stayed valid until it expired. Signing in again over a planted session ends it
 - `SignInAttempt` folds the account to lowercase: on a case-insensitive lookup, each spelling of an email had a count of its own
 - The TOTP factor's `subject_repository` needs `advance(obj, field, value)`. It was optional, and without it two requests bringing one code at the same moment both passed, silently; NeoZen's `SubjectRepository` has it. `AdvancingRepositoryProtocol`, which detected it, is gone
@@ -46,6 +47,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Admin console: the access analyzer and a user's Roles tab counted team-scoped and expired assignments, and inactive users, as roles in force
 - Admin console: two superadmins removing each other at the same moment could leave none on PostgreSQL; the check now locks the role first
 - Admin console: re-adding a group member with another role kept the old one
+- Admin console: the access analyzer answered 500 to a malformed permission, and an organization's domain couldn't be cleared
 - Admin console: every audit entry's page answered 500, and no audit page named the admin who acted
 - Admin console: audit entries for creating a user, role, group or organization named nothing created, and those for granting a role, toggling a permission, adding a member or importing users didn't say which role, permission, member or how many
 - **Security**: `LDAPConfig` refuses an unencrypted connection (neither `ldaps://` nor StartTLS) unless `allow_cleartext_bind=True`, with or without a `bind_password`. With an anonymous search, every sign-in sent the user's password in clear
