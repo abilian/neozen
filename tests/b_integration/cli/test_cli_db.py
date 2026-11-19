@@ -57,3 +57,18 @@ def test_a_command_refuses_a_database_left_behind(
 
     assert main(["subject", "list"]) == 1
     assert "neozen db upgrade" in capsys.readouterr().err
+
+
+def test_db_upgrade_names_the_database_it_cannot_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default database is relative: elsewhere its directory is missing."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NEOZEN_DATABASE_URL", raising=False)
+    monkeypatch.delenv("NEOZEN_DATABASE_URL_FILE", raising=False)
+
+    assert main(["db", "upgrade"]) == 1
+
+    err = capsys.readouterr().err
+    assert "data/neozen.db" in err
+    assert "NEOZEN_DATABASE_URL" in err
