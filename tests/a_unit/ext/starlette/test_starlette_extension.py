@@ -17,6 +17,7 @@ from neozen.ext.starlette import (
     NeoZenBackend,
     NeoZenMiddleware,
     get_current_user,
+    is_authenticated,
     login_required,
 )
 
@@ -98,6 +99,7 @@ def app(backend):
         user = await get_current_user(request)
         return JSONResponse({
             "authenticated": user is not None,
+            "session": is_authenticated(request),
             "user_id": user.id if user else None,
         })
 
@@ -187,6 +189,7 @@ class TestNeoZenMiddleware:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is False
+        assert data["session"] is False
         assert data["user_id"] is None
 
     def test_authenticated_request(self, client, session_service, users_db):
@@ -200,6 +203,7 @@ class TestNeoZenMiddleware:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is True
+        assert data["session"] is True
         assert data["user_id"] == "user_1"
 
 
@@ -244,6 +248,7 @@ class TestHelpers:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is False
+        assert data["session"] is False
 
     def test_a_session_gives_the_user(self, client, session_service, users_db):
         user = users_db["user_1"]
@@ -256,3 +261,4 @@ class TestHelpers:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is True
+        assert data["session"] is True

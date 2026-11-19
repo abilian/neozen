@@ -16,6 +16,7 @@ from neozen.ext.litestar import (
     NeoZenPlugin,
     fresh_login_required,
     get_current_user,
+    is_authenticated,
     login_required,
     login_user,
     logout_user,
@@ -133,6 +134,7 @@ def app(config):
         return Response(
             content={
                 "authenticated": user is not None,
+                "session": is_authenticated(request),
                 "user_id": user.id if user else None,
             },
             media_type="application/json",
@@ -261,6 +263,7 @@ class TestNeoZenMiddleware:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is False
+        assert data["session"] is False
         assert data["user_id"] is None
 
     def test_authenticated_request(self, client, session_service, users_db):
@@ -274,6 +277,7 @@ class TestNeoZenMiddleware:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is True
+        assert data["session"] is True
         assert data["user_id"] == "user_1"
 
 
@@ -390,6 +394,7 @@ class TestHelpers:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is False
+        assert data["session"] is False
 
     def test_a_session_gives_the_user(self, client, session_service, users_db):
         user = users_db["user_1"]
@@ -402,6 +407,7 @@ class TestHelpers:
         response = client.get("/")
         data = response.json()
         assert data["authenticated"] is True
+        assert data["session"] is True
 
 
 class TestBearerTokens:
@@ -415,7 +421,11 @@ class TestBearerTokens:
     def test_token_authenticates(self, client):
         token = self._sign_in(client)
         response = client.get("/", headers={"Authorization": f"Bearer {token}"})
-        assert response.json() == {"authenticated": True, "user_id": "user_1"}
+        assert response.json() == {
+            "authenticated": True,
+            "session": True,
+            "user_id": "user_1",
+        }
 
     @pytest.mark.parametrize("path", ["/protected", "/admin-only", "/can-delete"])
     def test_guards_accept_the_token(self, client, path):

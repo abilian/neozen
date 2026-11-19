@@ -176,9 +176,23 @@ async def logout_other_sessions(request: Request) -> int:
     )
 
 
+def is_authenticated(request: Request) -> bool:
+    """Whether the request carries a valid NeoZen session.
+
+    A quick check that loads no subject: a subject deactivated since the
+    session began still counts. `login_required` and `get_current_user`
+    load the subject; use them where that matters.
+
+    Args:
+        request: The request
+    """
+    return getattr(request.state, "neozen_session", None) is not None
+
+
 __all__ = [
     "get_backend",
     "get_current_user",
+    "is_authenticated",
     "login_user",
     "logout_user",
 ]
