@@ -238,6 +238,33 @@ class TestProtectedAPI:
 
 
 @pytest.mark.anyio
+async def test_a_planted_session_cookie_is_not_adopted_at_sign_in(
+    client: AsyncClient,
+) -> None:
+    """Session fixation: the attacker's own token, set in the victim's
+    browser, must not become the victim's session when they sign in."""
+    for email in ("attacker@example.com", "victim@example.com"):
+        await client.post(
+            "/api/register", json={"email": email, "password": "securepassword123"}
+        )
+    attacker = await client.post(
+        "/api/login",
+        json={"email": "attacker@example.com", "password": "securepassword123"},
+    )
+    planted = attacker.cookies["neozen_session"]
+
+    client.cookies.set("neozen_session", planted)
+    victim = await client.post(
+        "/api/login",
+        json={"email": "victim@example.com", "password": "securepassword123"},
+    )
+
+    assert victim.cookies["neozen_session"] != planted
+    client.cookies.set("neozen_session", planted)
+    assert (await client.get("/api/me")).json()["email"] == "attacker@example.com"
+
+
+@pytest.mark.anyio
 class TestLogoutAPI:
     """Tests for the logout JSON API endpoint."""
 
