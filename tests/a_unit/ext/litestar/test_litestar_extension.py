@@ -353,6 +353,7 @@ class TestFreshLoginRequired:
         response = client.get("/sensitive", follow_redirects=False)
 
         assert response.status_code in (302, 303, 307)
+        assert response.headers["location"] == "/login?next=%2Fsensitive"
 
 
 class TestRoleAndPermissionGuards:

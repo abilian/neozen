@@ -149,8 +149,9 @@ def _extract_secret(html: str) -> str:
 class TestStarletteTOTPEnrollment:
     async def test_enroll_page_requires_login(self, client: AsyncClient) -> None:
         response = await client.get("/totp/enroll")
-        # login_required redirects unauthenticated users in this configuration
-        assert response.status_code in (302, 303, 307, 401)
+        # To the sign-in page, and back: not just any redirect, or a 401.
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login?next=%2Ftotp%2Fenroll"
 
     async def test_full_enrollment_then_dashboard_shows_enabled(
         self, client: AsyncClient

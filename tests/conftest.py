@@ -117,17 +117,9 @@ def pytest_collection_modifyitems(config, items):
 # Shared Fixtures
 # -----------------------------------------------------------------------------
 
-import dataclasses
 import typing
 
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
-
-
-@dataclasses.dataclass
-class MockModel:
-    """Simple mock model for testing."""
-
-    id: str
 
 
 class MockStorage[Model](RepositoryProtocol[Model]):

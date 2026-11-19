@@ -155,9 +155,9 @@ async def _register_and_login(client: AsyncClient, email: str, password: str) ->
 class TestTOTPEnrollment:
     async def test_enroll_page_requires_login(self, client: AsyncClient) -> None:
         response = await client.get("/totp/enroll")
-        # Unauthenticated users are blocked by the login_required guard.
-        # Litestar's guard returns 401 for direct GETs in this configuration.
-        assert response.status_code in (302, 303, 307, 401)
+        # To the sign-in page, and back: not just any redirect, or a 401.
+        assert response.status_code == 302
+        assert response.headers["location"] == "/login?next=%2Ftotp%2Fenroll"
 
     async def test_enroll_page_loads_when_authenticated(
         self, client: AsyncClient
