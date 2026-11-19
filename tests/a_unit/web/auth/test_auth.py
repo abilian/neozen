@@ -6,9 +6,13 @@ import dataclasses
 from datetime import timedelta
 
 import pytest
+from litestar import Response as LitestarResponse
+from starlette.responses import Response as StarletteResponse
 
 from neozen.core.authz import Permission
 from neozen.core.session import SessionNotFoundError
+from neozen.ext.litestar import NeoZenConfig
+from neozen.ext.starlette import NeoZenBackend
 from neozen.web.auth import AuthBackendBase
 from neozen.web.auth.permissions import (
     check_user_permission,
@@ -114,11 +118,6 @@ class TestAuthBackend:
 def test_only_a_remembered_sign_in_outlives_the_browser(
     adapter: str, remember: bool, lasts: bool
 ) -> None:
-    from litestar import Response as LitestarResponse  # noqa: PLC0415
-    from starlette.responses import Response as StarletteResponse  # noqa: PLC0415
-
-    from neozen.ext.litestar import NeoZenConfig  # noqa: PLC0415
-    from neozen.ext.starlette import NeoZenBackend  # noqa: PLC0415
 
     async def no_subject(subject_id: str) -> None:
         return None
@@ -148,3 +147,27 @@ def test_a_cookie_max_age_overrides_the_session_lifetime() -> None:
         cookie_max_age=timedelta(hours=1),
     )
     assert backend._get_cookie_kwargs(remember=True)["max_age"] == 3600
+
+
+@pytest.mark.parametrize("adapter", ["starlette", "litestar"])
+def test_the_cookie_is_deleted_with_the_attributes_it_was_set_with(
+    adapter: str,
+) -> None:
+    """A deletion without Secure doesn't remove a Secure or __Host- cookie."""
+
+    async def no_subject(subject_id: str) -> None:
+        return None
+
+    if adapter == "starlette":
+        response = StarletteResponse()
+        NeoZenBackend(OneTokenSessions(), no_subject).delete_session_cookie(response)
+        cookie = response.headers["set-cookie"]
+    else:
+        litestar_response = LitestarResponse(None)
+        NeoZenConfig(OneTokenSessions(), no_subject).delete_session_cookie(
+            litestar_response
+        )
+        cookie = litestar_response.cookies[0].to_header()
+    assert "Max-Age=0" in cookie
+    assert "Secure" in cookie
+    assert "SameSite=lax" in cookie.replace("Lax", "lax")

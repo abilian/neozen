@@ -521,3 +521,20 @@ async def test_the_authorization_code_flow(framework: str, engine: AsyncEngine) 
     assert to_login.headers["location"].startswith("/login?next=")
     assert tokens.status_code == 200, tokens.text
     assert tokens.json()["id_token"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_a_revocation_answers_an_empty_body(
+    framework: str, engine: AsyncEngine
+) -> None:
+    """RFC 7009 §2.2: Litestar answered "null", the others nothing."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+
+    async with _http(framework, _app(framework, factory)) as http:
+        reply = await http.post(
+            "/oauth/revoke", data={"token": "nz_at_unknown"}, auth=(client_id, secret)
+        )
+
+    assert (reply.status_code, reply.content) == (200, b"")

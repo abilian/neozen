@@ -104,7 +104,8 @@ def _next_login_redirect(login_url: str) -> LoginRedirect:
 
     def to_login(params: dict[str, typing.Any]) -> ResponseValue:
         query = request.query_string.decode()
-        return redirect(login_url_with_next(login_url, request.path, query))
+        path = request.script_root + request.path  # the mount too
+        return redirect(login_url_with_next(login_url, path, query))
 
     return to_login
 

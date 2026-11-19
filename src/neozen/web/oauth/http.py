@@ -287,7 +287,11 @@ async def current_subject(
     if get_current_subject is None:
         return None
     subject = get_current_subject(*args)
-    return await subject if inspect.isawaitable(subject) else subject
+    if inspect.isawaitable(subject):
+        subject = await subject
+    # Anything falsy is nobody, as Flask's adapter reads it: an anonymous
+    # user object must not reach the endpoint as a subject.
+    return subject or None
 
 
 NOT_SIGNED_IN = HttpReply(401, unauthorized_body())

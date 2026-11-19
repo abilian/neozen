@@ -69,8 +69,8 @@ def _json_response(content: dict, status_code: int = 200) -> Response:
 
 
 def _response(reply: HttpReply) -> Response:
-    if reply.body is None:
-        return Response(content=None, status_code=reply.status, headers=reply.headers)
+    if reply.body is None:  # empty, as on the other adapters, not "null"
+        return Response(content=b"", status_code=reply.status, headers=reply.headers)
     response = _json_response(reply.body, reply.status)
     response.headers.update(reply.headers)
     return response

@@ -285,9 +285,11 @@ class NeoZen:
             # On the same path and domain, or the browser keeps the cookie.
             response.delete_cookie(
                 self.cookie_name,
-                samesite=self.cookie_samesite,
                 path=self.cookie_path,
                 domain=self.cookie_domain,
+                secure=self.cookie_secure,
+                httponly=self.cookie_httponly,
+                samesite=self.cookie_samesite,
             )
 
         return response
@@ -311,7 +313,7 @@ class NeoZen:
                 redirect(
                     login_url_with_next(
                         url_for(self.login_view),
-                        request.path,
+                        request.script_root + request.path,  # the mount too
                         request.query_string.decode(),
                     )
                 ),

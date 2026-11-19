@@ -32,6 +32,10 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- Sign-out deletes the session cookie with the attributes it was set with (`Secure`, `SameSite`, `HttpOnly`) on every adapter: a browser kept a `__Host-` or `SameSite=None` cookie
+- Litestar's revocation endpoint answered `null` where the other adapters answer an empty body
+- A falsy subject from Starlette's or Litestar's `get_current_subject` (an anonymous user object) reached the authorization endpoint as a signed-in one
+- Flask's sign-in redirects dropped the app's mount point (`SCRIPT_NAME`) from `next`
 - Revoking a subject's OAuth tokens for a client (a replayed code, a reused refresh token) and deleting a client scanned both token tables: they are indexed by client and subject now
 - **Security**: a password reset link requested before an account was disabled still changed its password; it is now refused as an unknown link. Account recovery answered a disabled account as an active one and emailed it a code
 - Admin console: granting a role to someone who held it on a team, or expired, saved nothing, said it had, and wrote the grant in the audit log. Grants go through `RoleService.assign_role` now, which renews per scope; removing a role removes the global assignment the console shows

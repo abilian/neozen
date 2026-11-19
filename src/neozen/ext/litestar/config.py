@@ -55,11 +55,11 @@ class NeoZenConfig(AuthBackendBase):
         Args:
             response: The response to delete the cookie from.
         """
-        response.delete_cookie(
-            self.cookie_name,
-            path=self.cookie_path,
-            domain=self.cookie_domain,
-        )
+        # Expired with the attributes it was set with: a browser keeps a
+        # Secure or SameSite=None cookie that an unsecured deletion names.
+        kwargs = self._get_cookie_kwargs()
+        kwargs["max_age"] = 0
+        response.set_cookie(self.cookie_name, "", **kwargs)
 
 
 __all__ = ["NeoZenConfig", "SameSitePolicy", "SubjectLoader"]
