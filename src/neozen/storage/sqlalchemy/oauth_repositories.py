@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from neozen.storage.sqlalchemy.oauth_models import (
     OAuthAccessToken,
     OAuthAuthorizationCode,
@@ -48,46 +46,10 @@ class OAuthRefreshTokenRepository(NeoZenRepository[OAuthRefreshToken]):
     id_attribute = "token_hash"
 
 
-def get_oauth_client_repository(session: AsyncSession) -> OAuthClientRepository:
-    """Factory function for OAuthClientRepository."""
-    return OAuthClientRepository(session=session)
-
-
-def get_oauth_grant_repository(session: AsyncSession) -> OAuthGrantRepository:
-    """Factory function for OAuthGrantRepository."""
-    return OAuthGrantRepository(session=session)
-
-
-def get_oauth_authorization_code_repository(
-    session: AsyncSession,
-) -> OAuthAuthorizationCodeRepository:
-    """Factory function for OAuthAuthorizationCodeRepository."""
-    return OAuthAuthorizationCodeRepository(session=session)
-
-
-def get_oauth_access_token_repository(
-    session: AsyncSession,
-) -> OAuthAccessTokenRepository:
-    """Factory function for OAuthAccessTokenRepository."""
-    return OAuthAccessTokenRepository(session=session)
-
-
-def get_oauth_refresh_token_repository(
-    session: AsyncSession,
-) -> OAuthRefreshTokenRepository:
-    """Factory function for OAuthRefreshTokenRepository."""
-    return OAuthRefreshTokenRepository(session=session)
-
-
 __all__ = [
     "OAuthAccessTokenRepository",
     "OAuthAuthorizationCodeRepository",
     "OAuthClientRepository",
     "OAuthGrantRepository",
     "OAuthRefreshTokenRepository",
-    "get_oauth_access_token_repository",
-    "get_oauth_authorization_code_repository",
-    "get_oauth_client_repository",
-    "get_oauth_grant_repository",
-    "get_oauth_refresh_token_repository",
 ]

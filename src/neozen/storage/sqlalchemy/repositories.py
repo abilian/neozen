@@ -9,7 +9,6 @@ from advanced_alchemy.base import ModelProtocol
 from advanced_alchemy.exceptions import NotFoundError
 from advanced_alchemy.filters import LimitOffset, OrderBy
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -73,16 +72,6 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
             return list(await self.get_many(*order, **filters))[offset:]
         pagination = LimitOffset(limit=limit, offset=offset)
         return list(await self.get_many(*order, pagination, **filters))
-
-    async def count(self, **filters: typing.Any) -> int:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
-        """Count models matching the given filters."""
-        # Advanced-Alchemy's count method accepts filters
-        return await super().count(**filters)
-
-    async def exists(self, **filters: typing.Any) -> bool:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
-        """Check if any model exists matching the given filters."""
-        # Advanced-Alchemy's exists method accepts filters
-        return await super().exists(**filters)
 
     async def create(self, **data: typing.Any) -> Model:
         """Create a new model instance."""
@@ -192,23 +181,6 @@ class EmailChangeTokenRepository(NeoZenRepository[EmailChangeToken]):
     id_attribute = "token_hash"
 
 
-def get_subject_repository(session: AsyncSession) -> SubjectRepository:
-    """Factory function for SubjectRepository."""
-    return SubjectRepository(session=session)
-
-
-def get_session_repository(session: AsyncSession) -> SessionRepository:
-    """Factory function for SessionRepository."""
-    return SessionRepository(session=session)
-
-
-def get_email_verification_token_repository(
-    session: AsyncSession,
-) -> EmailVerificationTokenRepository:
-    """Factory function for EmailVerificationTokenRepository."""
-    return EmailVerificationTokenRepository(session=session)
-
-
 class RoleRepository(NeoZenRepository[Role]):
     """Repository for Role model."""
 
@@ -221,25 +193,10 @@ class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
     model_type = RoleAssignment
 
 
-def get_role_repository(session: AsyncSession) -> RoleRepository:
-    """Factory function for RoleRepository."""
-    return RoleRepository(session=session)
-
-
-def get_role_assignment_repository(session: AsyncSession) -> RoleAssignmentRepository:
-    """Factory function for RoleAssignmentRepository."""
-    return RoleAssignmentRepository(session=session)
-
-
 class PasswordHistoryRepository(NeoZenRepository[PasswordHistory]):
     """Repository for PasswordHistory model."""
 
     model_type = PasswordHistory
-
-
-def get_password_history_repository(session: AsyncSession) -> PasswordHistoryRepository:
-    """Factory function for PasswordHistoryRepository."""
-    return PasswordHistoryRepository(session=session)
 
 
 class BackupCodeRepository(NeoZenRepository[BackupCode]):
@@ -248,20 +205,10 @@ class BackupCodeRepository(NeoZenRepository[BackupCode]):
     model_type = BackupCode
 
 
-def get_backup_code_repository(session: AsyncSession) -> BackupCodeRepository:
-    """Factory function for BackupCodeRepository."""
-    return BackupCodeRepository(session=session)
-
-
 class SocialAccountRepository(NeoZenRepository[SocialAccount]):
     """Repository for SocialAccount model."""
 
     model_type = SocialAccount
-
-
-def get_social_account_repository(session: AsyncSession) -> SocialAccountRepository:
-    """Factory function for SocialAccountRepository."""
-    return SocialAccountRepository(session=session)
 
 
 class OAuthStateRepository(NeoZenRepository[OAuthState]):
@@ -271,35 +218,16 @@ class OAuthStateRepository(NeoZenRepository[OAuthState]):
     id_attribute = "state"
 
 
-def get_oauth_state_repository(session: AsyncSession) -> OAuthStateRepository:
-    """Factory function for OAuthStateRepository."""
-    return OAuthStateRepository(session=session)
-
-
 class WebAuthnCredentialRepository(NeoZenRepository[WebAuthnCredential]):
     """Repository for WebAuthnCredential model."""
 
     model_type = WebAuthnCredential
 
 
-def get_webauthn_credential_repository(
-    session: AsyncSession,
-) -> WebAuthnCredentialRepository:
-    """Factory function for WebAuthnCredentialRepository."""
-    return WebAuthnCredentialRepository(session=session)
-
-
 class WebAuthnChallengeRepository(NeoZenRepository[WebAuthnChallenge]):
     """Repository for WebAuthnChallenge model."""
 
     model_type = WebAuthnChallenge
-
-
-def get_webauthn_challenge_repository(
-    session: AsyncSession,
-) -> WebAuthnChallengeRepository:
-    """Factory function for WebAuthnChallengeRepository."""
-    return WebAuthnChallengeRepository(session=session)
 
 
 class GroupRepository(NeoZenRepository[Group]):
@@ -384,30 +312,6 @@ class OrganizationRepository(NeoZenRepository[Organization]):
     model_type = Organization
 
 
-def get_group_repository(session: AsyncSession) -> GroupRepository:
-    """Factory function for GroupRepository."""
-    return GroupRepository(session=session)
-
-
-def get_group_membership_repository(
-    session: AsyncSession,
-) -> GroupMembershipRepository:
-    """Factory function for GroupMembershipRepository."""
-    return GroupMembershipRepository(session=session)
-
-
-def get_group_role_assignment_repository(
-    session: AsyncSession,
-) -> GroupRoleAssignmentRepository:
-    """Factory function for GroupRoleAssignmentRepository."""
-    return GroupRoleAssignmentRepository(session=session)
-
-
-def get_organization_repository(session: AsyncSession) -> OrganizationRepository:
-    """Factory function for OrganizationRepository."""
-    return OrganizationRepository(session=session)
-
-
 __all__ = [
     "BackupCodeRepository",
     "EmailChangeTokenRepository",
@@ -427,19 +331,4 @@ __all__ = [
     "SubjectRepository",
     "WebAuthnChallengeRepository",
     "WebAuthnCredentialRepository",
-    "get_backup_code_repository",
-    "get_email_verification_token_repository",
-    "get_group_membership_repository",
-    "get_group_repository",
-    "get_group_role_assignment_repository",
-    "get_oauth_state_repository",
-    "get_organization_repository",
-    "get_password_history_repository",
-    "get_role_assignment_repository",
-    "get_role_repository",
-    "get_session_repository",
-    "get_social_account_repository",
-    "get_subject_repository",
-    "get_webauthn_challenge_repository",
-    "get_webauthn_credential_repository",
 ]

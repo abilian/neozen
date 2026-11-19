@@ -38,9 +38,6 @@ if TYPE_CHECKING:
         NeoZenRepository,
         SessionRepository,
         SubjectRepository,
-        get_email_verification_token_repository,
-        get_session_repository,
-        get_subject_repository,
     )
 
 _LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module docstring
@@ -61,9 +58,6 @@ _LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module do
     "NeoZenRepository": "repositories",
     "SessionRepository": "repositories",
     "SubjectRepository": "repositories",
-    "get_email_verification_token_repository": "repositories",
-    "get_session_repository": "repositories",
-    "get_subject_repository": "repositories",
 }
 
 
@@ -94,8 +88,5 @@ __all__ = [
     "SubjectRepository",
     "create_engine",
     "create_subject_loader",
-    "get_email_verification_token_repository",
-    "get_session_repository",
-    "get_subject_repository",
     "get_subject_roles",
 ]
