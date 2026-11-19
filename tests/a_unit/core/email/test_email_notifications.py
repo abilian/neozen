@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,11 +14,14 @@ from neozen.core.email.notifications import NotificationService
 from neozen.core.email.templates import (
     account_lockout_email,
     compromised_password_email,
+    email_change_email,
+    email_changed_email,
     email_otp_email,
     email_verification_email,
     password_reset_email,
 )
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
+from neozen.core.i18n.builtin import EN_MESSAGES, FR_MESSAGES
 
 # =============================================================================
 # Email Templates
@@ -107,6 +111,55 @@ class MockEmailSender:
 
     async def send(self, message: EmailMessage) -> None:
         self.sent.append(message)
+
+
+def test_the_french_catalog_has_every_english_string() -> None:
+    assert set(FR_MESSAGES) == set(EN_MESSAGES)
+
+
+def _every_email(locale: str) -> list[EmailMessage]:
+    later = datetime(2026, 4, 10, 12, 0, tzinfo=UTC)
+    url = "https://app.test/t?token=abc"
+    to = "u@e.com"
+    common: dict[str, Any] = {"to": to, "app_name": "App", "locale": locale}
+    return [
+        password_reset_email(reset_url=url, expires_at=later, **common),
+        email_verification_email(verify_url=url, expires_at=later, **common),
+        email_change_email(confirm_url=url, expires_at=later, **common),
+        email_changed_email(new_email="n@e.com", **common),
+        email_otp_email(code="123456", lifetime=timedelta(minutes=10), **common),
+        account_lockout_email(
+            locked_until=later, failed_attempts=5, ip_address="10.0.0.1", **common
+        ),
+        compromised_password_email(**common),
+    ]
+
+
+@pytest.mark.parametrize("locale", ["en", "fr"])
+def test_every_email_finds_all_its_strings(locale: str) -> None:
+    for message in _every_email(locale):
+        # A key the catalog lacks comes out as itself: "email.otp.intro".
+        assert not re.search(r"email\.\w", message.subject + message.body_text)
+
+
+@pytest.mark.anyio
+async def test_the_emails_go_out_in_the_services_locale() -> None:
+    sender = MockEmailSender()
+    service = NotificationService(
+        sender=sender,
+        app_name="App",
+        reset_url_template="https://app.test/reset?token={token}",
+        locale="fr",
+    )
+
+    await service.send_reset_email(
+        "u@e.com", "abc", datetime(2026, 4, 10, 12, 0, tzinfo=UTC)
+    )
+
+    message = sender.sent[0]
+    assert message.subject == "R\u00e9initialiser votre mot de passe App"
+    assert message.body_text.startswith("Bonjour,")
+    assert "R\u00e9initialiser votre mot de passe</a>" in message.body_html
 
 
 class TestNotificationService:

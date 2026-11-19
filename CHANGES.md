@@ -14,6 +14,10 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `create_admin_app(engine=...)`: an engine to share with the routes mounted beside the console
 - `EmailChangeService` in `neozen.core.verification`: a signed-in subject asks to change their email, a single-use link goes to the new address, and the email changes only when the link is followed; the old address is then told, and the subject's other pending links stop working. An address another subject has gets the same answer as a free one, and no link. Its links are kept in their own table, `email_change_tokens` (`EmailChangeTokenRepository`), so one can't pass for an email verification. `NotificationService` sends both emails (`email_change_url_template`), in English, with French strings in the built-in catalog. The admin console's email templates page shows them
 
+### Changed
+
+- NeoZen's emails are translated: `NotificationService(locale="fr")` sends them in French, and each template takes `locale` and `translator`. Their text comes from the built-in catalog, which no template read before, so every email was in English. Some English wording changed slightly, and the HTML versions are plain paragraphs. The catalog's email keys changed (`email.greeting`, `email.link_expiry` and `email.ignore` are shared; `email.password_reset.greeting`, `.expiry`, `.ignore` and `email.otp.ignore` are gone)
+
 ### Fixed
 
 - The discovery document no longer lists the `auth_time` claim, which no ID token carries, nor the `offline_access` scope, which nothing handles

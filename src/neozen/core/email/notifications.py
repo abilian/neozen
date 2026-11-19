@@ -24,6 +24,7 @@ from neozen.core.email.templates import (
     email_verification_email,
     password_reset_email,
 )
+from neozen.core.i18n import Translator, builtin_translator
 
 
 class NotificationService:
@@ -56,6 +57,8 @@ class NotificationService:
         reset_url_template: str = "",
         verify_url_template: str = "",
         email_change_url_template: str = "",
+        locale: str = "en",
+        translator: Translator = builtin_translator,
     ) -> None:
         """Initialize the notification service.
 
@@ -68,9 +71,15 @@ class NotificationService:
                 for email verification links.
             email_change_url_template: URL template with `{token}`
                 placeholder for the links confirming a new address.
+            locale: The language of the emails ("en", "fr"); an unknown one
+                falls back to English.
+            translator: Their text; `builtin_translator` has English and
+                French, and takes catalogs for other languages.
         """
         self.sender = sender
         self.app_name = app_name
+        self.locale = locale
+        self.translator = translator
         self.reset_url_template = reset_url_template
         self.verify_url_template = verify_url_template
         self.email_change_url_template = email_change_url_template
@@ -92,6 +101,8 @@ class NotificationService:
             reset_url=url,
             expires_at=expires_at,
             app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
@@ -113,6 +124,8 @@ class NotificationService:
             verify_url=url,
             expires_at=expires_at,
             app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
@@ -130,14 +143,23 @@ class NotificationService:
             raise ValueError(msg)
         url = self.email_change_url_template.format(token=token)
         message = email_change_email(
-            to=email, confirm_url=url, expires_at=expires_at, app_name=self.app_name
+            to=email,
+            confirm_url=url,
+            expires_at=expires_at,
+            app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
 
     async def send_email_changed_email(self, email: str, new_email: str) -> bool:
         message = email_changed_email(
-            to=email, new_email=new_email, app_name=self.app_name
+            to=email,
+            new_email=new_email,
+            app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
@@ -155,6 +177,8 @@ class NotificationService:
             code=code,
             lifetime=lifetime,
             app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
@@ -174,6 +198,8 @@ class NotificationService:
             failed_attempts=failed_attempts,
             ip_address=ip_address,
             app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
         )
         await self.sender.send(message)
         return True
@@ -181,7 +207,12 @@ class NotificationService:
     # ----- Compromised password -----
 
     async def send_compromised_password_email(self, email: str) -> bool:
-        message = compromised_password_email(to=email, app_name=self.app_name)
+        message = compromised_password_email(
+            to=email,
+            app_name=self.app_name,
+            locale=self.locale,
+            translator=self.translator,
+        )
         await self.sender.send(message)
         return True
 

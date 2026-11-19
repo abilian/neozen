@@ -21,27 +21,31 @@ from neozen.core.i18n.translator import Catalog, Translator
 #   email.<template>.<part>
 #   error.<code>
 EN_MESSAGES: dict[str, str] = {
+    # Shared by the emails
+    "email.greeting": "Hello,",
+    "email.link_expiry": "This link expires at {expiry}.",
+    "email.ignore": "If you didn't request this, you can safely ignore this email.",
+    "email.minute": "1 minute",
+    "email.minutes": "{minutes} minutes",
     # Password reset email
     "email.password_reset.subject": "Reset your {app_name} password",
-    "email.password_reset.greeting": "Hello,",
-    "email.password_reset.intro": ("We received a request to reset your password."),
+    "email.password_reset.intro": "We received a request to reset your password.",
     "email.password_reset.cta": "Click this link to set a new password:",
-    "email.password_reset.expiry": "This link expires at {expiry}.",
-    "email.password_reset.ignore": (
-        "If you didn't request this, you can safely ignore this email."
-    ),
+    "email.password_reset.button": "Reset your password",
     # Email verification
     "email.verification.subject": "Verify your {app_name} email",
     "email.verification.welcome": "Welcome to {app_name}!",
     "email.verification.cta": (
         "Please verify your email address by clicking this link:"
     ),
+    "email.verification.button": "Verify email",
     # Email change
     "email.change.subject": "Confirm your new {app_name} email",
     "email.change.intro": (
         "Someone asked to use this address for their {app_name} account."
     ),
     "email.change.cta": "Click this link to confirm it:",
+    "email.change.button": "Confirm this address",
     "email.changed.subject": "Your {app_name} email was changed",
     "email.changed.body": (
         "The email address of your {app_name} account was changed to {new_email}."
@@ -51,7 +55,6 @@ EN_MESSAGES: dict[str, str] = {
     "email.otp.subject": "{app_name} verification code: {code}",
     "email.otp.intro": "Your {app_name} verification code is:",
     "email.otp.expiry": "This code expires in {lifetime}.",
-    "email.otp.ignore": ("If you didn't request this, you can ignore this email."),
     # Account lockout
     "email.lockout.subject": "{app_name} account locked",
     "email.lockout.body": (
@@ -59,15 +62,19 @@ EN_MESSAGES: dict[str, str] = {
         "{failed_attempts} failed login attempts."
     ),
     "email.lockout.until": "Locked until: {until}",
+    "email.lockout.ip": "IP address: {ip_address}",
     "email.lockout.advice": (
         "If this wasn't you, please reset your password as soon as the lockout expires."
     ),
     # Compromised password
-    "email.compromised.subject": ("Action required: Update your {app_name} password"),
+    "email.compromised.subject": "Action required: Update your {app_name} password",
     "email.compromised.body": (
         "We detected that your {app_name} password appears in a known "
         "data breach. Your account has not been compromised, but you "
         "should change your password immediately."
+    ),
+    "email.compromised.action": (
+        "Please log in and update your password as soon as possible."
     ),
     # Common error messages (used by validators / API responses)
     "error.invalid_credentials": "Invalid credentials.",
@@ -78,28 +85,33 @@ EN_MESSAGES: dict[str, str] = {
 }
 
 FR_MESSAGES: dict[str, str] = {
+    # Shared by the emails
+    "email.greeting": "Bonjour,",
+    "email.link_expiry": "Ce lien expire le {expiry}.",
+    "email.ignore": (
+        "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail."
+    ),
+    "email.minute": "1\u00a0minute",
+    "email.minutes": "{minutes}\u00a0minutes",
     # Password reset email
     "email.password_reset.subject": (
         "R\u00e9initialiser votre mot de passe {app_name}"
     ),
-    "email.password_reset.greeting": "Bonjour,",
     "email.password_reset.intro": (
         "Nous avons re\u00e7u une demande de r\u00e9initialisation de votre "
         "mot de passe."
     ),
     "email.password_reset.cta": (
-        "Cliquez sur ce lien pour d\u00e9finir un nouveau mot de passe :"
+        "Cliquez sur ce lien pour d\u00e9finir un nouveau mot de passe\u00a0:"
     ),
-    "email.password_reset.expiry": "Ce lien expire le {expiry}.",
-    "email.password_reset.ignore": (
-        "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail."
-    ),
+    "email.password_reset.button": "R\u00e9initialiser votre mot de passe",
     # Email verification
     "email.verification.subject": "V\u00e9rifier votre e-mail {app_name}",
     "email.verification.welcome": "Bienvenue sur {app_name}\u00a0!",
     "email.verification.cta": (
-        "Veuillez v\u00e9rifier votre adresse e-mail en cliquant sur ce lien :"
+        "Veuillez v\u00e9rifier votre adresse e-mail en cliquant sur ce lien\u00a0:"
     ),
+    "email.verification.button": "V\u00e9rifier l'adresse",
     # Email change
     "email.change.subject": "Confirmer votre nouvel e-mail {app_name}",
     "email.change.intro": (
@@ -107,21 +119,17 @@ FR_MESSAGES: dict[str, str] = {
         "compte {app_name}."
     ),
     "email.change.cta": "Cliquez sur ce lien pour la confirmer\u00a0:",
+    "email.change.button": "Confirmer cette adresse",
     "email.changed.subject": "Votre e-mail {app_name} a \u00e9t\u00e9 modifi\u00e9",
     "email.changed.body": (
         "L'adresse e-mail de votre compte {app_name} a \u00e9t\u00e9 "
         "remplac\u00e9e par {new_email}."
     ),
-    "email.changed.advice": (
-        "Si ce n'\u00e9tait pas vous, contactez-nous sans attendre."
-    ),
+    "email.changed.advice": "Si ce n'\u00e9tait pas vous, contactez-nous sans attendre.",
     # OTP
     "email.otp.subject": "Code de v\u00e9rification {app_name}\u00a0: {code}",
     "email.otp.intro": "Votre code de v\u00e9rification {app_name} est\u00a0:",
     "email.otp.expiry": "Ce code expire dans {lifetime}.",
-    "email.otp.ignore": (
-        "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet e-mail."
-    ),
     # Lockout
     "email.lockout.subject": "Compte {app_name} verrouill\u00e9",
     "email.lockout.body": (
@@ -129,22 +137,25 @@ FR_MESSAGES: dict[str, str] = {
         "verrouill\u00e9 suite \u00e0 {failed_attempts} tentatives de "
         "connexion \u00e9chou\u00e9es."
     ),
-    "email.lockout.until": "Verrouill\u00e9 jusqu'\u00e0\u00a0: {until}",
+    "email.lockout.until": "Verrouill\u00e9 jusqu'au\u00a0: {until}",
+    "email.lockout.ip": "Adresse IP\u00a0: {ip_address}",
     "email.lockout.advice": (
-        "Si ce n'\u00e9tait pas vous, veuillez r\u00e9initialiser votre "
-        "mot de passe d\u00e8s la fin du verrouillage."
+        "Si ce n'\u00e9tait pas vous, r\u00e9initialisez votre mot de passe "
+        "d\u00e8s la fin du verrouillage."
     ),
     # Compromised
     "email.compromised.subject": (
-        "Action requise\u00a0: Mettez \u00e0 jour votre mot de passe {app_name}"
+        "Action requise\u00a0: changez votre mot de passe {app_name}"
     ),
     "email.compromised.body": (
-        "Nous avons d\u00e9tect\u00e9 que votre mot de passe {app_name} "
-        "appara\u00eet dans une fuite de donn\u00e9es connue. Votre "
-        "compte n'a pas \u00e9t\u00e9 compromis, mais vous devriez "
-        "changer votre mot de passe imm\u00e9diatement."
+        "Votre mot de passe {app_name} figure dans une fuite de "
+        "donn\u00e9es connue. Votre compte n'a pas \u00e9t\u00e9 "
+        "compromis, mais vous devriez changer votre mot de passe "
+        "imm\u00e9diatement."
     ),
-    # Errors
+    "email.compromised.action": (
+        "Connectez-vous et changez votre mot de passe d\u00e8s que possible."
+    ),
     "error.invalid_credentials": "Identifiants invalides.",
     "error.account_locked": "Compte verrouill\u00e9.",
     "error.token_expired": "Le jeton a expir\u00e9.",
