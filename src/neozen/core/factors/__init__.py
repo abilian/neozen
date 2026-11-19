@@ -26,9 +26,7 @@ from neozen.core.factors.password import (
     create_password_factor,
 )
 from neozen.core.factors.protocol import (
-    AuthenticatingFactorProtocol,
     ChallengingFactorProtocol,
-    EnrollableFactorProtocol,
     FactorProtocol,
 )
 
@@ -54,8 +52,6 @@ __all__ = [
     "PasswordSubjectModel",
     "create_password_factor",
     # Protocols
-    "AuthenticatingFactorProtocol",
     "ChallengingFactorProtocol",
-    "EnrollableFactorProtocol",
     "FactorProtocol",
 ]

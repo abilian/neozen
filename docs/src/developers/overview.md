@@ -61,9 +61,11 @@ class ReadableRepositoryProtocol[Model](Protocol):
     async def get_one_by(self, **filters) -> Model: ...
     async def get_many_by(self, **filters) -> list[Model]: ...
 
+
 class WritableRepositoryProtocol[Model](Protocol):
     async def create(self, **data) -> Model: ...
     async def update_obj(self, obj, **data) -> Model: ...
+
 
 class RepositoryProtocol[Model](
     ReadableRepositoryProtocol[Model],
@@ -73,13 +75,7 @@ class RepositoryProtocol[Model](
 
 ### FactorProtocol
 
-Authentication methods implement one of three protocols:
-
-- `AuthenticatingFactorProtocol` -- single-step (password)
-- `ChallengingFactorProtocol` -- two-step (WebAuthn, magic link)
-- `EnrollableFactorProtocol` -- requires setup (TOTP)
-
-See [Factor Protocols](factors.md) for details.
+Factors that send a challenge and check the answer (magic links, email OTP) implement `ChallengingFactorProtocol`. Password, TOTP and WebAuthn have APIs of their own. See [Factor Protocols](factors.md).
 
 ### EmailSenderProtocol
 

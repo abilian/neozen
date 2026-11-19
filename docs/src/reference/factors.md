@@ -4,8 +4,6 @@
 
 **Module**: `neozen.core.factors.password`
 
-**Protocol**: `AuthenticatingFactorProtocol`
-
 ```python
 from neozen.core.factors.password import PasswordFactor, create_password_factor
 
@@ -75,8 +73,6 @@ factor = MagicLinkFactor(
 
 **Module**: `neozen.core.factors.totp`
 
-**Protocols**: `EnrollableFactorProtocol`
-
 ```python
 from neozen.core.factors.totp import TOTPFactor, TOTPConfig
 
@@ -106,8 +102,6 @@ Requires `pyotp` (`uv add "neozen[totp]"`). QR data URIs also need `qrcode`, whi
 ## WebAuthnFactor
 
 **Module**: `neozen.core.factors.webauthn`
-
-**Protocols**: `EnrollableFactorProtocol` + `ChallengingFactorProtocol`
 
 ```python
 from neozen.core.factors.webauthn import WebAuthnFactor, WebAuthnConfig
