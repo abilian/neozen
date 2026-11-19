@@ -578,3 +578,9 @@ class TestConfigTypes:
         config = WebAuthnConfig()
         assert config.rp_id == "localhost"
         assert config.user_verification == "preferred"
+
+
+def test_an_in_memory_database_builds_an_engine() -> None:
+    """`pool_size` made `create_async_engine` raise for one."""
+    config = NeoZenConfig(database=DatabaseConfig(url="sqlite+aiosqlite:///:memory:"))
+    NeoZenFactory(config).create_engine()

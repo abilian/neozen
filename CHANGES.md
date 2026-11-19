@@ -36,6 +36,8 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- `RoleServiceFactory.assign_role` takes `expires_at`, which it dropped
+- `NeoZenFactory.create_engine()` and `SQLAlchemyProvider.from_config()` raised for an in-memory SQLite database: its pool takes no `pool_size`
 - Sign-out deletes the session cookie with the attributes it was set with (`Secure`, `SameSite`, `HttpOnly`) on every adapter: a browser kept a `__Host-` or `SameSite=None` cookie
 - Litestar's revocation endpoint answered `null` where the other adapters answer an empty body
 - A falsy subject from Starlette's or Litestar's `get_current_subject` (an anonymous user object) reached the authorization endpoint as a signed-in one

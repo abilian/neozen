@@ -25,7 +25,13 @@ class DatabaseConfig:
     echo: bool = False
 
     def engine_options(self) -> dict[str, Any]:
-        """Keyword arguments for `create_async_engine`, besides the URL."""
+        """Keyword arguments for `create_async_engine`, besides the URL.
+
+        No pool settings for an in-memory SQLite database: its one shared
+        connection (`StaticPool`) refuses `pool_size`.
+        """
+        if self.url.startswith("sqlite") and ":memory:" in self.url:
+            return {"echo": self.echo}
         return {
             "pool_size": self.pool_size,
             "pool_recycle": self.pool_recycle,

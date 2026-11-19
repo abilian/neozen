@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
@@ -45,7 +45,10 @@ from neozen.core.session.service import (
     SessionService,
 )
 from neozen.storage.base import DoesNotExist
-from neozen.storage.sqlalchemy.models import Session, Subject
+from neozen.storage.sqlalchemy.models import (
+    Session,
+    Subject,
+)
 from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
     RoleRepository,
@@ -256,9 +259,8 @@ class SessionServiceFactory:
             return count
 
 
-def role_service(session: AsyncSession) -> RoleService:
+def role_service(session: AsyncSession) -> RoleService[Any, Any]:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""
-    # RoleService isn't generic over its repositories yet (planned for 0.10).
     return RoleService(
         role_repository=RoleRepository(session=session),
         role_assignment_repository=RoleAssignmentRepository(session=session),
@@ -285,20 +287,22 @@ class RoleServiceFactory:
         role_name: str,
         *,
         granted_by: str | None = None,
+        expires_at: datetime | None = None,
     ) -> RoleAssignmentModelProtocol:
-        """Assign a role to a subject.
+        """Assign a role to a subject, globally.
 
         Args:
             subject_id: The subject ID.
             role_name: The role name to assign.
             granted_by: The subject ID who granted the role.
+            expires_at: When the assignment ends; None, never.
 
         Returns:
             The role assignment record.
         """
         async with self.session_factory() as db_session:
             assignment = await role_service(db_session).assign_role(
-                subject_id, role_name, granted_by=granted_by
+                subject_id, role_name, granted_by=granted_by, expires_at=expires_at
             )
             await db_session.commit()
             return assignment
