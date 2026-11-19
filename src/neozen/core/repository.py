@@ -133,27 +133,7 @@ class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], typing.Protoc
         ...
 
 
-@typing.runtime_checkable
-class AdvancingRepositoryProtocol(typing.Protocol):
-    """A repository that can move a counter forward, decided in the database.
-
-    Optional: a component that finds it uses it to settle a race (the TOTP
-    factor, so one code can't pass twice at once), and writes plainly
-    otherwise. Not generic: it is found by `isinstance`, which can't check a
-    type parameter.
-    """
-
-    async def advance(self, obj: typing.Any, field: str, value: typing.Any) -> bool:
-        """Set `field` to `value`, if it is still NULL or lower in the database.
-
-        Returns:
-            Whether this call set it. `obj` is updated if so.
-        """
-        ...
-
-
 __all__ = [
-    "AdvancingRepositoryProtocol",
     "ClaimingRepositoryProtocol",
     "DoesNotExist",
     "ReadableRepositoryProtocol",

@@ -115,7 +115,8 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
         return True
 
     async def advance(self, obj: Model, field: str, value: typing.Any) -> bool:
-        """Set `field` if NULL or lower; see `AdvancingRepositoryProtocol`."""
+        """Set `field` if NULL or lower, in one conditional update; whether
+        this call did (the TOTP factor's `advance`)."""
         column = getattr(self.model_type, field)
         statement = (
             sqlalchemy

@@ -21,7 +21,6 @@ from anyio import to_thread
 
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import PasswordHasherProtocol, verify_hash
-from neozen.core.repository import AdvancingRepositoryProtocol
 from neozen.core.security.lockout import LockoutConfig, LockoutManager
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.utils import hex_id
@@ -131,6 +130,15 @@ class SubjectRepositoryProtocol[S: TOTPSubjectModel](typing.Protocol):
     """Protocol for subject storage."""
 
     async def update_obj(self, obj: S, **data: typing.Any) -> S: ...
+
+    async def advance(self, obj: S, field: str, value: typing.Any) -> bool:
+        """Set `field` to `value` if it is still NULL or lower, decided in
+        the database; whether this call did. `obj` is updated if so.
+
+        Required: it is what lets one code pass once when two requests
+        bring it at the same moment.
+        """
+        ...
 
 
 # What authenticator apps support (Key Uri Format), by `TOTPConfig` name.
@@ -485,17 +493,15 @@ class TOTPFactor[S: TOTPSubjectModel]:
     async def _spend(self, subject: S, counter: int) -> None:
         """Record `counter` as the last accepted step.
 
-        Decided in the database when the repository can: of two requests
-        with one code at the same moment, one gets through.
+        Decided in the database: of two requests with one code at the
+        same moment, one gets through.
 
         Raises:
             InvalidTOTPCodeError: Another request just spent this step.
         """
-        repository = self.subject_repository
-        if not isinstance(repository, AdvancingRepositoryProtocol):
-            await repository.update_obj(subject, totp_last_counter=counter)
-            return
-        if not await repository.advance(subject, "totp_last_counter", counter):
+        if not await self.subject_repository.advance(
+            subject, "totp_last_counter", counter
+        ):
             raise InvalidTOTPCodeError
 
     async def _count_attempt(self, subject: S) -> str:

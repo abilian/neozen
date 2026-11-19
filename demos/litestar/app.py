@@ -19,6 +19,7 @@ from jinja2 import Environment, FileSystemLoader
 from pwdlib import PasswordHash
 
 from demos.shared.database import create_database, init_database
+from demos.shared.totp import TOTPSubjectRepoAdapter
 from litestar import Litestar, Request, Response, get, post
 from litestar.config.csrf import CSRFConfig
 from litestar.connection import ASGIConnection
@@ -172,29 +173,6 @@ magic_link_factor = MagicLinkFactor(
 # =============================================================================
 # TOTP setup
 # =============================================================================
-
-
-class TOTPSubjectRepoAdapter:
-    """Adapter that satisfies TOTPFactor's subject_repository protocol.
-
-    Each call opens a fresh session, refetches the subject by id, applies
-    the update, and commits. This matches the magic-link adapter pattern
-    so the TOTPFactor can stay as a module-level singleton.
-    """
-
-    def __init__(self, sf):
-        self._sf = sf
-
-    async def update_obj(self, obj, **data):
-        async with self._sf() as session:
-            repo = SubjectRepository(session=session)
-            fresh = await repo.get_one_by(id=obj.id)
-            updated = await repo.update_obj(fresh, **data)
-            await session.commit()
-            # Refresh local obj attributes so callers see the updates
-            for key, value in data.items():
-                setattr(obj, key, value)
-            return updated
 
 
 totp_factor: TOTPFactor = TOTPFactor(

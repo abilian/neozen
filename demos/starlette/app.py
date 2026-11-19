@@ -19,6 +19,7 @@ from jinja2 import Environment, FileSystemLoader
 from pwdlib import PasswordHash
 
 from demos.shared.database import create_database, init_database
+from demos.shared.totp import TOTPSubjectRepoAdapter
 from neozen.admin.app import create_admin_app
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
@@ -99,28 +100,6 @@ backend = NeoZenBackend(
 # =============================================================================
 # TOTP setup (mirrors the Litestar demo)
 # =============================================================================
-
-
-class TOTPSubjectRepoAdapter:
-    """Satisfies TOTPFactor's subject_repository protocol.
-
-    Each call opens a fresh session, refetches the subject by id, applies
-    the update, commits, and propagates the new field values back onto
-    the caller's local subject object.
-    """
-
-    def __init__(self, sf):
-        self._sf = sf
-
-    async def update_obj(self, obj, **data):
-        async with self._sf() as s:
-            repo = SubjectRepository(session=s)
-            fresh = await repo.get_one_by(id=obj.id)
-            updated = await repo.update_obj(fresh, **data)
-            await s.commit()
-            for key, value in data.items():
-                setattr(obj, key, value)
-            return updated
 
 
 totp_factor: TOTPFactor = TOTPFactor(
