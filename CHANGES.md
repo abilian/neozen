@@ -8,6 +8,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Added
 
+- `TOTPFactor.verify(subject, code)`: a TOTP code or a backup code, counted as one attempt. Checking the two in turn, with `authenticate` then `use_backup_code`, counts each wrong code twice, and a few wrong codes then lock out the subject's backup codes too
 - The admin console can be mounted at any path: under Starlette's `Mount`, behind a proxy's root path, or in Litestar with `AdminConfig.mount_path`. Its links, forms, assets and redirects follow the mount, it prepares its schema on the first request when the host doesn't forward startup events, and its session no longer replaces the host's. See "Admin Console in Your Application"
 - SQL stores for groups, invitations and email OTP codes: `GroupRepository` and `GroupMembershipRepository` implement the core protocols, and `InvitationRepository` (an `invitations` table) and `SQLAlchemyEmailOTPCodeRepository` (an `email_otp_codes` table) are new; `groups` gains `created_by`. Run `neozen db upgrade`
 - `OAuthClientService.revoke_grant(client_id, subject_id)` withdraws a user's consent to a client, with the codes and tokens it gave; the client's next request asks for consent again

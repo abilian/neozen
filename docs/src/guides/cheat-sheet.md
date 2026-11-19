@@ -122,8 +122,8 @@ user, backup_codes = await totp.confirm_enrollment(user, code="123456")
 
 # Authenticate
 valid = await totp.authenticate(user, code="123456")
-# Backup codes also work
-valid = await totp.authenticate(user, code="ABCD1234")
+# A TOTP code or a backup code, from one field
+valid = await totp.verify(user, code="ABCD1234")
 ```
 
 ## Authorization (RBAC)

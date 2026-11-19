@@ -90,8 +90,11 @@ factor = TOTPFactor(
 |--------|-------------|
 | `begin_enrollment(subject, account_name)` | Generate secret + QR code |
 | `confirm_enrollment(subject, code)` | Verify code and enable TOTP |
-| `authenticate(subject, code)` | Verify TOTP or backup code |
-| `unenroll(subject)` | Disable TOTP |
+| `authenticate(subject, code)` | Verify a TOTP code |
+| `use_backup_code(subject, code)` | Verify and spend a backup code |
+| `verify(subject, code)` | Either, counted as one attempt |
+| `regenerate_backup_codes(subject)` | Replace the backup codes |
+| `disable(subject)` | Disable TOTP and delete the backup codes |
 
 ### Dependencies
 

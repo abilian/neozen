@@ -707,6 +707,63 @@ class TestBackupCodes:
 
 
 @pytest.mark.anyio
+class TestVerify:
+    """A TOTP code or a backup code, from one field."""
+
+    @pytest.fixture
+    async def subject(
+        self,
+        subject_storage: MockStorage[MockTOTPSubject],
+        backup_code_storage: MockStorage[MockBackupCode],
+        hasher: MockHasher,
+    ) -> MockTOTPSubject:
+        await backup_code_storage.create(
+            id="code1",
+            subject_id="user1",
+            code_hash=hasher.hash("ABCD1234"),
+            used_at=None,
+            created_at=datetime.now(UTC),
+        )
+        return await subject_storage.create(
+            id="user1",
+            email="user@example.com",
+            totp_secret=pyotp.random_base32(),
+            totp_enabled=True,
+            totp_confirmed_at=datetime.now(UTC),
+        )
+
+    async def test_either_kind_of_code_passes_once(
+        self, subject: MockTOTPSubject, totp_factor: TOTPFactor[MockTOTPSubject]
+    ) -> None:
+        assert subject.totp_secret is not None
+        assert await totp_factor.verify(subject, pyotp.TOTP(subject.totp_secret).now())
+        assert await totp_factor.verify(subject, "ABCD1234")
+
+        with pytest.raises(InvalidTOTPCodeError):
+            await totp_factor.verify(subject, "ABCD1234")
+
+    async def test_a_wrong_code_counts_once(
+        self, subject: MockTOTPSubject, totp_factor: TOTPFactor[MockTOTPSubject]
+    ) -> None:
+        """Checking the two kinds in turn would count each wrong code twice."""
+        for _ in range(4):
+            with pytest.raises(InvalidTOTPCodeError):
+                await totp_factor.verify(subject, "000000")
+
+        assert await totp_factor.verify(subject, "ABCD1234")
+
+    async def test_the_limit_still_holds(
+        self, subject: MockTOTPSubject, totp_factor: TOTPFactor[MockTOTPSubject]
+    ) -> None:
+        for _ in range(5):
+            with pytest.raises(InvalidTOTPCodeError):
+                await totp_factor.verify(subject, "000000")
+
+        with pytest.raises(TOTPLockedError):
+            await totp_factor.verify(subject, "ABCD1234")
+
+
+@pytest.mark.anyio
 class TestDisable:
     """Tests for disabling TOTP."""
 

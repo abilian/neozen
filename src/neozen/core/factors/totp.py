@@ -435,6 +435,37 @@ class TOTPFactor[S: TOTPSubjectModel]:
             UnusableTOTPSecretError: If the stored secret is under 112 bits.
 
         """
+        return await self._check(subject, code, backup_codes=False)
+
+    async def verify(
+        self,
+        subject: S,
+        code: str,
+    ) -> bool:
+        """Authenticate with a TOTP code or, failing that, a backup code.
+
+        For a form with one field taking either: the pair counts as one
+        attempt against the limit, where `authenticate` then
+        `use_backup_code` would count two.
+
+        Args:
+            subject: The subject to authenticate.
+            code: A TOTP code or a backup code.
+
+        Returns:
+            True if authentication succeeds.
+
+        Raises:
+            TOTPNotEnabledError: If TOTP is not enabled.
+            InvalidTOTPCodeError: If the code is neither.
+            UnusableTOTPSecretError: If the stored secret is under 112 bits
+                and the code is no backup code.
+
+        """
+        return await self._check(subject, code, backup_codes=True)
+
+    async def _check(self, subject: S, code: str, *, backup_codes: bool) -> bool:
+        """Check `code` as one attempt; a backup code too if `backup_codes`."""
         if not subject.totp_enabled or subject.totp_secret is None:
             raise TOTPNotEnabledError
 
@@ -445,8 +476,9 @@ class TOTPFactor[S: TOTPSubjectModel]:
             )
             await self._spend(subject, counter)
         except InvalidTOTPCodeError:
-            await self.lockout.lock_if_reached(key)
-            raise
+            if not (backup_codes and await self._spend_backup_code(subject, code)):
+                await self.lockout.lock_if_reached(key)
+                raise
         await self.lockout.record_success(key)
         return True
 

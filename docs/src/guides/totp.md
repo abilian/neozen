@@ -64,12 +64,15 @@ A stored secret that isn't base32, or is under 112 bits once decoded (NIST SP 80
 
 ## Backup Codes
 
-If a user loses their authenticator, they can use a backup code:
+If a user loses their authenticator, they can use a backup code. `authenticate` takes TOTP codes only; `use_backup_code` takes backup codes only, and `verify` takes either, for a form with one field:
 
 ```python
-valid = await factor.authenticate(user, code="ABCD1234")
+valid = await factor.use_backup_code(user, code="ABCD1234")
+valid = await factor.verify(user, code=code)  # a TOTP code or a backup code
 # Backup codes are single-use -- consumed on verification
 ```
+
+Use `verify` rather than `authenticate` followed by `use_backup_code`: each call counts an attempt against the limit below, so the pair would count every wrong code twice.
 
 ## Limiting Wrong Codes
 
