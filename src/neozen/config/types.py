@@ -59,7 +59,6 @@ class PasswordConfig:
     require_special: bool = False
     special_characters: str = "!@#$%^&*()_+-=[]{}|;':\",./<>?"
     check_hibp: bool = False
-    hibp_threshold: int = 1
     history_count: int = 0
 
 
@@ -84,8 +83,6 @@ class WebAuthnConfig:
     origin: str = "http://localhost:8000"
     challenge_timeout: timedelta = field(default_factory=lambda: timedelta(minutes=5))
     user_verification: Literal["required", "preferred", "discouraged"] = "preferred"
-    authenticator_attachment: Literal["platform", "cross-platform"] | None = None
-    resident_key: Literal["required", "preferred", "discouraged"] = "preferred"
 
 
 @dataclass(frozen=True)

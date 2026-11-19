@@ -25,6 +25,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Removed
 
+- `neozen.toml`'s `password.hibp_threshold`, `webauthn.authenticator_attachment` and `webauthn.resident_key`: validated, applied nowhere
 - Litestar's `login_required(scopes=)` and `LoginRequiredGuard(scopes=)`: the parameter did nothing. `roles_required` and `permissions_required` check what a subject may do
 
 ### Fixed

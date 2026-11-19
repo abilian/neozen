@@ -76,7 +76,6 @@ def _minimum_errors(config: NeoZenConfig) -> list[str]:
     minimums: list[tuple[str, float, float, bool]] = [
         # (setting, value, minimum, checked)
         ("password.min_length", config.password.min_length, 1, True),
-        ("password.hibp_threshold", config.password.hibp_threshold, 1, True),
         ("password.history_count", config.password.history_count, 0, True),
         ("totp.interval", config.totp.interval, MIN_TOTP_INTERVAL_SECONDS, True),
         ("totp.backup_code_count", config.totp.backup_code_count, 0, True),
