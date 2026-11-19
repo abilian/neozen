@@ -162,7 +162,8 @@ async def remove_group_role(
     group_id: FromPath[str],
     role_name: FromPath[str],
 ) -> Response:
-    """Remove a role from a group."""
+    """Remove a role from a group: one the admin may grant, as to add it."""
+    await require_power_to_grant(service, get_current_admin(request), role_name)
     try:
         await service.remove_role_from_group(group_id, role_name)
         await commit_audited(request, service)
@@ -176,7 +177,10 @@ async def remove_group_role(
 async def delete_group(
     request: Request, service: AdminService, group_id: FromPath[str]
 ) -> Response:
-    """Delete a group."""
+    """Delete a group: with its roles, so only if the admin may grant them."""
+    admin = get_current_admin(request)
+    for role in await service.get_group_roles(group_id):
+        await require_power_to_grant(service, admin, role.name)
     try:
         await service.delete_group(group_id)
         await commit_audited(request, service)

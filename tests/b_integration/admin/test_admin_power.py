@@ -273,6 +273,47 @@ class TestPlainAdmin:
         assert response.status_code == 403
 
 
+class TestGroupsUnderAPlainAdmin:
+    def _group_holding_superuser(self, app: Litestar, client: TestClient) -> str:
+        async def group(service: AdminService) -> str:
+            await service.ensure_builtin_roles()
+            created = await service.create_group(name="root")
+            await service.assign_role_to_group(created.id, "superuser")
+            return created.id
+
+        return _run(client, app, group)
+
+    @pytest.mark.parametrize("action", ["roles/superuser/remove", "delete"])
+    def test_cannot_strip_or_delete_a_role_they_couldnt_grant(
+        self, app: Litestar, action: str
+    ) -> None:
+        """Only adding a group role was checked."""
+        with admin_client(app) as client:
+            group_id = self._group_holding_superuser(app, client)
+            response = client.post(f"/groups/{group_id}/{action}")
+        assert response.status_code == 403
+
+    def test_a_membership_role_is_one_groups_know(self, app: Litestar) -> None:
+        with superadmin_client(app) as client:
+
+            async def setup(service: AdminService) -> tuple[str, str]:
+                group = await service.create_group(name="g")
+                subject = await service.create_subject(email="m@example.com")
+                return group.id, subject.id
+
+            group_id, subject_id = _run(client, app, setup)
+            response = client.post(
+                f"/groups/{group_id}/members/add",
+                data={"subject_id": subject_id, "role": "emperor"},
+            )
+
+            async def members(service: AdminService) -> list[str]:
+                return [role for _, role in await service.get_group_members(group_id)]
+
+            assert _run(client, app, members) == []
+        assert "emperor" in response.text
+
+
 class TestImportKeepsWhatTheFileDoesNotSay:
     @pytest.mark.parametrize("flags", [{"is_active": False}, {"is_verified": True}])
     def test_absent_columns_change_nothing(

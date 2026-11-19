@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
 from neozen.core.authz.models import Permission, ScopeType
 from neozen.core.authz.services import RoleService
+from neozen.core.groups.models import GroupRole
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
@@ -1107,6 +1108,9 @@ class AdminService:
         Returns:
             The group membership
         """
+        if role not in set(GroupRole):
+            msg = f"Unknown membership role {role!r}: owner, admin or member"
+            raise ValueError(msg)
         # Check if already a member
         existing = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
