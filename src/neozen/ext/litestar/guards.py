@@ -61,22 +61,19 @@ class LoginRequiredGuard:
             return {"id": current_user.id}
     """
 
-    __slots__ = ("redirect", "scopes")
+    __slots__ = ("redirect",)
 
     def __init__(
         self,
         *,
         redirect: bool = True,
-        scopes: list[str] | None = None,
     ) -> None:
         """Initialize guard.
 
         Args:
             redirect: Include redirect URL in exception (default True)
-            scopes: Required permission scopes (future use)
         """
         self.redirect = redirect
-        self.scopes = scopes or []
 
     async def __call__(
         self,
@@ -163,7 +160,6 @@ def fresh_login_required(
 def login_required(
     *,
     redirect: bool = True,
-    scopes: list[str] | None = None,
 ) -> LoginRequiredGuard:
     """Create a login required guard.
 
@@ -171,7 +167,6 @@ def login_required(
 
     Args:
         redirect: Redirect to login page if unauthorized (default True)
-        scopes: Required permission scopes (future use)
 
     Returns:
         A LoginRequiredGuard instance
@@ -185,7 +180,7 @@ def login_required(
         async def api_me(current_user: CurrentUser) -> dict:
             return {"id": current_user.id}
     """
-    return LoginRequiredGuard(redirect=redirect, scopes=scopes)
+    return LoginRequiredGuard(redirect=redirect)
 
 
 async def _subject_roles(
