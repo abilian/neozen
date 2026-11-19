@@ -3,14 +3,20 @@
 NeoZen keeps its revision in `neozen_alembic_version`, so the host's
 own Alembic chain, in `alembic_version`, can share the database, and
 `exclude_neozen_tables` keeps NeoZen's tables out of the host's
-autogenerate.
+autogenerate. `run_neozen_migrations` lets the host's own `env.py` run
+NeoZen's migrations first.
 """
 
 from __future__ import annotations
 
+import textwrap
+from pathlib import Path
+
 import anyio
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import (
@@ -30,6 +36,7 @@ from neozen.storage.sqlalchemy.base import create_engine as neozen_engine
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.schema import (
     SCHEMA_REVISION,
+    VERSION_TABLE,
     current_revision,
     exclude_neozen_tables,
     prepare_schema,
@@ -275,4 +282,72 @@ def test_upgrade_adopts_a_0_9_stamp_without_the_later_tables(db: str) -> None:
     upgrade_schema(db)
 
     assert "alembic_version" not in inspect_db(_engine(db)).get_table_names()
+    assert "used_at" in _columns(db, "oauth_authorization_codes")
+
+
+# What a host writes: NeoZen's tables first, then its own, in one
+# transaction, with its own revision in `alembic_version`.
+ENV_PY = """
+from alembic import context
+from sqlalchemy import create_engine
+from sqlalchemy.pool import NullPool
+
+from neozen.storage.sqlalchemy.schema import run_neozen_migrations
+
+engine = create_engine(context.config.get_main_option("sqlalchemy.url"), poolclass=NullPool)
+with engine.connect() as connection:
+    context.configure(connection=connection)
+    with context.begin_transaction():
+        run_neozen_migrations(connection)
+        context.run_migrations()
+"""
+
+# Its first migration refers to NeoZen's `subjects`, so it needs them.
+ACCOUNTS = """
+import sqlalchemy as sa
+from alembic import op
+
+revision = "host_1"
+down_revision = None
+
+
+def upgrade():
+    op.create_table(
+        "accounts",
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("subject_id", sa.String(36), sa.ForeignKey("subjects.id")),
+    )
+"""
+
+
+@pytest.fixture
+def host(tmp_path: Path, db: str) -> Config:
+    """A host's Alembic chain, on the test database."""
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "env.py").write_text(textwrap.dedent(ENV_PY))
+    (tmp_path / "versions" / "host_1.py").write_text(textwrap.dedent(ACCOUNTS))
+    config = Config()
+    config.set_main_option("script_location", str(tmp_path))
+    config.set_main_option("sqlalchemy.url", db)
+    return config
+
+
+def test_the_hosts_upgrade_runs_neozens_first(host: Config, db: str) -> None:
+    command.upgrade(host, "head")
+    command.upgrade(host, "head")  # and again, with nothing left to do
+
+    tables = set(inspect_db(_engine(db)).get_table_names())
+    assert {"subjects", "accounts", VERSION_TABLE} <= tables
+    assert _neozen_revision(db) == SCHEMA_REVISION
+    assert _host_revision(db) == "host_1"
+
+
+def test_the_hosts_upgrade_adopts_a_0_9_stamp(host: Config, db: str) -> None:
+    """NeoZen 0.9's revision, in the host's `alembic_version`, moves out first."""
+    _neozen_0_9_database(db)
+
+    command.upgrade(host, "head")
+
+    assert _neozen_revision(db) == SCHEMA_REVISION
+    assert _host_revision(db) == "host_1"
     assert "used_at" in _columns(db, "oauth_authorization_codes")

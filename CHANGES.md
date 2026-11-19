@@ -4,11 +4,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [0.10.1] - Unreleased
+
+### Added
+
+- `run_neozen_migrations(connection)` in `neozen.storage.sqlalchemy.schema`, for an application with its own Alembic migrations: called from its `env.py`, before its own, it lets `alembic upgrade head` migrate NeoZen's tables first, then the application's, on the database the application already knows, without a separate `neozen db upgrade` step. See "Bring Your Own Model"
+
+### Fixed
+
+- `neozen db upgrade` names the database it migrates, password hidden, and says how to pick another when it can't open it. Run from another directory, it used to fail with "unable to open database file" on the default `data/neozen.db`, without saying which file
+
 ## [0.10.0] - 2026-11-19
 
 Embedding the OAuth 2.1 / OpenID Connect provider in a host application that keeps its own users, sign-in and migrations: see "Embedding in a Host Application" in the OIDC guide. Also: the admin console can be mounted at any path and no longer loads anything from CDNs, groups, invitations and email OTP codes have SQL stores, and a security review closed many gaps (see Fixed).
 
-**Upgrading from 0.9.1**: run `neozen db upgrade`; `neozen serve` refuses to start on a database that hasn't run it. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table; adds two columns to `oauth_clients`, `totp_last_counter` to `subjects`, `used_at` to `oauth_authorization_codes` and `created_by` to `groups`; creates the `invitations` and `email_otp_codes` tables; and gives the OAuth tables' times a time zone on PostgreSQL. It lowercases subjects' emails and makes social accounts unique per provider identity and group memberships per member: if two emails differ only by case, or an account or membership is stored twice, it stops with a list. Fix those rows, then run it again.
+**Upgrading from 0.9.1**: run `neozen db upgrade`; `neozen serve` refuses to start on a database that hasn't run it. It moves NeoZen's revision from `alembic_version` to its own `neozen_alembic_version` table; adds two columns to `oauth_clients`, `totp_last_counter` to `subjects`, `used_at` to `oauth_authorization_codes` and `created_by` to `groups`; creates the `invitations` and `email_otp_codes` tables; and gives the OAuth tables' times a time zone on PostgreSQL. It lowercases subjects' emails and makes social accounts unique per provider identity and group memberships per member: if two emails differ only by case, or an account or membership is stored twice, it stops with a list. Fix those rows, then run it again. These are NeoZen's own tables. Models of your own that NeoZen uses (a user model, an authorization-code table) change in your own migrations, run after NeoZen's: the columns they need are listed below. From 0.10.1, your Alembic `env.py` can run NeoZen's migrations itself (`run_neozen_migrations`).
 
 Code that may need changing (details under Changed, Removed and Fixed):
 

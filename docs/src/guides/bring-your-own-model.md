@@ -226,16 +226,30 @@ class User(AppBase):
       async with session_factory() as db:
           return await db.scalar(select(User).where(User.subject_id == subject_id))
 
+
   neozen_config = NeoZenConfig(session_service=..., subject_loader=load_user)
   ```
 
-- **Migrate NeoZen's tables first.** The foreign key points from your metadata into NeoZen's, so run NeoZen's migrations before yours, as a separate deploy step: `neozen db upgrade`, or `upgrade_schema(url)` from `neozen.storage.sqlalchemy.schema`. Keep it out of your `env.py`: it runs Alembic, which can't run inside Alembic. The migrations ship in the package. NeoZen's revision lives in a `neozen_alembic_version` table, so `alembic_version` stays yours. In your `env.py`, hide NeoZen's tables from your autogenerate, or it proposes to drop them:
+- **Migrate NeoZen's tables from your own Alembic `env.py`.** Your foreign key points into NeoZen's tables, so NeoZen's migrations run first. Call `run_neozen_migrations(connection)` before your own, and `alembic upgrade head` does both, on the database your `env.py` already knows. Hide NeoZen's tables from your autogenerate, or it proposes to drop them:
 
   ```python
-  from neozen.storage.sqlalchemy.schema import exclude_neozen_tables
+  from neozen.storage.sqlalchemy.schema import (
+      exclude_neozen_tables,
+      run_neozen_migrations,
+  )
 
-  context.configure(..., include_name=exclude_neozen_tables)
+  with engine.connect() as connection:
+      context.configure(
+          connection=connection,
+          target_metadata=target_metadata,
+          include_name=exclude_neozen_tables,
+      )
+      with context.begin_transaction():
+          run_neozen_migrations(connection)
+          context.run_migrations()
   ```
+
+  NeoZen's revision lives in its own `neozen_alembic_version` table, so `alembic_version` stays yours, and the migrations ship in the package. Inside `begin_transaction()`, both run in one transaction where the database allows it (PostgreSQL does). Without an Alembic setup of your own, run `neozen db upgrade --database <url>` (or `upgrade_schema(url)`) in your deploy step instead; `upgrade_schema` can't be called from an `env.py`.
 
 - **Changing a password or the active flag in your code ends the subject's sessions too.** NeoZen's paths do it (a password reset, the admin console), but they can't see your writes to `subjects`: call `revoke_all_sessions(user.subject_id)` on your session service after them, or a deactivated account keeps the sessions it has.
 - **Emails are stored in lowercase.** `subjects.email` lowercases what is written to it and what it is compared with, so lookups ignore case and two subjects can't differ only by it. Lowercase the addresses you import if you compare them yourself.

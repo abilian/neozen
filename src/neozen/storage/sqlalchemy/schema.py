@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from alembic import command
 from alembic.config import Config
-from alembic.runtime.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext, MigrationStep
 from alembic.script import ScriptDirectory
 from sqlalchemy import (
     Column,
@@ -68,6 +70,43 @@ def upgrade_schema(url: str | None = None) -> None:
     gets the sync driver.
     """
     command.upgrade(_alembic_config(url=url), "head")
+
+
+def run_neozen_migrations(connection: Connection) -> None:
+    """Run NeoZen's migrations on `connection`, from a host's Alembic `env.py`.
+
+    So the host's `alembic upgrade head` migrates NeoZen's tables first,
+    then its own, on the database it already knows. Call it once the
+    connection is open, before `context.run_migrations()`; inside
+    `context.begin_transaction()`, both run in one transaction where the
+    database allows it. NeoZen's revision stays in its own version table.
+
+    It runs NeoZen's migration scripts directly, not through a second
+    Alembic environment: `upgrade_schema` can't run inside `env.py`, as
+    leaving its environment removes the host's `context`.
+    """
+    script = ScriptDirectory(str(MIGRATIONS))
+
+    def upgrade(
+        current: str | tuple[str, ...], _: MigrationContext
+    ) -> list[MigrationStep]:
+        revisions = script.iterate_revisions("head", current, implicit_base=True)
+        return [
+            MigrationStep.upgrade_from_script(script.revision_map, revision)
+            for revision in reversed(list(revisions))
+        ]
+
+    # Commit here unless the caller has a transaction open.
+    started = (
+        contextlib.nullcontext() if connection.in_transaction() else connection.begin()
+    )
+    with started:
+        adopt_legacy_version_table(connection)
+        context = MigrationContext.configure(
+            connection, opts={"version_table": VERSION_TABLE, "fn": upgrade}
+        )
+        with Operations.context(context):
+            context.run_migrations()
 
 
 def _alembic_config(**attributes: object) -> Config:
@@ -196,5 +235,6 @@ __all__ = [
     "exclude_neozen_tables",
     "lowercase_emails",
     "prepare_schema",
+    "run_neozen_migrations",
     "upgrade_schema",
 ]
