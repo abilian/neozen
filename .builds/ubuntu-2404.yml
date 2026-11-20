@@ -35,7 +35,7 @@ tasks:
 
   - test: |
       cd neozen*
-      uv run pytest -q --tb=short
+      uv run --with-deps chromium pytest -q --tb=short
   - lint: |
       cd neozen*
       uv run ruff check
