@@ -1,8 +1,8 @@
 # NeoZen — Docker deployment
 
 Reference Docker artifacts for self-hosting NeoZen as a unified IAM
-service: admin console + health endpoints, with the OIDC provider
-and SCIM endpoints to follow in a 1.0 point release.
+service: the admin console and health endpoints, and an OpenID
+Connect provider (experimental) when `[oauth_server]` is enabled.
 
 ## Quick start
 
@@ -14,8 +14,8 @@ docker compose up -d
 # Wait for the bootstrap notice
 docker compose logs neozen | grep NEOZEN-BOOTSTRAP-CREDENTIALS -A 6
 
-# Open the admin
-open http://localhost:8000/admin
+# Open the admin console
+open http://localhost:8000/
 ```
 
 The bootstrap admin credentials are printed **once** on first start.
@@ -26,8 +26,9 @@ are not logged or stored in plaintext.
 
 - **NeoZen** — the unified Litestar app from `neozen serve`, exposing
   the admin console at `/`, the health endpoints at `/healthz` and
-  `/readyz`. (OIDC and SCIM endpoints will mount here in a 1.0 point
-  release.)
+  `/readyz`. With `[oauth_server] enabled = true` in `neozen.toml`,
+  it is also an OpenID Connect provider (experimental); SCIM isn't
+  mounted.
 - **PostgreSQL 16** — persistent database, mounted on a Docker volume.
 
 ## Configuration
