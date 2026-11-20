@@ -14,6 +14,7 @@ Run specific test types:
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import logging
 import os
@@ -120,6 +121,13 @@ def pytest_collection_modifyitems(config, items):
 import typing
 
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
+
+
+@dataclasses.dataclass
+class MockModel:
+    """Simple mock model for testing."""
+
+    id: str
 
 
 class MockStorage[Model](RepositoryProtocol[Model]):
