@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+### Fixed
+
+- `neozen serve`: UserInfo answered `201 Created` instead of `200 OK`
+
 ## [0.11.0] - 2026-11-20
 
 **Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it creates the `email_change_tokens` table, and indexes the OAuth access and refresh tokens by client and subject.

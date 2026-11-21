@@ -186,9 +186,11 @@ def provider_handlers(
     userinfo_endpoint = UserInfoEndpoint(token_service, claims)
 
     # GET and POST (OIDC Core §5.3.1); the bearer token stands for CSRF.
+    # With POST among its methods, Litestar would answer both with 201.
     @route(
         "/userinfo",
         http_method=["GET", "POST"],
+        status_code=200,
         exclude_from_auth=True,
         exclude_from_csrf=True,
     )

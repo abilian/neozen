@@ -150,8 +150,9 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
         discovery = http.get("/.well-known/openid-configuration").json()
         keys = http.get("/.well-known/jwks.json").json()
         bearer = {"Authorization": f"Bearer {tokens['access_token']}"}
-        userinfo = http.get("/userinfo", headers=bearer).json()
+        got = http.get("/userinfo", headers=bearer)
         posted = http.post("/userinfo", headers=bearer)  # OIDC Core §5.3.1
+        userinfo = got.json()
 
     assert discovery["issuer"] == ISSUER
     header = jwt.get_unverified_header(tokens["id_token"])
@@ -165,6 +166,7 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
     )
     assert (claims["sub"], claims["nonce"]) == ("alice", "n-1")
     assert userinfo["email"] == "alice@example.com"
+    assert (got.status_code, posted.status_code) == (200, 200)
     assert posted.json() == userinfo
     assert posted.headers["cache-control"] == "no-store"
 
