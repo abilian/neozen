@@ -6,6 +6,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
+### Added
+
+- `OIDCProvider` in `neozen.core.oauth_client`: sign in through any OpenID Connect provider (Keycloak, Entra ID, Okta, ProConnect, `neozen serve`…). `await OIDCProvider.discover(issuer, client_id, client_secret, http_client=...)` reads the discovery document, refusing one that names another issuer. Each sign-in sends a nonce, and the ID token is verified: its signature against the provider's keys (fetched again once for an unknown key id, when the provider rotates them; RS256, ES256 and PS256 only), its issuer, audience, `azp`, expiry and nonce. UserInfo, as JSON or a signed JWT, must name the same subject; its claims are added to the ID token's, and all of them are in `OAuthUserInfo.raw_data`. `email_verified` is taken from the claims, or from `trust_email=True` for a provider that verifies every email. The `oauth-client` extra now installs `pyjwt[crypto]`
+- `OAuthProvider.user_info(tokens, state=...)`, which `OAuthClientService.handle_callback` calls: by default the UserInfo request it made before; a provider of your own overrides it to check the tokens
+
 ### Fixed
 
 - `neozen serve`: UserInfo answered `201 Created` instead of `200 OK`

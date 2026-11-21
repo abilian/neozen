@@ -1950,6 +1950,7 @@ ldap = [
 ]
 oauth-client = [
     { name = "httpx" },
+    { name = "pyjwt", extra = ["crypto"] },
 ]
 oidc = [
     { name = "pyjwt", extra = ["crypto"] },
@@ -2063,6 +2064,7 @@ requires-dist = [
     { name = "pwdlib", extras = ["argon2", "bcrypt"], marker = "extra == 'password'", specifier = ">=0.3.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pyjwt", specifier = ">=2.12.1" },
+    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'oauth-client'", specifier = ">=2.12.1" },
     { name = "pyjwt", extras = ["crypto"], marker = "extra == 'oidc'", specifier = ">=2.10.0" },
     { name = "pyotp", marker = "extra == 'totp'", specifier = ">=2.9.0" },
     { name = "python-multipart", marker = "extra == 'starlette'", specifier = ">=0.0.21" },

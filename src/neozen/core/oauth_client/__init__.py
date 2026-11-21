@@ -1,7 +1,7 @@
 """OAuth client module for social login support.
 
 This module provides OAuth 2.0 client functionality for social login
-with providers like Google and GitHub.
+with providers like Google and GitHub, and any OpenID Connect provider.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from neozen.core.oauth_client.providers import (
     GitHubProvider,
     GoogleProvider,
     OAuthProvider,
+    OIDCProvider,
 )
 from neozen.core.oauth_client.providers.github import create_github_config
 from neozen.core.oauth_client.providers.google import create_google_config
@@ -65,6 +66,7 @@ __all__ = [
     "GitHubProvider",
     "GoogleProvider",
     "OAuthProvider",
+    "OIDCProvider",
     "create_github_config",
     "create_google_config",
     # Registry

@@ -167,6 +167,13 @@ class OAuthProvider:
             msg = f"{failure}: bad response ({e})"
             raise OAuthTokenError(msg) from e
 
+    async def user_info(self, tokens: OAuthTokens, *, state: str) -> OAuthUserInfo:
+        """Who signed in, from the tokens of the flow started with `state`.
+
+        OpenID Connect providers override it to verify the ID token.
+        """
+        return await self.get_user_info(tokens.access_token)
+
     async def get_user_info(self, access_token: str) -> OAuthUserInfo:
         """Fetch user information from the provider.
 

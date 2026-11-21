@@ -63,6 +63,8 @@ totp = [
 ]
 oauth-client = [
     "httpx>=0.28.0",
+    # RS256 and ES256 ID tokens of OpenID Connect providers
+    "pyjwt[crypto]>=2.12.1",
 ]
 webauthn = [
     "webauthn>=2.0.0",

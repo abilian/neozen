@@ -215,7 +215,7 @@ class OAuthClientService:
         )
 
         # Get user info
-        user_info = await provider.get_user_info(tokens.access_token)
+        user_info = await provider.user_info(tokens, state=state)
         # An empty ID would make unrelated users one account.
         if not user_info.provider_user_id:
             msg = f"{provider_id} returned no user ID"

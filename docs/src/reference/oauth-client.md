@@ -123,6 +123,32 @@ config = OAuthProviderConfig(
 |----------|--------|--------|
 | Google | `neozen.core.oauth_client.providers.google` | openid, email, profile |
 | GitHub | `neozen.core.oauth_client.providers.github` | user:email, read:user |
+| Any OpenID Connect provider | `neozen.core.oauth_client.providers.oidc` (`OIDCProvider.discover`) | openid, email, profile |
+
+## OpenID Connect providers
+
+`OIDCProvider` signs in through any OpenID Connect provider (Keycloak, Entra ID, Okta, ProConnect, `neozen serve`…), from its discovery document:
+
+```python
+import httpx
+from neozen.core.oauth_client import OIDCProvider
+
+provider = await OIDCProvider.discover(
+    "https://idp.example.com/realms/main",  # the issuer, exactly as the provider names it
+    client_id="your-client-id",
+    client_secret="your-client-secret",
+    http_client=httpx.AsyncClient(),
+    provider_id="keycloak",
+    scopes=["email", "profile"],  # openid is always asked for
+)
+service.register_provider_instance(provider)
+```
+
+The flow is the one above. On the callback, `handle_callback` verifies the ID token: its signature against the provider's keys (RS256, ES256 or PS256; fetched again once when a token names an unknown key, as when the provider rotates them), its issuer, audience, expiry, and the nonce sent with this sign-in. If the provider has a UserInfo endpoint, its answer (JSON or a signed JWT) must name the same subject, and its claims are added to the ID token's. A token that fails a check raises `OAuthTokenError` or `OAuthStateError`, both `OAuthClientError`.
+
+`user_info.raw_data` holds every verified claim, so read a username or groups claim from there (`raw_data.get("groups")`). `email_verified` is the provider's claim; for a provider that verifies every email without saying so, pass `trust_email=True`.
+
+Build the provider once, at startup or on first use, and keep it: it caches the provider's keys.
 
 ## OAuthUserInfo
 
