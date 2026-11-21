@@ -122,7 +122,7 @@ neozen client create --name "My App" --confidential \
 
 A client may ask only for the scopes it was given.
 
-The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin. They sign out at `/signout`, or from the app through RP-initiated logout (`end_session_endpoint` in the discovery document): with the ID token as `id_token_hint`, NeoZen signs them out and sends them to the `post_logout_redirect_uri`, which must be one of the app's redirect URIs; without one, it asks them first.
+The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin. They sign out at `/signout`, or from the app through RP-initiated logout (`end_session_endpoint` in the discovery document): with the ID token as `id_token_hint`, NeoZen signs them out and sends them to the `post_logout_redirect_uri`, which must be one of the app's redirect URIs; without one, it asks them first. An app registered with a back-channel logout URI (`neozen client create ... --backchannel-logout-uri https://app.example.com/backchannel-logout`) is sent a logout token when its user signs out of NeoZen, from any app, so it can end that user's sessions too.
 
 ---
 

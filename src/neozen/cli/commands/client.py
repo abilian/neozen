@@ -30,6 +30,7 @@ def _describe(client: OAuthClient) -> dict[str, Any]:
         "allowed_scopes": client.allowed_scopes.split(),
         "grant_types": client.allowed_grant_types.split(),
         "is_active": client.is_active,
+        "backchannel_logout_uri": client.backchannel_logout_uri,
     }
 
 
@@ -44,6 +45,8 @@ def _print_client(client: dict[str, Any]) -> None:
             print(f"    - {uri}")
     print(f"  Allowed Scopes: {' '.join(client['allowed_scopes']) or '(none)'}")
     print(f"  Grant Types:    {' '.join(client['grant_types'])}")
+    if client["backchannel_logout_uri"]:
+        print(f"  Back-channel:   {client['backchannel_logout_uri']}")
 
 
 def create(args: argparse.Namespace) -> int:
@@ -60,6 +63,7 @@ def create(args: argparse.Namespace) -> int:
             token_endpoint_auth_method=(
                 "client_secret_basic" if args.confidential else "none"
             ),
+            backchannel_logout_uri=args.backchannel_logout_uri,
         )
         return _describe(client), credentials.client_secret
 

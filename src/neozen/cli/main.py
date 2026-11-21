@@ -182,6 +182,10 @@ def _add_client_command(subparsers: _Subparsers) -> None:
         dest="grant_types",
         help="Allowed grant type (default: authorization_code refresh_token)",
     )
+    client_create.add_argument(
+        "--backchannel-logout-uri",
+        help="Where the client receives logout tokens when its users sign out",
+    )
     client_create.set_defaults(func=client.create)
 
     # client list

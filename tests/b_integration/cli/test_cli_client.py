@@ -66,9 +66,37 @@ def test_a_confidential_client_is_stored_with_its_secret(
         "allowed_scopes": ["openid", "email"],
         "grant_types": ["authorization_code", "refresh_token"],
         "is_active": True,
+        "backchannel_logout_uri": None,
     }
     assert secret is not None
     assert _authenticates(client_id, secret)
+
+
+def test_a_client_can_receive_logout_tokens(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _create(capsys, "-c", "--backchannel-logout-uri", "https://app.example/logout")
+
+    [client] = run_json(capsys, "client", "list")["clients"]
+
+    assert client["backchannel_logout_uri"] == "https://app.example/logout"
+
+
+def test_a_back_channel_uri_with_a_fragment_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code = main([
+        "client",
+        "create",
+        "-n",
+        "app",
+        "-c",
+        "--backchannel-logout-uri",
+        "https://app.example/logout#x",
+    ])
+
+    assert code == 1
+    assert "backchannel_logout_uri" in capsys.readouterr().err
 
 
 def test_a_public_client_has_no_secret(capsys: pytest.CaptureFixture[str]) -> None:
