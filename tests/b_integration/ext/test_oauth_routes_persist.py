@@ -209,6 +209,28 @@ async def test_issued_token_is_committed(framework: str, engine: AsyncEngine) ->
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_a_token_asked_without_a_scope_has_none(
+    framework: str, engine: AsyncEngine
+) -> None:
+    """RFC 6749 §3.3 lets the scope out; storing it as NULL answered 500."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    client_id, secret = await _create_client(factory)
+
+    async with _http(framework, _app(framework, factory)) as http:
+        reply = await http.post(
+            "/oauth/token",
+            data={"grant_type": "client_credentials"},
+            auth=(client_id, secret),
+        )
+    assert reply.status_code == 200, reply.text
+
+    async with factory() as session:
+        token = (await session.scalars(select(OAuthAccessToken))).one()
+    assert token.scope == ""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
 async def test_a_repeated_parameter_is_refused(
     framework: str, engine: AsyncEngine
 ) -> None:

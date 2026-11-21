@@ -19,6 +19,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 ### Fixed
 
 - `neozen serve`: UserInfo answered `201 Created` instead of `200 OK`
+- The client credentials grant asked without a `scope` answered 500 on SQL storage (it stored the missing scope as NULL); the token now has no scope, as RFC 6749 §3.3 allows
 
 ## [0.11.0] - 2026-11-20
 

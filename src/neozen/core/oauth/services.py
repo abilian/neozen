@@ -458,9 +458,10 @@ class OAuthTokenService[
         Returns:
             Access token result (no refresh token).
         """
-        # The "subject" for client_credentials is the client itself
+        # The "subject" for client_credentials is the client itself. With
+        # no scope asked for, a token with none (RFC 6749 §3.3).
         return await self._issue_access_token(
-            client.client_id, client.client_id, scope, datetime.now(UTC)
+            client.client_id, client.client_id, scope or "", datetime.now(UTC)
         )
 
     async def refresh_access_token(
