@@ -5,7 +5,8 @@ Builds a unified Litestar app that exposes:
 - The admin console (all routes from `neozen.admin.app`)
 - `/healthz` and `/readyz` health endpoints
 - With `[oauth_server] enabled = true`, the OAuth 2.1 / OpenID Connect
-  provider (`neozen.serve.provider`). No SCIM routes yet.
+  provider (`neozen.serve.provider`), and SCIM users when
+  `scim_clients` is set.
 
 It is the admin console's app (`create_admin_app`), with the health
 routes added and the first-run admin bootstrap at startup.

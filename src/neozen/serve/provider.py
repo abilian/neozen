@@ -18,7 +18,9 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 from urllib.parse import urlencode
 
+import httpx
 from litestar import Request, Response, Router, get, post, route
+from litestar.background_tasks import BackgroundTask
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
@@ -29,8 +31,10 @@ from neozen.config.factory import NeoZenFactory
 from neozen.config.types import NeoZenConfig, OAuthServerConfig, SecurityConfig
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oidc import DefaultClaimsProvider, IDTokenVerifier
+from neozen.core.oidc.logout_token import LogoutTokenGenerator
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
+from neozen.serve.backchannel import BackchannelLogout, deliver
 from neozen.serve.scim import scim_handlers
 from neozen.storage.sqlalchemy import (
     ActiveSubjects,
@@ -150,6 +154,15 @@ async def _sign_out(request: Request) -> None:
         await _end_user_sessions(request).revoke_session_by_token(signed["token"])
 
 
+def _backchannel_http(request: Request) -> httpx.AsyncClient:
+    """The client that posts logout tokens: one per app, made on first use."""
+    state = request.app.state
+    if "backchannel_http" not in state:
+        # No redirects: a logout token goes to the registered URI only.
+        state.backchannel_http = httpx.AsyncClient(follow_redirects=False)
+    return state.backchannel_http
+
+
 def _after_sign_out(request: Request, result: EndSessionResult) -> Response:
     """Back to the client's registered URI, with its state, or a page here."""
     url = result.post_logout_redirect_uri
@@ -164,6 +177,7 @@ def _signout_handlers(
     end_session: EndSessionEndpoint[Any],
     transaction: Transaction,
     signed_in: Callable[[Request], Awaitable[str | None]],
+    backchannel: BackchannelLogout,
 ) -> list[Any]:
     """RP-initiated logout, and the end users' sign-out page."""
 
@@ -197,8 +211,21 @@ def _signout_handlers(
                 "serve/signout.html",
                 {"params": wanted, "client_name": client_name},
             )
+        notices = (
+            []
+            if subject_id is None
+            else await in_transaction(
+                transaction, lambda: backchannel.notices(subject_id)
+            )
+        )
         await _sign_out(request)
-        return _after_sign_out(request, result)
+        response = _after_sign_out(request, result)
+        if notices:
+            # After the response: a slow client delays nobody's sign-out.
+            response.background = BackgroundTask(
+                deliver, _backchannel_http(request), notices
+            )
+        return response
 
     # GET and POST (RP-Initiated Logout §2). Not CSRF-protected: a request
     # without a hint for the signed-in subject only gets the question.
@@ -286,7 +313,14 @@ def provider_handlers(
         id_token_verifier=IDTokenVerifier(factory.key_manager, metadata.issuer),
     )
 
-    signout_handlers = _signout_handlers(end_session, transaction, signed_in)
+    backchannel = BackchannelLogout(
+        client_service,
+        grants,
+        LogoutTokenGenerator(factory.key_manager, metadata.issuer),
+    )
+    signout_handlers = _signout_handlers(
+        end_session, transaction, signed_in, backchannel
+    )
 
     # GET and POST (OIDC Core §5.3.1); the bearer token stands for CSRF.
     # With POST among its methods, Litestar would answer both with 201.
@@ -324,7 +358,9 @@ def provider_handlers(
     oidc = create_oidc_router(
         DiscoveryEndpoint(
             dataclasses.replace(
-                metadata, end_session_endpoint=f"{metadata.issuer}/oauth/end_session"
+                metadata,
+                end_session_endpoint=f"{metadata.issuer}/oauth/end_session",
+                backchannel_logout_supported=True,
             )
         ),
         JWKSEndpoint(factory.key_manager),
