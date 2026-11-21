@@ -25,7 +25,9 @@ from neozen.core.scim.models import (
     ListResponse,
     Meta,
     User,
+    parse_resource,
 )
+from neozen.core.scim.patch import apply_patch
 
 # The scope a provisioning client's token must carry.
 SCIM_SCOPE = "scim"
@@ -229,6 +231,12 @@ class SCIMUserService:
         updated = await self.adapter.update(user_id, user)
         _populate_meta(updated, resource_type="User", base_url=self.base_url)
         return updated
+
+    async def patch_user(self, user_id: str, payload: Mapping[str, Any]) -> User:
+        """Apply a PatchOp to a user (RFC 7644 §3.5.2), then replace it."""
+        existing = await self.get_user(user_id)
+        patched = apply_patch(existing.to_dict(), payload)
+        return await self.update_user(user_id, parse_resource(User.from_dict, patched))
 
     async def delete_user(self, user_id: str) -> None:
         existing = await self.adapter.get(user_id)

@@ -18,6 +18,7 @@ class UsersEndpoint:
     - GET /Users/{id} -> get
     - POST /Users -> create
     - PUT /Users/{id} -> replace
+    - PATCH /Users/{id} -> patch (RFC 7644 §3.5.2)
     - DELETE /Users/{id} -> delete
 
     Example:
@@ -72,6 +73,11 @@ class UsersEndpoint:
         user = parse_resource(User.from_dict, payload)
         updated = await self.service.update_user(user_id, user)
         return updated.to_dict()
+
+    async def patch(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Handle PATCH /Users/{id}."""
+        patched = await self.service.patch_user(user_id, payload)
+        return patched.to_dict()
 
     async def delete(self, user_id: str) -> None:
         """Handle DELETE /Users/{id}."""
