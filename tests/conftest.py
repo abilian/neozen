@@ -18,6 +18,7 @@ import dataclasses
 import importlib.util
 import logging
 import os
+import sys
 import sysconfig
 import tempfile
 from collections.abc import Generator
@@ -43,6 +44,14 @@ def pytest_configure(config: pytest.Config) -> None:
     for name in list(os.environ):
         if name.startswith("NEOZEN_") and name != "NEOZEN_TEST_DATABASE_URL":
             del os.environ[name]
+    # Playwright finds its browsers under HOME, on macOS and Linux.
+    if sys.platform != "win32":
+        cache = (
+            Path.home() / "Library" / "Caches"
+            if sys.platform == "darwin"
+            else Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+        )
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(cache / "ms-playwright"))
     os.environ["HOME"] = tempfile.mkdtemp(prefix="neozen-tests-home-")
     # The demos open their database at import: not in demos/*/data.
     os.environ["NEOZEN_DEMO_DB"] = str(Path(os.environ["HOME"]) / "demo.db")
