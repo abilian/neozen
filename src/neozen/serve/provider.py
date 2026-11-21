@@ -2,12 +2,13 @@
 
 Mounted when `[oauth_server] enabled = true`: the OAuth endpoints under
 `/oauth`, discovery and JWKS under `/.well-known`, UserInfo, RP-initiated
-logout (`/oauth/end_session`), and the pages end users see: sign-in,
-consent, sign-out. The sign-in is kept in the console's session, under its
+logout (`/oauth/end_session`), the pages end users see (sign-in,
+consent, sign-out), and SCIM users under `/scim/v2` when
+`scim_clients` is set. The sign-in is kept in the console's session, under its
 own key: signing in here makes nobody an admin.
 
 ponytail: a stopgap for running NeoZen on its own: no second factor, no
-SCIM routes. Add them when a deployment needs them.
+SCIM groups. Add them when a deployment needs them.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oidc import DefaultClaimsProvider, IDTokenVerifier
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
+from neozen.serve.scim import scim_handlers
 from neozen.storage.sqlalchemy import (
     ActiveSubjects,
     SessionServiceFactory,
@@ -330,10 +332,15 @@ def provider_handlers(
     protocol = Router(
         path="/", route_handlers=[oauth, oidc], opt={"exclude_from_auth": True}
     )
-    return [
-        protocol,
-        userinfo,
-        signin_page,
-        signin,
-        *signout_handlers,
-    ]
+    handlers = [protocol, userinfo, signin_page, signin, *signout_handlers]
+    if oauth_server.scim_clients:
+        handlers.append(
+            scim_handlers(
+                token_service,
+                transaction,
+                SubjectRepository(session=sessions),
+                client_ids=oauth_server.scim_clients,
+                base_url=metadata.issuer,
+            )
+        )
+    return handlers

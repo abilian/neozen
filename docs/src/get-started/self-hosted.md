@@ -8,7 +8,7 @@ If instead you want to embed NeoZen as a library inside your own Python app, see
 
 !!! note "What it serves"
 
-    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: password sign-in, consent and sign-out pages, no second factor or SCIM routes. See [Status](../status.md).
+    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: password sign-in, consent and sign-out pages, no second factor. An identity provider can provision users over SCIM ([how](../guides/scim.md#in-neozen-serve)). See [Status](../status.md).
 
 ---
 

@@ -1,0 +1,198 @@
+"""`neozen serve`: an identity provider provisions users over SCIM."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from litestar import Litestar
+from litestar.testing import TestClient
+from pwdlib import PasswordHash
+
+from neozen.core.oauth.client_service import OAuthClientService
+from neozen.core.scim.models import SchemaUri
+from neozen.storage.sqlalchemy.oauth_repositories import OAuthClientRepository
+from tests.b_integration.serve.test_serve_provider import ISSUER, Provider, _hidden
+
+IDP = "idp"  # the provisioning client, as `scim_clients` names it
+SCIM = "/scim/v2"
+
+
+class ScimProvider(Provider):
+    """The serve app, with SCIM for a client `idp` and one `other`."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        super().__init__(tmp_path, scim_clients=(IDP,))
+        self.app.on_startup.append(self._create_provisioning_clients)
+        self.secrets: dict[str, str] = {}
+
+    async def _create_provisioning_clients(self, app: Litestar) -> None:
+        async with app.state.session_factory() as session:
+            repository = OAuthClientRepository(session=session)
+            clients = OAuthClientService(repository, PasswordHash.recommended())
+            for name, scopes in ((IDP, ["scim"]), ("other", ["scim"]), ("noscope", [])):
+                client, credentials = await clients.create_client(
+                    name,
+                    [],
+                    allowed_scopes=scopes,
+                    allowed_grant_types=["client_credentials"],
+                )
+                # A known id, for scim_clients: before any token exists.
+                await repository.update_obj(client, client_id=name)
+                self.secrets[name] = credentials.client_secret or ""
+            await session.commit()
+
+
+def _token(http: TestClient, provider: ScimProvider, client: str = IDP) -> str:
+    answer = http.post(
+        "/oauth/token",
+        data={"grant_type": "client_credentials", "scope": "scim"}
+        if client != "noscope"
+        else {"grant_type": "client_credentials"},
+        auth=(client, provider.secrets[client]),
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()["access_token"]
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _user(user_name: str, **extra: Any) -> dict[str, Any]:
+    return {"schemas": [SchemaUri.USER.value], "userName": user_name, **extra}
+
+
+def _patch(**value: Any) -> dict[str, Any]:
+    return {
+        "schemas": [SchemaUri.PATCH_OP.value],
+        "Operations": [{"op": "replace", "value": value}],
+    }
+
+
+def test_an_identity_provider_provisions_then_deprovisions_a_user(
+    tmp_path: Path,
+) -> None:
+    provider = ScimProvider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider))
+
+        created = http.post(
+            f"{SCIM}/Users",
+            json=_user("Bob@Example.com", password="a long enough password"),
+            headers=auth,
+        )
+        assert created.status_code == 201, created.text
+        assert created.headers["content-type"].startswith("application/scim+json")
+        user = created.json()
+        assert (user["userName"], user["active"]) == ("bob@example.com", True)
+        assert "password" not in user
+        assert user["meta"]["location"] == f"{ISSUER}{SCIM}/Users/{user['id']}"
+
+        # Bob signs in with the password the identity provider set.
+        page = http.get("/signin")
+        signed_in = http.post(
+            "/signin",
+            data={
+                **_hidden(page.text),
+                "email": "bob@example.com",
+                "password": "a long enough password",
+            },
+            follow_redirects=False,
+        )
+        assert signed_in.headers["location"] == "/"
+
+        found = http.get(
+            f"{SCIM}/Users",
+            params={"filter": 'userName eq "BOB@example.com"'},
+            headers=auth,
+        ).json()
+        assert [r["id"] for r in found["Resources"]] == [user["id"]]
+
+        # Entra ID's deprovisioning: a PATCH, then (much later) a DELETE.
+        patched = http.patch(
+            f"{SCIM}/Users/{user['id']}",
+            json={
+                "schemas": [SchemaUri.PATCH_OP.value],
+                "Operations": [{"op": "Replace", "path": "active", "value": "False"}],
+            },
+            headers=auth,
+        )
+        assert patched.json()["active"] is False
+        assert (
+            http.delete(f"{SCIM}/Users/{user['id']}", headers=auth).status_code == 204
+        )
+        after = http.get(f"{SCIM}/Users/{user['id']}", headers=auth).json()
+
+    assert after["active"] is False  # deactivated, not deleted
+
+
+def test_a_replace_keeps_the_id_and_checks_the_email(tmp_path: Path) -> None:
+    provider = ScimProvider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider))
+        user = http.post(
+            f"{SCIM}/Users", json=_user("c@example.com"), headers=auth
+        ).json()
+
+        replaced = http.put(
+            f"{SCIM}/Users/{user['id']}", json=_user("d@example.com"), headers=auth
+        )
+        not_an_email = http.put(
+            f"{SCIM}/Users/{user['id']}", json=_user("carol"), headers=auth
+        )
+        taken = http.post(f"{SCIM}/Users", json=_user("D@example.com"), headers=auth)
+        missing = http.get(f"{SCIM}/Users/nobody", headers=auth)
+
+    assert (replaced.json()["id"], replaced.json()["userName"]) == (
+        user["id"],
+        "d@example.com",
+    )
+    assert not_an_email.status_code == 400
+    assert not_an_email.json()["scimType"] == "invalidValue"
+    assert taken.status_code == 409
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param({}, id="no token"),
+        pytest.param({"Authorization": "Bearer nonsense"}, id="unknown token"),
+        pytest.param({"Authorization": "Basic aWRwOnNlY3JldA=="}, id="basic auth"),
+    ],
+)
+def test_no_valid_token_is_refused(tmp_path: Path, headers: dict[str, str]) -> None:
+    with TestClient(ScimProvider(tmp_path).app, base_url=ISSUER) as http:
+        refused = http.get(f"{SCIM}/Users", headers=headers)
+
+    assert refused.status_code == 401
+    assert refused.headers["www-authenticate"].startswith("Bearer")
+
+
+@pytest.mark.parametrize("client", ["other", "noscope"])
+def test_a_client_not_named_or_without_the_scope_is_refused(
+    tmp_path: Path, client: str
+) -> None:
+    provider = ScimProvider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider, client))
+        listed = http.get(f"{SCIM}/Users", headers=auth)
+        created = http.post(f"{SCIM}/Users", json=_user("e@example.com"), headers=auth)
+
+    assert (listed.status_code, created.status_code) == (401, 401)
+
+
+def test_discovery_says_users_and_patch(tmp_path: Path) -> None:
+    with TestClient(ScimProvider(tmp_path).app, base_url=ISSUER) as http:
+        config = http.get(f"{SCIM}/ServiceProviderConfig").json()
+        types = http.get(f"{SCIM}/ResourceTypes").json()
+
+    assert config["patch"]["supported"] is True
+    assert [t["name"] for t in types["Resources"]] == ["User"]
+
+
+def test_without_scim_clients_nothing_is_mounted(tmp_path: Path) -> None:
+    with TestClient(Provider(tmp_path).app, base_url=ISSUER) as http:
+        assert http.get(f"{SCIM}/ServiceProviderConfig").status_code == 404

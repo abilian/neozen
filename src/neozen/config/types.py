@@ -120,7 +120,9 @@ class OAuthServerConfig:
     are opaque unless `jwt_access_tokens` is set; then they are RFC 9068
     JWTs signed with `jwt_algorithm` for `jwt_audience`.
     `require_pkce = false` lets confidential clients skip PKCE; public
-    clients always need it.
+    clients always need it. `scim_clients`: the OAuth clients (identity
+    providers) whose tokens, with the `scim` scope, may provision users
+    through `neozen serve`'s SCIM endpoints, mounted only when it is set.
     """
 
     enabled: bool = False
@@ -139,6 +141,7 @@ class OAuthServerConfig:
     jwt_access_tokens: bool = False
     jwt_algorithm: SigningAlgorithm = "RS256"
     jwt_audience: str | None = None
+    scim_clients: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

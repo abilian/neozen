@@ -1,0 +1,212 @@
+"""SCIM 2.0 users in `neozen serve`, for identity providers that provision.
+
+Mounted under `/scim/v2` when `[oauth_server] scim_clients` names the
+clients allowed. A request carries one of their access tokens, with the
+`scim` scope, as a bearer token (`may_provision`); the discovery
+endpoints are public (RFC 7644 §4). Users only: SCIM groups don't map to
+NeoZen's groups, which have owners and roles.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable, Collection
+from dataclasses import dataclass
+from typing import Any
+
+from litestar import Request, Response, Router, delete, get, patch, post, put
+from litestar.di import NamedDependency, Provide
+from litestar.params import FromPath
+from pwdlib import PasswordHash
+
+from neozen.core.oauth.services import OAuthTokenService
+from neozen.core.scim import SCIMUserService, may_provision
+from neozen.core.scim.errors import SCIMError, SCIMValidationError
+from neozen.storage.sqlalchemy import SubjectRepository
+from neozen.storage.sqlalchemy.scim import SCIMSubjectAdapter
+from neozen.web.oauth.http import Transaction, in_transaction
+from neozen.web.scim import DiscoveryEndpoints, ServiceProviderConfig, UsersEndpoint
+from neozen.web.scim.discovery import USER_RESOURCE_TYPE, USER_SCHEMA
+
+SCIM_PATH = "/scim/v2"
+SCIM_MEDIA_TYPE = "application/scim+json"
+
+
+class _Unauthorized(Exception):
+    """No bearer token, or one that may not provision."""
+
+
+def _scim(body: Any, status: int = 200) -> Response:
+    return Response(content=body, status_code=status, media_type=SCIM_MEDIA_TYPE)
+
+
+def _bearer(request: Request) -> str | None:
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    return token.strip()
+
+
+async def _json(request: Request) -> Any:
+    try:
+        return json.loads(await request.body())
+    except ValueError as e:
+        msg = f"The body isn't JSON: {e}"
+        raise SCIMValidationError(msg) from e
+
+
+@dataclass(frozen=True)
+class _Provisioning:
+    """Runs a SCIM operation for a provisioning client, in one transaction."""
+
+    token_service: OAuthTokenService[Any, Any, Any, Any]
+    transaction: Transaction
+    client_ids: Collection[str]
+
+    async def __call__(
+        self, request: Request, work: Callable[[], Awaitable[Any]], status: int = 200
+    ) -> Response:
+        async def checked() -> Any:
+            token = _bearer(request)
+            introspected = (
+                None
+                if token is None
+                else await self.token_service.introspect_access_token(token)
+            )
+            if not may_provision(introspected, client_ids=self.client_ids):
+                raise _Unauthorized
+            return await work()
+
+        try:
+            body = await in_transaction(self.transaction, checked)
+        except _Unauthorized:
+            return Response(
+                content=SCIMError("Not authorized", status=401).to_response(),
+                status_code=401,
+                media_type=SCIM_MEDIA_TYPE,
+                headers={"WWW-Authenticate": 'Bearer realm="scim"'},
+            )
+        except SCIMError as e:
+            return _scim(e.to_response(), e.status)
+        if body is None:
+            return Response(None, status_code=204)
+        return _scim(body, status)
+
+
+@dataclass(frozen=True)
+class _SCIM:
+    """What the SCIM routes run on, given them as the `scim` dependency."""
+
+    provisioning: _Provisioning
+    users: UsersEndpoint
+    discovery: DiscoveryEndpoints
+
+
+@get("/Users")
+async def list_users(request: Request, scim: NamedDependency[_SCIM]) -> Response:
+    return await scim.provisioning(
+        request, lambda: scim.users.list(dict(request.query_params))
+    )
+
+
+@post("/Users")
+async def create_user(request: Request, scim: NamedDependency[_SCIM]) -> Response:
+    async def work() -> Any:
+        return await scim.users.create(await _json(request))
+
+    return await scim.provisioning(request, work, status=201)
+
+
+@get("/Users/{user_id:str}")
+async def get_user(
+    request: Request, scim: NamedDependency[_SCIM], user_id: FromPath[str]
+) -> Response:
+    return await scim.provisioning(request, lambda: scim.users.get(user_id))
+
+
+@put("/Users/{user_id:str}")
+async def replace_user(
+    request: Request, scim: NamedDependency[_SCIM], user_id: FromPath[str]
+) -> Response:
+    async def work() -> Any:
+        return await scim.users.replace(user_id, await _json(request))
+
+    return await scim.provisioning(request, work)
+
+
+@patch("/Users/{user_id:str}")
+async def patch_user(
+    request: Request, scim: NamedDependency[_SCIM], user_id: FromPath[str]
+) -> Response:
+    async def work() -> Any:
+        return await scim.users.patch(user_id, await _json(request))
+
+    return await scim.provisioning(request, work)
+
+
+# Its Response sets the status: 204, or an error with a body.
+@delete("/Users/{user_id:str}", status_code=200)
+async def delete_user(
+    request: Request, scim: NamedDependency[_SCIM], user_id: FromPath[str]
+) -> Response:
+    return await scim.provisioning(request, lambda: scim.users.delete(user_id))
+
+
+@get("/ServiceProviderConfig")
+async def service_provider_config(scim: NamedDependency[_SCIM]) -> Response:
+    return _scim(await scim.discovery.service_provider_config_handler())
+
+
+@get("/ResourceTypes")
+async def resource_types(scim: NamedDependency[_SCIM]) -> Response:
+    return _scim(await scim.discovery.resource_types_handler())
+
+
+@get("/Schemas")
+async def schemas(scim: NamedDependency[_SCIM]) -> Response:
+    return _scim(await scim.discovery.schemas_handler())
+
+
+def scim_handlers(
+    token_service: OAuthTokenService[Any, Any, Any, Any],
+    transaction: Transaction,
+    subjects: SubjectRepository,
+    *,
+    client_ids: Collection[str],
+    base_url: str,
+) -> Router:
+    """The SCIM routes, on the provider's repositories and transaction."""
+    scim = _SCIM(
+        provisioning=_Provisioning(token_service, transaction, client_ids),
+        users=UsersEndpoint(
+            SCIMUserService(
+                SCIMSubjectAdapter(subjects, PasswordHash.recommended()),
+                base_url=f"{base_url}{SCIM_PATH}",
+            )
+        ),
+        discovery=DiscoveryEndpoints(
+            ServiceProviderConfig(patch_supported=True, change_password_supported=True),
+            resource_types=[USER_RESOURCE_TYPE],
+            schemas=[USER_SCHEMA],
+        ),
+    )
+    return Router(
+        path=SCIM_PATH,
+        route_handlers=[
+            list_users,
+            create_user,
+            get_user,
+            replace_user,
+            patch_user,
+            delete_user,
+            service_provider_config,
+            resource_types,
+            schemas,
+        ],
+        dependencies={"scim": Provide(lambda: scim, sync_to_thread=False)},
+        # Bearer tokens, not the console's session: no cookie, no CSRF.
+        opt={"exclude_from_auth": True, "exclude_from_csrf": True},
+    )
+
+
+__all__ = ["SCIM_PATH", "scim_handlers"]

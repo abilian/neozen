@@ -5,9 +5,11 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 [scim]: https://datatracker.ietf.org/doc/html/rfc7644
 
 !!! note "Experimental"
-    NeoZen provides framework-neutral handlers: no adapter mounts them, and neither does `neozen serve`. Route them in your app, as below.
+    NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users endpoints on its own subjects ([below](#in-neozen-serve)).
 
 ## Quick Start
+
+On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). Otherwise, write your own:
 
 ```python
 from neozen.core.scim import SCIMUserService, SCIMGroupService
@@ -42,6 +44,7 @@ discovery = DiscoveryEndpoints()
 #   GET /Users/{id} -> users_endpoint.get(id)
 #   POST /Users -> users_endpoint.create(json_body)
 #   PUT /Users/{id} -> users_endpoint.replace(id, json_body)
+#   PATCH /Users/{id} -> users_endpoint.patch(id, json_body)
 #   DELETE /Users/{id} -> users_endpoint.delete(id)
 #   GET /ServiceProviderConfig -> discovery.service_provider_config_handler()
 ```
@@ -142,3 +145,35 @@ result = await users_endpoint.create(payload)
 ```
 
 Register the provisioning client with the `scim` scope in its allowed scopes, and keep it off any client that users sign in to.
+
+## PATCH
+
+`patch` applies a PatchOp (RFC 7644 §3.5.2) and replaces the user with the result: `add`, `replace` and `remove`, on an attribute (`active`) or a sub-attribute (`name.givenName`), or `add` and `replace` without a path and an object as the value. This is how Entra ID and Okta deactivate a user. Entra ID's capitalized ops and string booleans (`"Replace"`, `"False"`) are accepted. A path with a value filter (`emails[type eq "work"].value`) changes nothing; replace a multi-valued attribute whole instead.
+
+## In `neozen serve`
+
+With client ids in `[oauth_server] scim_clients`, `neozen serve` mounts SCIM users under `/scim/v2`: `/Users` (list, filter, create, get, replace, patch, delete), `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`. Register the identity provider as a client that gets tokens for itself, with the `scim` scope:
+
+```bash
+neozen client create --name "Entra provisioning" --confidential \
+  --grant-type client_credentials --scope scim
+```
+
+```toml
+[oauth_server]
+enabled = true
+issuer = "https://auth.example.com"
+scim_clients = ["<the client id it printed>"]
+```
+
+The identity provider then asks `/oauth/token` for a token (`grant_type=client_credentials`, `scope=scim`) and calls `https://auth.example.com/scim/v2` with it. A token from another client, or without the `scim` scope, gets a 401.
+
+How SCIM users map to subjects:
+
+- `userName` is the subject's email, the address it signs in with; it must be an email address. `emails` is that one address.
+- `active` is the subject's `is_active`. A deactivated subject signs nobody in, by cookie or by token.
+- `DELETE` deactivates the subject: it stays, with its roles and history, and `GET` still finds it, inactive.
+- A `password`, if the identity provider sends one (Okta can), replaces the subject's; it is never returned.
+- Names, `externalId` and phone numbers have no column in NeoZen's subjects, and aren't kept.
+
+Groups aren't mounted: SCIM groups are plain member lists, NeoZen's have owners and roles.

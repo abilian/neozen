@@ -8,6 +8,7 @@ import html
 import re
 import secrets
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
@@ -32,7 +33,7 @@ PASSWORD = "a long enough password"
 class Provider:
     """The serve app, with a user and a client created at startup."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(self, tmp_path: Path, **oauth_server: Any) -> None:
         self.app = build_serve_app(
             ServeConfig(
                 db_url=f"sqlite+aiosqlite:///{tmp_path}/neozen.db",
@@ -44,6 +45,7 @@ class Provider:
                     enabled=True,
                     issuer=ISSUER,
                     signing_key_file=str(tmp_path / "signing.pem"),
+                    **oauth_server,
                 ),
             )
         )

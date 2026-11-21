@@ -12,7 +12,8 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import typing
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 
 from neozen.core.oauth.exceptions import TokenError, TokenInvalidClientError
@@ -28,8 +29,7 @@ from neozen.web.oauth.utils import (
 )
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
-    from contextlib import AbstractAsyncContextManager
+    from collections.abc import Awaitable, Coroutine, Iterable, Mapping
 
     from neozen.core.oauth.client_service import OAuthClientService
     from neozen.core.oauth.services import OAuthTokenService
@@ -45,6 +45,7 @@ if typing.TYPE_CHECKING:
 # work returns: an OAuth error is a reply, not an exception, and what led to
 # it must be kept (a replayed refresh token revokes the tokens that descend
 # from it). Any other exception rolls back.
+# Imported at run time: a route's dependencies are resolved then.
 type Transaction = Callable[[], AbstractAsyncContextManager[typing.Any]]
 
 
