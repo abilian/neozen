@@ -65,7 +65,7 @@ class EndSessionResult:
     require_confirmation: bool = False
 
 
-class EndSessionEndpoint:
+class EndSessionEndpoint[OC: OAuthClientModel]:
     """HTTP adapter for /oauth/end_session.
 
     The endpoint:
@@ -95,7 +95,7 @@ class EndSessionEndpoint:
 
     def __init__(
         self,
-        client_service: OAuthClientService[OAuthClientModel],
+        client_service: OAuthClientService[OC],
         *,
         require_confirmation: bool = False,
         id_token_verifier: IDTokenVerifier | None = None,
@@ -193,7 +193,7 @@ class EndSessionEndpoint:
             return None
         return claims | {"aud": audience}
 
-    async def _resolve_client(self, request: EndSessionRequest) -> Any | None:
+    async def _resolve_client(self, request: EndSessionRequest) -> OC | None:
         """Look up the client from client_id or id_token_hint."""
         client_id = request.client_id
 

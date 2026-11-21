@@ -1,0 +1,20 @@
+{% extends "layouts/auth.html" %}
+
+{% block title %}Sign out?{% endblock %}
+
+{% block content %}
+<p class="mb-6 text-sm text-gray-700">
+    {% if client_name %}<strong>{{ client_name }}</strong> asks to sign you out.{% else %}Sign out of this provider?{% endif %}
+    The apps you signed in to with it will ask you to sign in again.
+</p>
+<form action="{{ root }}/signout" method="POST">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+    {% for name, value in params.items() %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+    {% endfor %}
+    <button type="submit"
+            class="flex w-full justify-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-semibold leading-6 text-white shadow-sm hover:bg-indigo-500">
+        Sign out
+    </button>
+</form>
+{% endblock %}

@@ -8,7 +8,7 @@ If instead you want to embed NeoZen as a library inside your own Python app, see
 
 !!! note "What it serves"
 
-    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: a password sign-in page and a consent page, no sign-out, second factor or SCIM routes. See [Status](../status.md).
+    The **admin console** plus `/healthz` and `/readyz` health endpoints, and, with `[oauth_server] enabled = true`, an OpenID Connect provider other apps sign their users in through ([below](#sign-apps-in-through-neozen)). The provider is experimental: password sign-in, consent and sign-out pages, no second factor or SCIM routes. See [Status](../status.md).
 
 ---
 
@@ -122,7 +122,7 @@ neozen client create --name "My App" --confidential \
 
 A client may ask only for the scopes it was given.
 
-The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin.
+The app then finds everything from `https://auth.example.com/.well-known/openid-configuration`. Its users sign in at `/signin` with their NeoZen email and password, approve the app once, and come back with an authorization code (PKCE required). That sign-in doesn't open the admin console: the console still wants an admin. They sign out at `/signout`, or from the app through RP-initiated logout (`end_session_endpoint` in the discovery document): with the ID token as `id_token_hint`, NeoZen signs them out and sends them to the `post_logout_redirect_uri`, which must be one of the app's redirect URIs; without one, it asks them first.
 
 ---
 

@@ -1,19 +1,20 @@
 """The OAuth 2.1 / OpenID Connect provider of `neozen serve`.
 
 Mounted when `[oauth_server] enabled = true`: the OAuth endpoints under
-`/oauth`, discovery and JWKS under `/.well-known`, UserInfo, and the two
-pages end users see, sign-in and consent. The sign-in is kept in the
-console's session, under its own key: signing in here makes nobody an
-admin.
+`/oauth`, discovery and JWKS under `/.well-known`, UserInfo, RP-initiated
+logout (`/oauth/end_session`), and the pages end users see: sign-in,
+consent, sign-out. The sign-in is kept in the console's session, under its
+own key: signing in here makes nobody an admin.
 
-ponytail: a stopgap for running NeoZen on its own: no sign-out, no second
-factor, no SCIM routes. Add them when a deployment needs them.
+ponytail: a stopgap for running NeoZen on its own: no second factor, no
+SCIM routes. Add them when a deployment needs them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import Any
+import dataclasses
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 from litestar import Request, Response, Router, get, post, route
@@ -26,7 +27,7 @@ from neozen.admin.web import flash, redirect, render_template
 from neozen.config.factory import NeoZenFactory
 from neozen.config.types import NeoZenConfig, OAuthServerConfig, SecurityConfig
 from neozen.core.oauth.client_service import OAuthClientService
-from neozen.core.oidc import DefaultClaimsProvider
+from neozen.core.oidc import DefaultClaimsProvider, IDTokenVerifier
 from neozen.ext.litestar.oauth import create_oauth_router, create_oidc_router
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage.sqlalchemy import (
@@ -46,13 +47,22 @@ from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthRefreshTokenRepository,
 )
 from neozen.web.auth.redirects import local_path
-from neozen.web.oauth.http import NO_STORE_HEADERS, in_transaction
-from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint, UserInfoEndpoint
+from neozen.web.oauth.http import NO_STORE_HEADERS, Transaction, in_transaction
+from neozen.web.oidc import (
+    DiscoveryEndpoint,
+    EndSessionEndpoint,
+    EndSessionError,
+    EndSessionResult,
+    JWKSEndpoint,
+    UserInfoEndpoint,
+)
 from neozen.web.oidc.userinfo_endpoint import UserInfoError
 from neozen.web.rate_limit import SignInAttempt
 
 # The signed-in end user's subject id, in the console's session.
 END_USER_KEY = "neozen_end_user"
+# What a sign-out confirmation carries back (OIDC RP-Initiated Logout §2).
+END_SESSION_PARAMS = ("id_token_hint", "client_id", "post_logout_redirect_uri", "state")
 
 
 @get("/signin", sync_to_thread=False, exclude_from_auth=True)
@@ -131,6 +141,90 @@ def _consent_page(request: Request, data: Any) -> Response:
     return render_template(request, "serve/consent.html", {"consent": data})
 
 
+async def _sign_out(request: Request) -> None:
+    """End the end user's NeoZen session, and forget it."""
+    signed = request.session.pop(END_USER_KEY, None)
+    if signed is not None:
+        await _end_user_sessions(request).revoke_session_by_token(signed["token"])
+
+
+def _after_sign_out(request: Request, result: EndSessionResult) -> Response:
+    """Back to the client's registered URI, with its state, or a page here."""
+    url = result.post_logout_redirect_uri
+    if url is None:
+        return render_template(request, "serve/signed_out.html")
+    if result.state:
+        url += ("&" if "?" in url else "?") + urlencode({"state": result.state})
+    return Response(content=None, status_code=303, headers={"Location": url})
+
+
+def _signout_handlers(
+    end_session: EndSessionEndpoint[Any],
+    transaction: Transaction,
+    signed_in: Callable[[Request], Awaitable[str | None]],
+) -> list[Any]:
+    """RP-initiated logout, and the end users' sign-out page."""
+
+    async def end_session_request(
+        request: Request,
+        params: Mapping[str, Any],
+        step: Literal["from_client", "page", "confirmed"],
+    ) -> Response:
+        """Sign out now, or ask first: only a hint issued to the signed-in
+        subject, or a confirmation posted from our own page, spares asking.
+
+        A client's request is asked on `/signout`, where the form gets its
+        CSRF token.
+        """
+        subject_id = await signed_in(request)
+        wanted = {k: params[k] for k in END_SESSION_PARAMS if params.get(k)}
+        try:
+            result = await in_transaction(
+                transaction, lambda: end_session(wanted, subject_id=subject_id)
+            )
+        except EndSessionError as e:
+            # Never redirect to a URI the client didn't register.
+            return Response(content=str(e), status_code=400, media_type="text/plain")
+        ask = subject_id is not None and result.require_confirmation
+        if ask and step == "from_client":
+            return redirect(request, "/signout?" + urlencode(wanted))
+        if ask and step == "page":
+            client_name = getattr(result.client, "client_name", None)
+            return render_template(
+                request,
+                "serve/signout.html",
+                {"params": wanted, "client_name": client_name},
+            )
+        await _sign_out(request)
+        return _after_sign_out(request, result)
+
+    # GET and POST (RP-Initiated Logout §2). Not CSRF-protected: a request
+    # without a hint for the signed-in subject only gets the question.
+    @route(
+        "/oauth/end_session",
+        http_method=["GET", "POST"],
+        status_code=200,
+        exclude_from_auth=True,
+        exclude_from_csrf=True,
+    )
+    async def rp_initiated_logout(request: Request) -> Response:
+        params = (
+            request.query_params if request.method == "GET" else await request.form()
+        )
+        return await end_session_request(request, params, "from_client")
+
+    @get("/signout", exclude_from_auth=True)
+    async def signout_page(request: Request) -> Response:
+        return await end_session_request(request, request.query_params, "page")
+
+    # CSRF-protected, as every POST of the console: the confirmation.
+    @post("/signout", status_code=200, exclude_from_auth=True)
+    async def signout(request: Request) -> Response:
+        return await end_session_request(request, await request.form(), "confirmed")
+
+    return [rp_initiated_logout, signout_page, signout]
+
+
 def provider_handlers(
     oauth_server: OAuthServerConfig, secret_key: str, engine: AsyncEngine
 ) -> list[Any]:
@@ -184,6 +278,13 @@ def provider_handlers(
         return subject.id
 
     userinfo_endpoint = UserInfoEndpoint(token_service, claims)
+    metadata = factory.create_discovery_metadata()
+    end_session = EndSessionEndpoint(
+        client_service,
+        id_token_verifier=IDTokenVerifier(factory.key_manager, metadata.issuer),
+    )
+
+    signout_handlers = _signout_handlers(end_session, transaction, signed_in)
 
     # GET and POST (OIDC Core §5.3.1); the bearer token stands for CSRF.
     # With POST among its methods, Litestar would answer both with 201.
@@ -219,10 +320,20 @@ def provider_handlers(
         claims_provider=claims,
     )
     oidc = create_oidc_router(
-        DiscoveryEndpoint(factory.create_discovery_metadata()),
+        DiscoveryEndpoint(
+            dataclasses.replace(
+                metadata, end_session_endpoint=f"{metadata.issuer}/oauth/end_session"
+            )
+        ),
         JWKSEndpoint(factory.key_manager),
     )
     protocol = Router(
         path="/", route_handlers=[oauth, oidc], opt={"exclude_from_auth": True}
     )
-    return [protocol, userinfo, signin_page, signin]
+    return [
+        protocol,
+        userinfo,
+        signin_page,
+        signin,
+        *signout_handlers,
+    ]

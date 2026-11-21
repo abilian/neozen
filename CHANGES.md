@@ -9,7 +9,12 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 ### Added
 
 - `OIDCProvider` in `neozen.core.oauth_client`: sign in through any OpenID Connect provider (Keycloak, Entra ID, Okta, ProConnect, `neozen serve`…). `await OIDCProvider.discover(issuer, client_id, client_secret, http_client=...)` reads the discovery document, refusing one that names another issuer. Each sign-in sends a nonce, and the ID token is verified: its signature against the provider's keys (fetched again once for an unknown key id, when the provider rotates them; RS256, ES256 and PS256 only), its issuer, audience, `azp`, expiry and nonce. UserInfo, as JSON or a signed JWT, must name the same subject; its claims are added to the ID token's, and all of them are in `OAuthUserInfo.raw_data`. `email_verified` is taken from the claims, or from `trust_email=True` for a provider that verifies every email. The `oauth-client` extra now installs `pyjwt[crypto]`
+- `neozen serve`: sign-out, on a page of its own (`/signout`) and through RP-initiated logout (`/oauth/end_session`, listed in the discovery document as `end_session_endpoint`). A client's request with an `id_token_hint` issued to the signed-in user signs them out and redirects to its `post_logout_redirect_uri` (one of its redirect URIs), with its `state`; any other request asks the user first. Signing out ends the user's NeoZen session, so the cookie stops working even if copied
 - `OAuthProvider.user_info(tokens, state=...)`, which `OAuthClientService.handle_callback` calls: by default the UserInfo request it made before; a provider of your own overrides it to check the tokens
+
+### Changed
+
+- `EndSessionEndpoint` is generic over the client model, as the OAuth endpoints are: it type-checks with NeoZen's SQL client service
 
 ### Fixed
 
