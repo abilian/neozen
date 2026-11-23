@@ -27,6 +27,7 @@ from urllib.parse import urlencode
 from flask import (
     Blueprint,
     Response,
+    g,
     jsonify,
     make_response,
     redirect,
@@ -67,6 +68,7 @@ from neozen.web.oauth.http import (
     oauth_endpoints,
     one_value_each,
     revocation_reply,
+    signed_in_at,
     token_reply,
 )
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
@@ -147,13 +149,13 @@ def _authorization_answer(
             in_transaction(
                 transaction,
                 lambda: authorization_endpoint.handle_authorization_request(
-                    payload, subject
+                    payload, subject, auth_time=signed_in_at(g.get("_neozen_session"))
                 ),
             )
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            return login_redirect(payload)
+            return login_redirect(outcome.params)
         if isinstance(outcome, ConsentNeeded):
             if consent_template is None:
                 return _response(consent_page_missing(outcome.data))
@@ -203,7 +205,9 @@ def _create_authorize_consent_handler(
         response = run_sync(
             in_transaction(
                 transaction,
-                lambda: authorization_endpoint.handle_consent(form, subject),
+                lambda: authorization_endpoint.handle_consent(
+                    form, subject, auth_time=signed_in_at(g.get("_neozen_session"))
+                ),
             )
         )
         match authorize_outcome(response):

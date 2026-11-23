@@ -7,13 +7,14 @@ is visible to the next request and to other workers.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
 import httpx
 import pytest
-from flask import Flask
+from flask import Flask, g
 from flask_wtf import CSRFProtect
 from litestar import Litestar
 from pwdlib import PasswordHash
@@ -78,8 +79,13 @@ def _app(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     signed_in: str | None = None,
+    session: Any = None,
 ) -> Any:
-    """The OAuth routes on `framework`, `signed_in` the app's signed-in subject."""
+    """The OAuth routes on `framework`, `signed_in` the app's signed-in subject.
+
+    `session` stands for NeoZen's session, where the adapters read when the
+    subject signed in.
+    """
     sessions = request_sessions(session_factory)
     client_service = OAuthClientService(
         OAuthClientRepository(session=sessions),
@@ -109,10 +115,7 @@ def _app(
             ),
             code_hash_key=HASH_KEY,
         ),
-        # Flask's getter takes no request; the others take one.
-        "get_current_subject": (
-            (lambda: signed_in) if framework == "flask" else (lambda _: signed_in)
-        ),
+        "get_current_subject": _signed_in(framework, signed_in, session),
     }
     if framework == "litestar":
         router = create_oauth_router(
@@ -132,6 +135,23 @@ def _app(
         url_prefix="/oauth",
     )
     return app
+
+
+def _signed_in(framework: str, subject: str | None, session: Any) -> Any:
+    """The app's getter, setting NeoZen's session as its middleware would."""
+    if framework == "flask":  # Flask's getter takes no request
+
+        def flask_getter() -> str | None:
+            g._neozen_session = session
+            return subject
+
+        return flask_getter
+
+    def getter(request: Any) -> str | None:
+        request.state.neozen_session = session
+        return subject
+
+    return getter
 
 
 async def _create_client(
@@ -579,6 +599,47 @@ async def test_an_authorization_request_may_be_posted(
     next_url = parse_qs(urlsplit(to_login.headers["location"]).query)["next"][0]
     assert parse_qs(urlsplit(next_url).query)["client_id"] == [client.client_id]
     assert consent.json()["consent_data"]["consent_token"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_max_age_reads_the_sign_in_time_from_neozens_session(
+    framework: str, engine: AsyncEngine
+) -> None:
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    await _subject(factory)
+    async with factory() as session:
+        client, _ = await OAuthClientService(
+            OAuthClientRepository(session=session), PasswordHash.recommended()
+        ).create_client(
+            "app",
+            ["https://app.example/cb"],
+            allowed_scopes=["openid"],
+            allowed_grant_types=["authorization_code"],
+            require_pkce=False,
+        )
+        await session.commit()
+    request = {
+        "response_type": "code",
+        "client_id": client.client_id,
+        "redirect_uri": "https://app.example/cb",
+        "scope": "openid",
+        "max_age": "60",
+    }
+
+    replies = {}
+    for name, minutes in (("recent", 0), ("old", 5)):
+        neozen_session = SimpleNamespace(
+            created_at=datetime.now(UTC) - timedelta(minutes=minutes)
+        )
+        app = _app(framework, factory, signed_in="alice", session=neozen_session)
+        async with _http(framework, app) as http:
+            replies[name] = await http.get("/oauth/authorize", params=request)
+
+    assert replies["recent"].json()["consent_data"]["consent_token"]
+    to_login = replies["old"].headers["location"]
+    next_url = parse_qs(urlsplit(to_login).query)["next"][0]
+    assert "login_after" in parse_qs(urlsplit(next_url).query)
 
 
 @pytest.mark.anyio

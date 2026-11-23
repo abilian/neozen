@@ -69,7 +69,15 @@ Each adapter can mount discovery and JWKS for you: `create_oidc_router` (Litesta
 
 ## Silent Authentication
 
-With `prompt=none`, the authorization endpoint never shows a page: it sends the client `login_required` when the user isn't signed in, and `consent_required` when the grant doesn't cover the request (OIDC Core §3.1.2.1). `prompt=login` and `max_age` are refused, not honored: a signed-in user gets `login_required` too, as if not signed in.
+With `prompt=none`, the authorization endpoint never shows a page: it sends the client `login_required` when the user isn't signed in, and `consent_required` when the grant doesn't cover the request (OIDC Core §3.1.2.1).
+
+## Signing In Again
+
+With `prompt=login`, or with `max_age` and a sign-in older than that many seconds, the user is sent to sign in again, even if they are signed in. They come back with the request's parameters and a `login_after` mark, signed over the request: a sign-in after the mark satisfies the request, so they aren't sent to sign in a second time, and the mark doesn't work for any other request. The ID token's `auth_time` says when they signed in.
+
+That needs to know when the user signed in. The adapters read it from NeoZen's session (`login_user` starts a new one at each sign-in), so an app that signs users in with NeoZen has nothing to do. An app that signs users in itself passes `auth_time` to `handle_authorization_request` and `handle_consent` if it mounts the endpoint itself; otherwise `prompt=login` and `max_age` get `login_required`, and its ID tokens carry no `auth_time`.
+
+A POSTed authorization request (OIDC Core §3.1.2.1) is answered as a GET one: a POST to the authorization endpoint is a consent form only if it carries a `consent_token`.
 
 ## Consent Form
 

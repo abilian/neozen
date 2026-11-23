@@ -35,6 +35,7 @@ from neozen.core.oauth.models import (
 from neozen.core.oauth.types import CodeChallengeMethod
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 from neozen.core.subject import Subject
+from neozen.core.utils import ensure_utc
 from neozen.web.oauth.utils import invalid_parameter
 
 # =============================================================================
@@ -57,10 +58,14 @@ class AuthorizationRequest(BaseModel):
     code_challenge: str | None = None
     code_challenge_method: str = "S256"
     nonce: str | None = None  # OIDC Core §3.1.2.1
-    # OIDC Core §3.1.2.1. "login" and max_age would need the time the subject
-    # signed in, which NeoZen doesn't get: they are refused, not ignored.
+    # OIDC Core §3.1.2.1. "login" and max_age need the time the subject
+    # signed in: without it, they are refused, not ignored. max_age is
+    # checked once the client is known, as code_challenge is.
     prompt: str | None = None
     max_age: str | None = None
+    # NeoZen's own: the mark a sign-in asked by prompt=login or max_age
+    # comes back with (`_login_mark`).
+    login_after: str | None = None
     # Request objects (OIDC Core §6) aren't supported: refused, since the
     # parameters inside them (state, nonce) would be dropped unseen.
     request: str | None = None
@@ -112,6 +117,8 @@ class AuthorizationResponse:
 
     # For intermediate states
     requires_login: bool = False
+    # With requires_login: the parameters to come back with once signed in.
+    login_params: dict[str, typing.Any] = dataclasses.field(default_factory=dict)
     requires_consent: bool = False
     consent_data: ConsentData | None = None
 
@@ -167,6 +174,10 @@ CONSENT_TOKEN_LIFETIME = timedelta(minutes=10)
 # RFC 7636 §4.2: 43 to 128 unreserved characters.
 # Twelve digits are good for thousands of years; more isn't an expiry.
 _CONSENT_EXPIRY = re.compile(r"[0-9]{1,12}")
+# A login mark's time, in milliseconds: in seconds, a sign-in earlier in
+# the same second as the request would pass for one after it.
+_MARK_TIME = re.compile(r"[0-9]{1,15}")
+_MAX_AGE = re.compile(r"[0-9]{1,10}")
 _CODE_CHALLENGE = re.compile(r"[A-Za-z0-9\-._~]{43,128}")
 
 
@@ -258,6 +269,8 @@ class AuthorizationEndpoint[
         self,
         payload: dict[str, typing.Any],
         subject: Subject | str | None,
+        *,
+        auth_time: datetime | None = None,
     ) -> AuthorizationResponse:
         """Handle an authorization request (typically GET /oauth/authorize).
 
@@ -266,6 +279,9 @@ class AuthorizationEndpoint[
             subject: The authenticated subject (a `Subject`, or the subject
                 id as a string when the host application signs users in
                 itself), or None if nobody is signed in.
+            auth_time: When the subject signed in, if known: it goes in the
+                ID token, and is needed to honor `prompt=login` and
+                `max_age`, which are refused without it.
 
         Returns:
             Authorization response indicating next action.
@@ -311,24 +327,29 @@ class AuthorizationEndpoint[
                 "invalid_request",
                 "prompt=none can't be combined with other values.",
             )
-        # A relying party asking to re-authenticate must not get the existing
-        # session with no signal that it wasn't. Refused before sending an
-        # anonymous visitor to sign in: back with the same query, they'd be
-        # refused here anyway.
-        if "login" in prompts or request.max_age is not None:
-            return self._error_response(
-                redirect_uri,
-                request.state,
-                "login_required",
-                "Re-authentication on request is not supported.",
-            )
+        refused = self._reauthentication(
+            payload,
+            request,
+            prompts,
+            redirect_uri,
+            signed_in=subject is not None,
+            auth_time=auth_time,
+        )
+        if refused is not None:
+            if silent and refused.requires_login:
+                return self._error_response(
+                    redirect_uri, request.state, "login_required", "Sign-in needed."
+                )
+            return refused
 
         if subject is None:
             if silent:
                 return self._error_response(
                     redirect_uri, request.state, "login_required", "Not signed in."
                 )
-            return AuthorizationResponse(requires_login=True, consent_data=consent_data)
+            return AuthorizationResponse(
+                requires_login=True, consent_data=consent_data, login_params=payload
+            )
 
         response = await self._handle_grant_check(
             client,
@@ -336,6 +357,7 @@ class AuthorizationEndpoint[
             redirect_uri,
             request,
             consent_data,
+            auth_time=auth_time,
             force_consent="consent" in prompts,
         )
         if silent and response.requires_consent:
@@ -343,6 +365,72 @@ class AuthorizationEndpoint[
                 redirect_uri, request.state, "consent_required", "Consent needed."
             )
         return response
+
+    def _reauthentication(
+        self,
+        payload: dict[str, typing.Any],
+        request: AuthorizationRequest,
+        prompts: set[str],
+        redirect_uri: str,
+        *,
+        signed_in: bool,
+        auth_time: datetime | None,
+    ) -> AuthorizationResponse | None:
+        """None if the sign-in is fresh enough; else the error, or to sign in.
+
+        `prompt=login` wants a sign-in after the request, `max_age` one less
+        than that many seconds old (OIDC Core §3.1.2.1). Either way the
+        visitor is sent to sign in, and back with `login_after`, a mark
+        signed over this request: a sign-in after the mark satisfies both,
+        so coming back doesn't send them to sign in again, and the mark
+        can't be moved to another request.
+        """
+        if "login" not in prompts and request.max_age is None:
+            return None
+        if request.max_age is not None and not _MAX_AGE.fullmatch(request.max_age):
+            return self._error_response(
+                redirect_uri, request.state, "invalid_request", "Bad max_age."
+            )
+        if signed_in and auth_time is None:
+            # Not ignored: the client would take the old sign-in for a new one.
+            return self._error_response(
+                redirect_uri,
+                request.state,
+                "login_required",
+                "Re-authentication on request is not supported.",
+            )
+        if auth_time is not None:
+            signed_in_at = ensure_utc(auth_time)
+            if self._signed_in_after_mark(request, signed_in_at):
+                return None
+            if "login" not in prompts and request.max_age is not None:
+                age = datetime.now(UTC) - signed_in_at
+                if age <= timedelta(seconds=int(request.max_age)):
+                    return None
+        mark = self._login_mark(request, int(datetime.now(UTC).timestamp() * 1000))
+        return AuthorizationResponse(
+            requires_login=True, login_params={**payload, "login_after": mark}
+        )
+
+    def _login_mark(self, request: AuthorizationRequest, issued: int) -> str:
+        """``<issued>.<HMAC>`` over every request parameter; in milliseconds."""
+        return f"{issued}.{self._request_mac('login', '', request, issued)}"
+
+    def _signed_in_after_mark(
+        self, request: AuthorizationRequest, signed_in_at: datetime
+    ) -> bool:
+        """Whether the request's mark is ours, recent, and the sign-in after it."""
+        issued, _, _ = (request.login_after or "").partition(".")
+        if not _MARK_TIME.fullmatch(issued):
+            return False
+        expected = self._login_mark(request, int(issued))
+        if not hmac.compare_digest(
+            (request.login_after or "").encode(), expected.encode()
+        ):
+            return False
+        mark_time = datetime.fromtimestamp(int(issued) / 1000, UTC)
+        fresh = datetime.now(UTC) - mark_time <= CONSENT_TOKEN_LIFETIME
+        return fresh and signed_in_at >= mark_time
 
     async def _validate_client_and_redirect(
         self, request: AuthorizationRequest
@@ -455,6 +543,7 @@ class AuthorizationEndpoint[
         request: AuthorizationRequest,
         consent_data: ConsentData,
         *,
+        auth_time: datetime | None,
         force_consent: bool = False,
     ) -> AuthorizationResponse:
         """Issue a code if a grant covers the scopes, else require consent."""
@@ -472,6 +561,7 @@ class AuthorizationEndpoint[
                 subject_id=subject_id,
                 redirect_uri=redirect_uri,
                 request=request,
+                auth_time=auth_time,
             )
 
         # Need consent. The token ties the consent form to this subject
@@ -487,8 +577,18 @@ class AuthorizationEndpoint[
         self, subject_id: typing.Any, request: AuthorizationRequest, expires: int
     ) -> str:
         """``<expiry>.<HMAC>`` over the subject and every request parameter."""
+        return f"{expires}.{self._request_mac('consent', subject_id, request, expires)}"
+
+    def _request_mac(
+        self,
+        purpose: str,
+        subject_id: typing.Any,
+        request: AuthorizationRequest,
+        stamp: int,
+    ) -> str:
+        """An HMAC over `purpose`, the subject and every request parameter."""
         message = json.dumps([
-            "consent",
+            purpose,
             str(subject_id),
             request.client_id,
             request.redirect_uri or "",
@@ -497,10 +597,11 @@ class AuthorizationEndpoint[
             request.code_challenge,
             _challenge_method(request),
             request.nonce,
-            expires,
+            stamp,
         ])
-        mac = hmac.new(self.code_hash_key.encode(), message.encode(), "sha256")
-        return f"{expires}.{mac.hexdigest()}"
+        return hmac.new(
+            self.code_hash_key.encode(), message.encode(), "sha256"
+        ).hexdigest()
 
     def _consent_token_is_valid(
         self, token: str, subject_id: typing.Any, request: AuthorizationRequest
@@ -517,12 +618,15 @@ class AuthorizationEndpoint[
         self,
         payload: dict[str, typing.Any],
         subject: Subject | str,
+        *,
+        auth_time: datetime | None = None,
     ) -> AuthorizationResponse:
         """Handle consent form submission.
 
         Args:
             payload: Form data from consent submission.
             subject: The authenticated subject, or its id as a string.
+            auth_time: When the subject signed in, if known (for the ID token).
 
         Returns:
             Authorization response with redirect.
@@ -570,6 +674,7 @@ class AuthorizationEndpoint[
             subject_id=subject_id,
             redirect_uri=redirect_uri,
             request=request,
+            auth_time=auth_time,
         )
 
     async def _record_grant(
@@ -604,6 +709,7 @@ class AuthorizationEndpoint[
         subject_id: typing.Any,
         redirect_uri: str,
         request: AuthorizationRequest,
+        auth_time: datetime | None,
     ) -> AuthorizationResponse:
         """Generate an authorization code and return redirect response.
 
@@ -625,6 +731,7 @@ class AuthorizationEndpoint[
             code_challenge=request.code_challenge,
             code_challenge_method=_challenge_method(request),
             nonce=request.nonce,
+            auth_time=auth_time,
         )
 
         return AuthorizationResponse(

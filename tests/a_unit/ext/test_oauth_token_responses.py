@@ -131,11 +131,11 @@ def test_litestar_token_endpoint_works_with_csrf_on() -> None:
 
 
 class _NeedsLogin:
-    async def handle_authorization_request(self, payload, subject):
+    async def handle_authorization_request(self, payload, subject, *, auth_time):
         from neozen.web.oauth import AuthorizationResponse  # noqa: PLC0415
 
         if subject is None:
-            return AuthorizationResponse(requires_login=True)
+            return AuthorizationResponse(requires_login=True, login_params=payload)
         return AuthorizationResponse(redirect_uri="https://app/cb", code="c")
 
 

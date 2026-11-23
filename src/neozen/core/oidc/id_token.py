@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from neozen.core.utils import ensure_utc
+
 if TYPE_CHECKING:
     from neozen.core.oidc.keys import KeyManager
 
@@ -152,7 +154,8 @@ class IDTokenGenerator:
             aud=client_id,
             exp=int(exp.timestamp()),
             iat=int(now.timestamp()),
-            auth_time=int(auth_time.timestamp()) if auth_time else None,
+            # Naive is UTC, as SQLite gives it back, not local time.
+            auth_time=int(ensure_utc(auth_time).timestamp()) if auth_time else None,
             nonce=nonce,
             azp=client_id,
             extra=claims or {},

@@ -307,6 +307,8 @@ def provider_handlers(
             return None
         if password_stamp(subject.hashed_password) != signed["password_stamp"]:
             return None
+        # Where the OAuth routes read the sign-in's time (`auth_time`).
+        request.state.neozen_session = session
         return subject.id
 
     userinfo_endpoint = UserInfoEndpoint(token_service, claims)

@@ -51,6 +51,7 @@ class MockOAuthAuthorizationCode:
     code_challenge: str
     code_challenge_method: CodeChallengeMethod
     nonce: str | None = None
+    auth_time: datetime | None = None
     used_at: datetime | None = None
 
 

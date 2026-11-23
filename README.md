@@ -38,7 +38,7 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **Authentication**: passwords (Argon2id), magic links, TOTP, email OTP, WebAuthn/passkeys, social login (Google, GitHub)
 - **Authorization**: role-based access control (RBAC), permissions, policy-based authorization
 - **OAuth 2.1 server**: authorization code with PKCE, refresh, client credentials
-- **OpenID Connect 1.0 Provider** (experimental): discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration; `prompt=login` and `max_age` are refused, not honored
+- **OpenID Connect 1.0 Provider** (experimental): discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration, `prompt=login` and `max_age`
 - **SCIM 2.0 server** (experimental): User and Group resources with filters and PATCH, as framework-neutral handlers your app mounts, and a SQL adapter for users
 - **LDAP backend** (experimental): read-only LDAP/Active Directory with bind-based password authentication; no writes, pooling or group lookups
 - **Sessions, groups, invitations, rate limiting, i18n**

@@ -40,7 +40,7 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 
 # The Alembic revision the models describe. A test keeps it equal to the
 # head of `migrations/versions/`.
-SCHEMA_REVISION = "0_11_oauth_token_indexes"
+SCHEMA_REVISION = "0_12_oauth_code_auth_time"
 
 # NeoZen's own Alembic version table, so that a host's Alembic chain,
 # in `alembic_version`, and NeoZen's don't overwrite each other.

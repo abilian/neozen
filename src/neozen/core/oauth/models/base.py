@@ -193,6 +193,11 @@ class OAuthAuthorizationCodeModel(typing.Protocol):
     @property
     def nonce(self) -> str | None: ...
 
+    # OIDC: when the subject signed in, if the application said; the ID
+    # token's auth_time.
+    @property
+    def auth_time(self) -> datetime | None: ...
+
     # Set by the exchange; the row stays so a replay can be recognized.
     @property
     def used_at(self) -> datetime | None: ...

@@ -427,6 +427,7 @@ def _oauth_authorization_codes() -> None:
         sa.Column("code_challenge", sa.String(length=128), nullable=True),
         sa.Column("code_challenge_method", sa.String(length=128), nullable=True),
         sa.Column("nonce", sa.Text(), nullable=True),
+        sa.Column("auth_time", sa.DateTime(timezone=True), nullable=True),
         sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(
             ["client_id"],

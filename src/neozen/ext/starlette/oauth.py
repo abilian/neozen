@@ -60,6 +60,7 @@ from neozen.web.oauth.http import (
     oauth_endpoints,
     one_value_each,
     revocation_reply,
+    signed_in_at,
     token_reply,
 )
 from neozen.web.oidc import DiscoveryEndpoint, JWKSEndpoint
@@ -123,12 +124,14 @@ def _authorization_answer(
         response = await in_transaction(
             transaction,
             lambda: authorization_endpoint.handle_authorization_request(
-                payload, subject
+                payload,
+                subject,
+                auth_time=signed_in_at(getattr(request.state, "neozen_session", None)),
             ),
         )
         outcome = authorize_outcome(response)
         if isinstance(outcome, LoginNeeded):
-            return login_redirect(request, payload)
+            return login_redirect(request, outcome.params)
         if isinstance(outcome, ConsentNeeded):
             if consent_template_func:
                 page = consent_template_func(request, outcome.data)
@@ -175,7 +178,11 @@ def _create_authorize_consent_handler(
             return _response(NOT_SIGNED_IN)
         response = await in_transaction(
             transaction,
-            lambda: authorization_endpoint.handle_consent(form, subject),
+            lambda: authorization_endpoint.handle_consent(
+                form,
+                subject,
+                auth_time=signed_in_at(getattr(request.state, "neozen_session", None)),
+            ),
         )
         match authorize_outcome(response):
             case str(url):

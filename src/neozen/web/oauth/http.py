@@ -15,6 +15,7 @@ import typing
 from collections.abc import Callable, Collection
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from neozen.core.oauth.exceptions import TokenError, TokenInvalidClientError
 from neozen.web.auth.responses import unauthorized_body
@@ -242,7 +243,9 @@ async def revocation_reply(
 
 @dataclass(frozen=True)
 class LoginNeeded:
-    """Send the visitor to sign in, then back to the authorization request."""
+    """Send the visitor to sign in, then back with ``params``."""
+
+    params: dict[str, typing.Any]
 
 
 @dataclass(frozen=True)
@@ -259,7 +262,7 @@ type AuthorizeOutcome = str | LoginNeeded | ConsentNeeded | HttpReply
 def authorize_outcome(response: AuthorizationResponse) -> AuthorizeOutcome:
     """What an adapter does with the authorization endpoint's answer."""
     if response.requires_login:
-        return LoginNeeded()
+        return LoginNeeded(response.login_params)
     if response.requires_consent and response.consent_data is not None:
         return ConsentNeeded(response.consent_data)
     if url := response.get_redirect_url():
@@ -297,6 +300,16 @@ async def current_subject(
 
 NOT_SIGNED_IN = HttpReply(401, unauthorized_body())
 
+
+def signed_in_at(session: typing.Any) -> datetime | None:
+    """When the request's NeoZen session signed in, if it has one.
+
+    A sign-in starts a new session (`login_user`), so its creation is the
+    sign-in: the authorization endpoint's `auth_time`.
+    """
+    return None if session is None else session.created_at
+
+
 # The field that makes a POST to the authorization endpoint a consent form;
 # without it, the POST is an authorization request (OIDC Core §3.1.2.1).
 CONSENT_TOKEN = "consent_token"
@@ -329,5 +342,6 @@ __all__ = [
     "oauth_endpoints",
     "one_value_each",
     "revocation_reply",
+    "signed_in_at",
     "token_reply",
 ]

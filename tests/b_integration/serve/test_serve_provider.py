@@ -7,6 +7,7 @@ import hashlib
 import html
 import re
 import secrets
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
@@ -331,3 +332,40 @@ def test_next_cannot_leave_the_site(tmp_path: Path) -> None:
         reply = _sign_in(http, PASSWORD, "//evil.test/x")
 
     assert reply.headers["location"] == "/"
+
+
+def test_prompt_login_asks_a_signed_in_user_again(tmp_path: Path) -> None:
+    provider = Provider(tmp_path)
+    verifier, challenge = _pkce()
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        first = _sign_in(http, PASSWORD)
+        authorize = _authorize_url(provider, challenge) + "&prompt=login"
+        to_signin = http.get(authorize, follow_redirects=False)
+        next_url = parse_qs(urlsplit(to_signin.headers["location"]).query)["next"][0]
+        skipped = http.get(next_url, follow_redirects=False)  # not signing in
+        before = int(time.time())
+        back = _sign_in(http, PASSWORD, next_url)
+        consent = http.get(back.headers["location"])
+        approved = http.post(
+            "/oauth/authorize",
+            data={**_hidden(consent.text), "approved": "true"},
+            follow_redirects=False,
+        )
+        code = parse_qs(urlsplit(approved.headers["location"]).query)["code"][0]
+        tokens = http.post(
+            "/oauth/token",
+            data={
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": REDIRECT_URI,
+                "code_verifier": verifier,
+                "client_id": provider.client_id,
+                "client_secret": provider.client_secret,
+            },
+        ).json()
+
+    assert first.headers["location"] == "/"
+    assert to_signin.headers["location"].startswith("/signin")
+    assert skipped.headers["location"].startswith("/signin")
+    claims = jwt.decode(tokens["id_token"], options={"verify_signature": False})
+    assert claims["auth_time"] >= before

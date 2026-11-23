@@ -41,6 +41,8 @@ from neozen.core.oauth.services import OAuthTokenService
 from neozen.web.oauth.utils import authenticate_client, parse_request
 
 if typing.TYPE_CHECKING:
+    from datetime import datetime
+
     from neozen.core.oidc.claims import ClaimsProvider
     from neozen.core.oidc.id_token import IDTokenGenerator
 
@@ -272,6 +274,7 @@ class TokenEndpoint[
             client_id=client.client_id,
             scope=token_pair.scope,
             nonce=auth_code.nonce,
+            auth_time=auth_code.auth_time,
         )
 
         return TokenResponse(
@@ -411,6 +414,7 @@ class TokenEndpoint[
         client_id: str,
         scope: str | None,
         nonce: str | None = None,
+        auth_time: datetime | None = None,
     ) -> str | None:
         """Generate an ID token if openid scope is present and OIDC is configured.
 
@@ -443,6 +447,7 @@ class TokenEndpoint[
             scopes=scopes,
             claims=claims_dict,
             nonce=nonce,
+            auth_time=auth_time,
         )
 
     def _parse_authorization_code_request(

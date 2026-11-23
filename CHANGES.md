@@ -6,8 +6,11 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `auth_time` to `oauth_authorization_codes`. An authorization code model of your own needs the column too.
+
 ### Added
 
+- The authorization endpoint honors `prompt=login` and `max_age` (OIDC Core §3.1.2.1), which it refused: the user is sent to sign in again, and back with a mark signed over the request, so that a sign-in after it satisfies the request and only that one. The authorization code keeps when the user signed in, and the ID token issued for it carries it as `auth_time`. The adapters read the time from NeoZen's session; `handle_authorization_request` and `handle_consent` take it as `auth_time=`, and without it `prompt=login` and `max_age` are still refused (`login_required`)
 - `OIDCProvider` in `neozen.core.oauth_client`: sign in through any OpenID Connect provider (Keycloak, Entra ID, Okta, ProConnect, `neozen serve`…). `await OIDCProvider.discover(issuer, client_id, client_secret, http_client=...)` reads the discovery document, refusing one that names another issuer. Each sign-in sends a nonce, and the ID token is verified: its signature against the provider's keys (fetched again once for an unknown key id, when the provider rotates them; RS256, ES256 and PS256 only), its issuer, audience, `azp`, expiry and nonce. UserInfo, as JSON or a signed JWT, must name the same subject; its claims are added to the ID token's, and all of them are in `OAuthUserInfo.raw_data`. `email_verified` is taken from the claims, or from `trust_email=True` for a provider that verifies every email. The `oauth-client` extra now installs `pyjwt[crypto]`
 - `neozen serve`: sign-out, on a page of its own (`/signout`) and through RP-initiated logout (`/oauth/end_session`, listed in the discovery document as `end_session_endpoint`). A client's request with an `id_token_hint` issued to the signed-in user signs them out and redirects to its `post_logout_redirect_uri` (one of its redirect URIs), with its `state`; any other request asks the user first. Signing out ends the user's NeoZen session, so the cookie stops working even if copied
 - `neozen serve`: back-channel logout. When a user signs out (on `/signout`, or from an app through RP-initiated logout), each client they granted access that registered a `backchannel_logout_uri` is sent a logout token, after the response; a delivery that fails is logged. The discovery document says `backchannel_logout_supported`. A session revoked from the console, a password change or a deactivation send none yet
@@ -22,11 +25,13 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 - `EndSessionEndpoint` is generic over the client model, as the OAuth endpoints are: it type-checks with NeoZen's SQL client service
 - The authorization endpoint refuses a `request` or `request_uri` parameter with `request_not_supported` or `request_uri_not_supported` (OIDC Core §6): it ignored them, so a client that put its `state` and `nonce` in a request object got neither back
-- An adapter's default `login_redirect`, and `neozen serve`'s, build the `next` URL from the authorization request's parameters, not the request's query string
+- An adapter's default `login_redirect`, and `neozen serve`'s, build the `next` URL from the authorization request's parameters, not the request's query string. A `login_redirect` of your own is given the parameters to come back with, which may add `login_after` to the request's (`AuthorizationResponse.login_params`, `LoginNeeded.params`)
+- `OAuthAuthorizationCodeModel` has `auth_time` (a `datetime`, or None)
 
 ### Fixed
 
 - `neozen serve`: UserInfo answered `201 Created` instead of `200 OK`
+- `IDTokenGenerator.generate` read a naive `auth_time`, as SQLite gives a stored time back, as local time: it is UTC
 - The authorization endpoint accepts a POSTed authorization request, as OIDC Core §3.1.2.1 requires, on the three adapters and in `neozen serve`: a POST without a `consent_token` was taken for a consent form and refused (401). The consent form is still told apart by its token
 - The client credentials grant asked without a `scope` answered 500 on SQL storage (it stored the missing scope as NULL); the token now has no scope, as RFC 6749 §3.3 allows
 

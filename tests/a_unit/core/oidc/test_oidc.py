@@ -278,6 +278,23 @@ class TestIDTokenGenerator:
         assert claims["auth_time"] == int(auth_time.timestamp())
 
     @pytest.mark.anyio
+    async def test_a_naive_auth_time_is_utc(
+        self,
+        id_token_generator: IDTokenGenerator,
+        id_token_verifier: IDTokenVerifier,
+    ) -> None:
+        """As SQLite gives a stored time back, whatever the local time zone."""
+        aware = datetime(2026, 4, 10, 12, 0, tzinfo=UTC)
+        token = await id_token_generator.generate(
+            subject_id="user_1",
+            client_id="client_1",
+            scopes=["openid"],
+            auth_time=aware.replace(tzinfo=None),
+        )
+        claims = await id_token_verifier.verify(token, audience="client_1")
+        assert claims["auth_time"] == int(aware.timestamp())
+
+    @pytest.mark.anyio
     async def test_generate_with_extra_claims(
         self,
         id_token_generator: IDTokenGenerator,

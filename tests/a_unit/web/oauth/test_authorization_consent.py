@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pwdlib import PasswordHash
@@ -57,6 +57,7 @@ class AuthCode:
     code_challenge: str | None
     code_challenge_method: str | None
     nonce: str | None = None
+    auth_time: datetime | None = None
     used_at: datetime | None = None
 
 
@@ -454,12 +455,23 @@ async def test_a_request_object_is_refused_rather_than_ignored(
     assert (response.error, response.redirect_uri) == (error, REGISTERED_URI)
 
 
+async def _grant(endpoint: AuthorizationEndpoint) -> None:
+    """Alice already gave the app `openid`: no consent page in the way."""
+    await endpoint.grant_repository.create(
+        client_id="app",
+        subject_id="alice",
+        granted_at=datetime.now(UTC),
+        scope="openid",
+    )
+
+
 @pytest.mark.anyio
 class TestPrompt:
     @pytest.mark.parametrize("params", [{"prompt": "login"}, {"max_age": "60"}])
-    async def test_reauthentication_is_refused_rather_than_ignored(
+    async def test_without_the_sign_in_time_reauthentication_is_refused(
         self, codes: MockStorage[AuthCode], params: dict[str, str]
     ) -> None:
+        """Not ignored: the client would take the old sign-in for a new one."""
         endpoint = _endpoint(Client("app"), codes)
         response = await endpoint.handle_authorization_request(
             _authorize(**params), User()
@@ -467,17 +479,132 @@ class TestPrompt:
         assert response.error == "login_required"
 
     @pytest.mark.parametrize("params", [{"prompt": "login"}, {"max_age": "60"}])
-    async def test_an_anonymous_visitor_is_not_sent_to_a_wasted_sign_in(
+    async def test_a_sign_in_after_the_request_satisfies_it(
         self, codes: MockStorage[AuthCode], params: dict[str, str]
     ) -> None:
-        """Back from signing in with the same query, they'd be refused anyway."""
+        endpoint = _endpoint(Client("app"), codes)
+        await _grant(endpoint)
+        long_ago = datetime.now(UTC) - timedelta(hours=1)
+
+        to_sign_in = await endpoint.handle_authorization_request(
+            _authorize(**params), User(), auth_time=long_ago
+        )
+        back = to_sign_in.login_params
+        signed_in_at = datetime.now(UTC)
+        issued = await endpoint.handle_authorization_request(
+            back, User(), auth_time=signed_in_at
+        )
+
+        assert to_sign_in.requires_login
+        assert back == {**_authorize(**params), "login_after": back["login_after"]}
+        assert issued.code
+        assert (await codes.get_many_by())[0].auth_time == signed_in_at
+
+    async def test_an_anonymous_visitor_signs_in_and_comes_back(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        await _grant(endpoint)
+
+        to_sign_in = await endpoint.handle_authorization_request(
+            _authorize(prompt="login"), None
+        )
+        issued = await endpoint.handle_authorization_request(
+            to_sign_in.login_params, User(), auth_time=datetime.now(UTC)
+        )
+
+        assert to_sign_in.requires_login
+        assert issued.code
+
+    async def test_a_recent_enough_sign_in_satisfies_max_age(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        await _grant(endpoint)
+        a_minute_ago = datetime.now(UTC) - timedelta(minutes=1)
+
+        recent = await endpoint.handle_authorization_request(
+            _authorize(max_age="120"), User(), auth_time=a_minute_ago
+        )
+        too_old = await endpoint.handle_authorization_request(
+            _authorize(max_age="30"), User(), auth_time=a_minute_ago
+        )
+        login = await endpoint.handle_authorization_request(
+            _authorize(prompt="login"), User(), auth_time=a_minute_ago
+        )
+
+        assert recent.code
+        assert too_old.requires_login
+        assert login.requires_login
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            pytest.param({"state": "another"}, id="another request"),
+            pytest.param({"login_after": "1.0"}, id="a forged mark"),
+            pytest.param({"login_after": None}, id="no mark"),
+        ],
+    )
+    async def test_the_mark_only_serves_its_own_request(
+        self, codes: MockStorage[AuthCode], change: dict[str, str | None]
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        await _grant(endpoint)
+        to_sign_in = await endpoint.handle_authorization_request(
+            _authorize(prompt="login"), User(), auth_time=datetime.now(UTC)
+        )
+        params = {**to_sign_in.login_params, **change}
+        tampered = {k: v for k, v in params.items() if v is not None}
+
+        again = await endpoint.handle_authorization_request(
+            tampered, User(), auth_time=datetime.now(UTC) + timedelta(seconds=1)
+        )
+
+        assert again.requires_login
+
+    async def test_a_sign_in_before_the_mark_does_not_satisfy_it(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
+        """The old session, coming back without signing in."""
+        endpoint = _endpoint(Client("app"), codes)
+        await _grant(endpoint)
+        before = datetime.now(UTC) - timedelta(seconds=5)
+        to_sign_in = await endpoint.handle_authorization_request(
+            _authorize(prompt="login"), User(), auth_time=before
+        )
+
+        again = await endpoint.handle_authorization_request(
+            to_sign_in.login_params, User(), auth_time=before
+        )
+
+        assert again.requires_login
+
+    async def test_prompt_none_with_too_old_a_sign_in(
+        self, codes: MockStorage[AuthCode]
+    ) -> None:
         endpoint = _endpoint(Client("app"), codes)
         response = await endpoint.handle_authorization_request(
-            _authorize(**params), None
+            _authorize(prompt="none", max_age="0"),
+            User(),
+            auth_time=datetime.now(UTC) - timedelta(minutes=1),
         )
-        assert not response.requires_login
-        assert response.error == "login_required"
-        assert response.redirect_uri == REGISTERED_URI
+        assert (response.error, response.redirect_uri) == (
+            "login_required",
+            REGISTERED_URI,
+        )
+
+    @pytest.mark.parametrize("max_age", ["-1", "soon", "1.5"])
+    async def test_a_bad_max_age_goes_back_to_the_client(
+        self, codes: MockStorage[AuthCode], max_age: str
+    ) -> None:
+        endpoint = _endpoint(Client("app"), codes)
+        response = await endpoint.handle_authorization_request(
+            _authorize(max_age=max_age), User(), auth_time=datetime.now(UTC)
+        )
+        assert (response.error, response.redirect_uri) == (
+            "invalid_request",
+            REGISTERED_URI,
+        )
 
     async def test_none_cannot_be_combined(self, codes: MockStorage[AuthCode]) -> None:
         endpoint = _endpoint(Client("app"), codes)

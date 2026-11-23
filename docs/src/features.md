@@ -26,7 +26,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 ## Identity Provider
 
 - **OAuth 2.1 server**: authorization code with PKCE, refresh token and client credentials grants; revocation and introspection; opaque or JWT access tokens
-- **OpenID Connect 1.0 provider** (experimental): ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration; `prompt=login` and `max_age` are refused, not honored ([guide](guides/oidc.md))
+- **OpenID Connect 1.0 provider** (experimental): ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration, `prompt=login` and `max_age` ([guide](guides/oidc.md))
 - **SCIM 2.0 server** (experimental): User and Group resources, with filters, PATCH and discovery, as handlers your app mounts, and a SQL adapter for users ([guide](guides/scim.md))
 - **LDAP backend** (experimental): a read-only LDAP or Active Directory subject store, with bind authentication; no pooling or group lookups ([guide](guides/ldap.md))
 
