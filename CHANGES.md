@@ -21,10 +21,13 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 ### Changed
 
 - `EndSessionEndpoint` is generic over the client model, as the OAuth endpoints are: it type-checks with NeoZen's SQL client service
+- The authorization endpoint refuses a `request` or `request_uri` parameter with `request_not_supported` or `request_uri_not_supported` (OIDC Core §6): it ignored them, so a client that put its `state` and `nonce` in a request object got neither back
+- An adapter's default `login_redirect`, and `neozen serve`'s, build the `next` URL from the authorization request's parameters, not the request's query string
 
 ### Fixed
 
 - `neozen serve`: UserInfo answered `201 Created` instead of `200 OK`
+- The authorization endpoint accepts a POSTed authorization request, as OIDC Core §3.1.2.1 requires, on the three adapters and in `neozen serve`: a POST without a `consent_token` was taken for a consent form and refused (401). The consent form is still told apart by its token
 - The client credentials grant asked without a `scope` answered 500 on SQL storage (it stored the missing scope as NULL); the token now has no scope, as RFC 6749 §3.3 allows
 
 ## [0.11.0] - 2026-11-20

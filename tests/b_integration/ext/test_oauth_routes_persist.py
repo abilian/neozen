@@ -547,6 +547,42 @@ async def test_the_authorization_code_flow(framework: str, engine: AsyncEngine) 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("framework", FRAMEWORKS)
+async def test_an_authorization_request_may_be_posted(
+    framework: str, engine: AsyncEngine
+) -> None:
+    """OIDC Core §3.1.2.1: GET and POST; only a consent form carries a token."""
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    await _subject(factory)
+    async with factory() as session:
+        client, _ = await OAuthClientService(
+            OAuthClientRepository(session=session), PasswordHash.recommended()
+        ).create_client(
+            "app",
+            ["https://app.example/cb"],
+            allowed_scopes=["openid"],
+            allowed_grant_types=["authorization_code"],
+            require_pkce=False,
+        )
+        await session.commit()
+    request = {
+        "response_type": "code",
+        "client_id": client.client_id,
+        "redirect_uri": "https://app.example/cb",
+        "scope": "openid",
+    }
+
+    async with _http(framework, _app(framework, factory)) as http:
+        to_login = await http.post("/oauth/authorize", data=request)
+    async with _http(framework, _app(framework, factory, signed_in="alice")) as http:
+        consent = await http.post("/oauth/authorize", data=request)
+
+    next_url = parse_qs(urlsplit(to_login.headers["location"]).query)["next"][0]
+    assert parse_qs(urlsplit(next_url).query)["client_id"] == [client.client_id]
+    assert consent.json()["consent_data"]["consent_token"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("framework", FRAMEWORKS)
 async def test_a_revocation_answers_an_empty_body(
     framework: str, engine: AsyncEngine
 ) -> None:

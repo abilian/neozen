@@ -61,6 +61,10 @@ class AuthorizationRequest(BaseModel):
     # signed in, which NeoZen doesn't get: they are refused, not ignored.
     prompt: str | None = None
     max_age: str | None = None
+    # Request objects (OIDC Core §6) aren't supported: refused, since the
+    # parameters inside them (state, nonce) would be dropped unseen.
+    request: str | None = None
+    request_uri: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -378,6 +382,15 @@ class AuthorizationEndpoint[
         Returns:
             Error response if validation fails, None if valid.
         """
+        for param in ("request", "request_uri"):
+            if getattr(request, param) is not None:
+                return self._error_response(
+                    redirect_uri,
+                    request.state,
+                    f"{param}_not_supported",
+                    f"The {param} parameter is not supported.",
+                )
+
         # Validate response_type
         if request.response_type != "code":
             return self._error_response(
@@ -407,38 +420,31 @@ class AuthorizationEndpoint[
                 "Client is not authorized for authorization_code grant.",
             )
 
-        # PKCE: always for public clients (S256 only). A confidential client
-        # may skip it when the endpoint, or the client itself, does not
-        # require it.
+        if problem := self._pkce_problem(client, request):
+            return self._error_response(
+                redirect_uri, request.state, "invalid_request", problem
+            )
+
+        return None
+
+    def _pkce_problem(self, client: OC, request: AuthorizationRequest) -> str | None:
+        """What is wrong with the request's PKCE parameters, if anything.
+
+        PKCE: always for public clients (S256 only). A confidential client
+        may skip it when the endpoint, or the client itself, does not
+        require it.
+        """
         if request.code_challenge is not None and not _CODE_CHALLENGE.fullmatch(
             request.code_challenge
         ):
-            return self._error_response(
-                redirect_uri, request.state, "invalid_request", "Bad code_challenge."
-            )
+            return "Bad code_challenge."
         if request.code_challenge_method not in ("S256", "plain"):
-            return self._error_response(
-                redirect_uri,
-                request.state,
-                "invalid_request",
-                "Unsupported code_challenge_method.",
-            )
+            return "Unsupported code_challenge_method."
         if request.code_challenge is None:
             if client.is_public_client() or (self.require_pkce and client.require_pkce):
-                return self._error_response(
-                    redirect_uri,
-                    request.state,
-                    "invalid_request",
-                    "code_challenge is required.",
-                )
+                return "code_challenge is required."
         elif client.is_public_client() and request.code_challenge_method != "S256":
-            return self._error_response(
-                redirect_uri,
-                request.state,
-                "invalid_request",
-                "Public clients must use S256 code_challenge_method.",
-            )
-
+            return "Public clients must use S256 code_challenge_method."
         return None
 
     async def _handle_grant_check(

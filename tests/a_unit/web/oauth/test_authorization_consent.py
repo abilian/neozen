@@ -435,6 +435,26 @@ def _authorize(**params: str) -> dict[str, str]:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("param", "error"),
+    [
+        ("request", "request_not_supported"),
+        ("request_uri", "request_uri_not_supported"),
+    ],
+)
+async def test_a_request_object_is_refused_rather_than_ignored(
+    codes: MockStorage[AuthCode], param: str, error: str
+) -> None:
+    """Its parameters (state, nonce) would otherwise be dropped unseen."""
+    endpoint = _endpoint(Client("app"), codes)
+    response = await endpoint.handle_authorization_request(
+        _authorize(**{param: "eyJhbGciOiJub25lIn0.e30."}), User()
+    )
+
+    assert (response.error, response.redirect_uri) == (error, REGISTERED_URI)
+
+
+@pytest.mark.anyio
 class TestPrompt:
     @pytest.mark.parametrize("params", [{"prompt": "login"}, {"max_age": "60"}])
     async def test_reauthentication_is_refused_rather_than_ignored(

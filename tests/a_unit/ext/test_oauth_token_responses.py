@@ -142,19 +142,22 @@ class _NeedsLogin:
 def test_litestar_awaits_an_async_subject_getter() -> None:
     """A coroutine is truthy: it must not pass for a signed-in subject."""
     from neozen.ext.litestar.oauth import (  # noqa: PLC0415
-        _create_authorize_handler as litestar_authorize,
+        _authorization_answer,
+        _create_authorize_handler,
         _next_login_redirect,
     )
 
     async def nobody(request: object) -> None:
         return None
 
-    handler = litestar_authorize(
-        cast("Any", _NeedsLogin()),
-        nobody,
-        _next_login_redirect("/login"),
-        None,
-        nullcontext,
+    handler = _create_authorize_handler(
+        _authorization_answer(
+            cast("Any", _NeedsLogin()),
+            nobody,
+            _next_login_redirect("/login"),
+            None,
+            nullcontext,
+        )
     )
     app = Litestar(route_handlers=[handler])
     with LitestarClient(app) as client:

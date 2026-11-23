@@ -297,6 +297,10 @@ async def current_subject(
 
 NOT_SIGNED_IN = HttpReply(401, unauthorized_body())
 
+# The field that makes a POST to the authorization endpoint a consent form;
+# without it, the POST is an authorization request (OIDC Core §3.1.2.1).
+CONSENT_TOKEN = "consent_token"
+
 # The page carries a token that grants access (RFC 9700 §4.16: no clickjacking).
 CONSENT_PAGE_HEADERS = {
     **NO_STORE_HEADERS,
@@ -307,6 +311,7 @@ CONSENT_PAGE_HEADERS = {
 
 __all__ = [
     "CONSENT_PAGE_HEADERS",
+    "CONSENT_TOKEN",
     "NOT_SIGNED_IN",
     "AuthorizeOutcome",
     "ConsentNeeded",

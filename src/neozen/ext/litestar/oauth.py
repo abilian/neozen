@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import typing
 from collections.abc import Collection
+from urllib.parse import urlencode
 
 from litestar import Request, Response, Router, get, post
 from litestar.response import Redirect
@@ -38,6 +39,7 @@ from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.oauth import AuthorizationEndpoint, parse_basic_auth
 from neozen.web.oauth.http import (
     CONSENT_PAGE_HEADERS,
+    CONSENT_TOKEN,
     NOT_SIGNED_IN,
     ConsentNeeded,
     FormReply,
@@ -99,28 +101,29 @@ def _next_login_redirect(login_url: str) -> LoginRedirect:
     """Default: redirect to `login_url`, with a `next` back to this request."""
 
     def redirect(request: Request, params: dict[str, typing.Any]) -> Response:
+        # From the parameters, not the query: a POSTed request has none.
         return Redirect(
-            path=login_url_with_next(login_url, request.url.path, request.url.query)
+            path=login_url_with_next(login_url, request.url.path, urlencode(params))
         )
 
     return redirect
 
 
-def _create_authorize_handler(
+type Answer = typing.Callable[
+    [Request, dict[str, typing.Any]], typing.Awaitable[Response]
+]
+
+
+def _authorization_answer(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: SubjectGetter | None,
     login_redirect: LoginRedirect,
     consent_template_func: typing.Callable[[Request, typing.Any], Response] | None,
     transaction: Transaction,
-) -> typing.Callable:
-    """Create the authorization endpoint GET handler."""
+) -> Answer:
+    """The answer to an authorization request, GET or POST."""
 
-    @get("/authorize")
-    async def authorize_handler(request: Request) -> Response:
-        """OAuth 2.1 Authorization Endpoint."""
-        payload = one_value_each(request.query_params.multi_items())
-        if isinstance(payload, HttpReply):
-            return _response(payload)
+    async def answer(request: Request, payload: dict[str, typing.Any]) -> Response:
         subject = await current_subject(get_current_subject, request)
         response = await in_transaction(
             transaction,
@@ -141,6 +144,20 @@ def _create_authorize_handler(
             return Redirect(path=outcome)
         return _response(outcome)
 
+    return answer
+
+
+def _create_authorize_handler(answer: Answer) -> typing.Callable:
+    """Create the authorization endpoint GET handler."""
+
+    @get("/authorize")
+    async def authorize_handler(request: Request) -> Response:
+        """OAuth 2.1 Authorization Endpoint."""
+        payload = one_value_each(request.query_params.multi_items())
+        if isinstance(payload, HttpReply):
+            return _response(payload)
+        return await answer(request, payload)
+
     return authorize_handler
 
 
@@ -148,18 +165,21 @@ def _create_authorize_consent_handler(
     authorization_endpoint: AuthorizationEndpoint,
     get_current_subject: SubjectGetter | None,
     transaction: Transaction,
+    answer: Answer,
 ) -> typing.Callable:
-    """Create the authorization consent POST handler."""
+    """Create the authorization POST handler: a request, or the consent form."""
 
-    @post("/authorize", exclude_from_csrf=True)
+    @post("/authorize", status_code=200, exclude_from_csrf=True)
     async def authorize_consent_handler(request: Request) -> Response:
         """Handle consent form submission (CSRF-checked by its consent_token)."""
-        subject = await current_subject(get_current_subject, request)
-        if not subject:
-            return _response(NOT_SIGNED_IN)
         form = one_value_each((await request.form()).multi_items())
         if isinstance(form, HttpReply):
             return _response(form)
+        if CONSENT_TOKEN not in form:  # an authorization request, POSTed
+            return await answer(request, form)
+        subject = await current_subject(get_current_subject, request)
+        if not subject:
+            return _response(NOT_SIGNED_IN)
         response = await in_transaction(
             transaction,
             lambda: authorization_endpoint.handle_consent(form, subject),
@@ -242,16 +262,17 @@ def create_oauth_router[
 
     # Add authorization handlers if provided
     if authorization_endpoint:
+        answer = _authorization_answer(
+            authorization_endpoint,
+            get_current_subject,
+            login_redirect or _next_login_redirect(login_url),
+            consent_template_func,
+            transaction,
+        )
         route_handlers.extend([
-            _create_authorize_handler(
-                authorization_endpoint,
-                get_current_subject,
-                login_redirect or _next_login_redirect(login_url),
-                consent_template_func,
-                transaction,
-            ),
+            _create_authorize_handler(answer),
             _create_authorize_consent_handler(
-                authorization_endpoint, get_current_subject, transaction
+                authorization_endpoint, get_current_subject, transaction, answer
             ),
         ])
 

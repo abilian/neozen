@@ -9,7 +9,7 @@ import re
 import secrets
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import httpx
 import jwt
@@ -98,6 +98,15 @@ def _authorize_url(provider: Provider, challenge: str) -> str:
     })
 
 
+def _same_request(url: str, other: str) -> bool:
+    """The same path and parameters, in any order."""
+    (path, _, query), (other_path, _, other_query) = (
+        url.partition("?"),
+        other.partition("?"),
+    )
+    return (path, parse_qs(query)) == (other_path, parse_qs(other_query))
+
+
 def _sign_in(http: TestClient, password: str, next_url: str = "/") -> httpx.Response:
     page = http.get("/signin", params={"next": next_url})
     return http.post(
@@ -123,7 +132,7 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
             data={**form, "email": "alice@example.com", "password": PASSWORD},
             follow_redirects=False,
         )
-        assert signed_in.headers["location"] == authorize
+        assert _same_request(signed_in.headers["location"], authorize)
 
         # The consent page, then the code.
         consent = http.get(authorize)
@@ -171,6 +180,25 @@ def test_a_client_app_signs_a_user_in_through_neozen_serve(tmp_path: Path) -> No
     assert (got.status_code, posted.status_code) == (200, 200)
     assert posted.json() == userinfo
     assert posted.headers["cache-control"] == "no-store"
+
+
+def test_a_posted_authorization_request_comes_back_after_signing_in(
+    tmp_path: Path,
+) -> None:
+    provider = Provider(tmp_path)
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        authorize = _authorize_url(provider, _pkce()[1])
+        path, _, query = authorize.partition("?")
+        posted = http.post(path, data=dict(parse_qsl(query)), follow_redirects=False)
+        back = _sign_in(
+            http, PASSWORD, _hidden(http.get(posted.headers["location"]).text)["next"]
+        )
+        consent = http.get(back.headers["location"])
+        posted_again = http.post(path, data=dict(parse_qsl(query)))
+
+    assert _same_request(back.headers["location"], authorize)
+    assert (consent.status_code, posted_again.status_code) == (200, 200)
+    assert "consent_token" in posted_again.text
 
 
 @pytest.mark.parametrize("password", ["wrong", PASSWORD])

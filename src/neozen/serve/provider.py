@@ -122,9 +122,12 @@ def _end_user_sessions(request: Request) -> SessionServiceFactory:
     return SessionServiceFactory(state.session_factory, state.config.secret_key)
 
 
-def _to_signin(request: Request, _params: dict[str, Any]) -> Response:
-    """To the sign-in page and back, under the console's base path."""
-    back = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+def _to_signin(request: Request, params: dict[str, Any]) -> Response:
+    """To the sign-in page and back, under the console's base path.
+
+    Back with the request's parameters as a query, even a POSTed one's.
+    """
+    back = f"{request.url.path}?{urlencode(params)}"
     return redirect(request, "/signin?" + urlencode({"next": back}))
 
 
