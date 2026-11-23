@@ -16,6 +16,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - SCIM PATCH (RFC 7644 §3.5.2): `SCIMUserService.patch_user` and `UsersEndpoint.patch`, with `add`, `replace` and `remove` on attributes and sub-attributes, as Entra ID and Okta send to deactivate a user. `neozen.core.scim.patch.apply_patch` works on any resource's JSON form
 - `SCIMSubjectAdapter` in `neozen.storage.sqlalchemy.scim`: SCIM users on NeoZen's subjects, for an application that mounts the SCIM handlers itself
 - `OAuthProvider.user_info(tokens, state=...)`, which `OAuthClientService.handle_callback` calls: by default the UserInfo request it made before; a provider of your own overrides it to check the tokens
+- `neozen db purge [--older-than 7d]`, and `purge_expired(session, before)` in `neozen.storage.sqlalchemy.purge`: delete the sessions, OAuth codes and tokens, OAuth sign-in states, WebAuthn challenges, sign-in links, email codes, reset, verification and email change links that expired before then. Nothing deleted them, so these tables only grew
 
 ### Changed
 

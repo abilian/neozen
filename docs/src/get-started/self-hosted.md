@@ -234,6 +234,17 @@ A database migrated by NeoZen 0.9 has its revision in `alembic_version`. The fir
 
 The migrations automatically translate async-driver URLs (`postgresql+asyncpg://`, `sqlite+aiosqlite://`) to their sync equivalents, so the same `NEOZEN_DATABASE_URL` works for both the running application and the migration tooling.
 
+### Expired rows
+
+Sessions, OAuth codes and tokens, sign-in links, email codes and reset links stay in the database after they expire. Delete them on a schedule, daily for instance:
+
+```bash
+docker compose exec neozen neozen db purge                  # expired over 7 days ago
+docker compose exec neozen neozen db purge --older-than 1d
+```
+
+A refresh token without an expiry stays, and so do expired role assignments and invitations, which the admin console shows. The sign-in rate limiter cleans up its own rows.
+
 ---
 
 ## Configuration reference

@@ -542,8 +542,9 @@ def _add_db_command(subparsers: _Subparsers) -> None:
     """Database schema command."""
     db_parser = subparsers.add_parser(
         "db",
-        help="Migrate NeoZen's database schema",
-        description="Run NeoZen's migrations, in a database it may share.",
+        help="NeoZen's database: migrations, purging expired rows",
+        description="Run NeoZen's migrations, in a database it may share, "
+        "and delete the rows that expired.",
     )
     db_subparsers = db_parser.add_subparsers(dest="subcommand", title="subcommands")
     db_upgrade = db_subparsers.add_parser(
@@ -559,6 +560,17 @@ def _add_db_command(subparsers: _Subparsers) -> None:
         ),
     )
     db_upgrade.set_defaults(func=db.upgrade)
+    db_purge = db_subparsers.add_parser(
+        "purge",
+        help="Delete the sessions, tokens and codes that expired a while ago",
+    )
+    db_purge.add_argument(
+        "--older-than",
+        default="7d",
+        type=db.duration,
+        help="How long ago they expired: 30m, 12h, 7d, 2w (default: 7d)",
+    )
+    db_purge.set_defaults(func=db.purge)
 
 
 def _add_serve_command(subparsers: _Subparsers) -> None:

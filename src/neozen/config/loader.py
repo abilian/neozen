@@ -45,6 +45,10 @@ DURATION_PATTERN = re.compile(r"^(\d+)(s|m|h|d|w)$", re.IGNORECASE)
 ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::([^}]*))?\}")
 
 
+@typing.overload
+def parse_duration(value: str | int) -> timedelta: ...
+@typing.overload
+def parse_duration(value: None) -> None: ...
 def parse_duration(value: str | int | None) -> timedelta | None:
     """Parse a duration string into a timedelta.
 
