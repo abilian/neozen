@@ -24,7 +24,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Add the column if it is missing (the baseline creates it)."""
+    """Add the column, unless it is there already."""
     table = "oauth_authorization_codes"
     columns = {c["name"] for c in sa.inspect(op.get_bind()).get_columns(table)}
     if "auth_time" not in columns:
