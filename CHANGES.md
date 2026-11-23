@@ -20,6 +20,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `SCIMSubjectAdapter` in `neozen.storage.sqlalchemy.scim`: SCIM users on NeoZen's subjects, for an application that mounts the SCIM handlers itself
 - `OAuthProvider.user_info(tokens, state=...)`, which `OAuthClientService.handle_callback` calls: by default the UserInfo request it made before; a provider of your own overrides it to check the tokens
 - `neozen db purge [--older-than 7d]`, and `purge_expired(session, before)` in `neozen.storage.sqlalchemy.purge`: delete the sessions, OAuth codes and tokens, OAuth sign-in states, WebAuthn challenges, sign-in links, email codes, reset, verification and email change links that expired before then. Nothing deleted them, so these tables only grew
+- Documentation: a FastAPI guide, on the Starlette adapter, and a migration guide from FastAPI Users
 
 ### Changed
 

@@ -46,7 +46,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 
 ## Integration
 
-- **Frameworks**: adapters for [Flask](guides/flask.md) (with sign-in and sign-out signals), [Litestar](guides/litestar.md) and Starlette
+- **Frameworks**: adapters for [Flask](guides/flask.md) (with sign-in and sign-out signals), [Litestar](guides/litestar.md) and Starlette (which [FastAPI](guides/fastapi.md) apps use too)
 - **Storage**: SQLAlchemy for everything; Peewee, Tortoise ORM and plain SQL for the generic repository only, not for sessions, OAuth, roles or the admin console ([architecture](developers/storage.md))
 - **Your own model**: factory functions and protocols instead of base classes ([guide](guides/bring-your-own-model.md))
 - **i18n**: catalog-based translations, with English and French built in

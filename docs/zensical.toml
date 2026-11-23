@@ -51,6 +51,8 @@ nav = [
         { "Frameworks" = [
             { "Flask" = "guides/flask.md" },
             { "Litestar" = "guides/litestar.md" },
+            { "FastAPI" = "guides/fastapi.md" },
+            { "From FastAPI Users" = "guides/fastapi-users.md" },
         ]},
         { "Sign-in Factors" = [
             { "Magic Links" = "guides/magic-link.md" },

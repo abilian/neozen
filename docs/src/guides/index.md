@@ -11,6 +11,8 @@ Task-oriented guides: each one adds a capability to your app.
 
 - [Flask](flask.md)
 - [Litestar](litestar.md)
+- [FastAPI](fastapi.md): on the Starlette adapter
+- [From FastAPI Users](fastapi-users.md): copy the accounts, passwords included
 
 ## Sign-in Factors
 
