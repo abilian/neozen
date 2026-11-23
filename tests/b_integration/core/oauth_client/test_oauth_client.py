@@ -13,8 +13,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.oauth_client.exceptions import (
+    OAuthClientError,
     OAuthProviderNotFoundError,
     OAuthStateError,
+)
+from neozen.core.oauth_client.models import (
+    CallbackResult,
+    OAuthTokens,
+    OAuthUserInfo,
 )
 from neozen.core.oauth_client.providers.google import create_google_config
 from neozen.core.oauth_client.service import OAuthClientService
@@ -399,3 +405,51 @@ class TestSocialAccountRepository:
 
         assert len(accounts2) == 1
         assert accounts2[0].provider_user_id == "google-222"
+
+
+def _callback(identity: str, access_token: str) -> CallbackResult:
+    return CallbackResult(
+        tokens=OAuthTokens(access_token=access_token),
+        user_info=OAuthUserInfo(provider_id="google", provider_user_id=identity),
+    )
+
+
+@pytest.fixture
+async def two_identities(
+    oauth_service: OAuthClientService, subject: Subject
+) -> Subject:
+    await oauth_service.link_account(subject.id, _callback("work", "w1"))
+    await oauth_service.link_account(subject.id, _callback("home", "h1"))
+    return subject
+
+
+@pytest.mark.anyio
+class TestTwoIdentitiesAtOneProvider:
+    """A personal and a work account at Google, on one NeoZen account."""
+
+    async def test_signing_in_updates_the_tokens_of_that_identity(
+        self, oauth_service: OAuthClientService, two_identities: Subject
+    ) -> None:
+        await oauth_service.update_tokens(
+            two_identities.id, "google", _callback("home", "h2")
+        )
+
+        accounts = await oauth_service.get_linked_accounts(two_identities.id)
+        tokens = {a.provider_user_id: a.access_token for a in accounts}
+        assert tokens == {"work": "w1", "home": "h2"}
+
+    async def test_unlinking_names_the_identity(
+        self, oauth_service: OAuthClientService, two_identities: Subject
+    ) -> None:
+        with pytest.raises(OAuthClientError, match="provider_user_id"):
+            await oauth_service.unlink_account(two_identities.id, "google")
+        await oauth_service.unlink_account(
+            two_identities.id, "google", provider_user_id="work"
+        )
+        # One is left: it needs no naming. Unlinking it twice is fine.
+        left = await oauth_service.get_linked_accounts(two_identities.id)
+        await oauth_service.unlink_account(two_identities.id, "google")
+        await oauth_service.unlink_account(two_identities.id, "google")
+
+        assert [a.provider_user_id for a in left] == ["home"]
+        assert await oauth_service.get_linked_accounts(two_identities.id) == []

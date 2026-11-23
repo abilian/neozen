@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 from neozen.core.oauth_client.exceptions import (
     OAuthCallbackError,
+    OAuthClientError,
     OAuthProviderNotFoundError,
     OAuthStateError,
     OAuthUserInfoError,
@@ -292,7 +293,7 @@ class OAuthClientService:
         provider_id: str,
         callback_result: CallbackResult,
     ) -> typing.Any:
-        """Update tokens for an existing social account.
+        """Update the tokens of the identity that signed in.
 
         Args:
             subject_id: The subject ID.
@@ -308,6 +309,8 @@ class OAuthClientService:
         social_account = await self.social_account_repository.get_one_by(
             subject_id=subject_id,
             provider_id=provider_id,
+            # An account may have two identities at one provider.
+            provider_user_id=callback_result.user_info.provider_user_id,
         )
 
         token_expires_at = None
@@ -325,22 +328,35 @@ class OAuthClientService:
         self,
         subject_id: str,
         provider_id: str,
+        *,
+        provider_user_id: str | None = None,
     ) -> None:
         """Unlink a social account from a subject.
 
         Args:
             subject_id: The subject ID.
             provider_id: The provider ID to unlink.
+            provider_user_id: Which identity, if the subject has several
+                at this provider.
+
+        Raises:
+            OAuthClientError: There are several, and none is named.
 
         """
-        try:
-            social_account = await self.social_account_repository.get_one_by(
-                subject_id=subject_id,
-                provider_id=provider_id,
+        accounts = [
+            account
+            for account in await self.get_linked_accounts(subject_id)
+            if account.provider_id == provider_id
+            and provider_user_id in {None, account.provider_user_id}
+        ]
+        if len(accounts) > 1:
+            msg = (
+                f"Several {provider_id} identities are linked to this account: "
+                "name one with provider_user_id"
             )
-            await self.social_account_repository.delete(social_account)
-        except DoesNotExist:
-            pass  # Already unlinked
+            raise OAuthClientError(msg)
+        for account in accounts:
+            await self.social_account_repository.delete(account)
 
     async def get_linked_accounts(
         self,

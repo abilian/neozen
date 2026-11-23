@@ -4940,9 +4940,9 @@ service.register_provider_instance(
 | `handle_callback(provider_id, code, state, *, browser_state)` | Check the state belongs to this browser, exchange code for tokens + user info |
 | `get_or_create_subject_id(callback_result)` | The subject this provider identity is linked to, as `(subject_id, False)`, or `(None, True)`. It creates nothing |
 | `link_account(subject_id, callback_result)` | Link the provider identity to a subject |
-| `update_tokens(subject_id, provider_id, callback_result)` | Update stored tokens |
+| `update_tokens(subject_id, provider_id, callback_result)` | Update the stored tokens of the identity that signed in |
 | `refresh_access_token(provider_id, refresh_token)` | Refresh an expired access token |
-| `unlink_account(subject_id, provider_id)` | Remove social account link |
+| `unlink_account(subject_id, provider_id, *, provider_user_id=None)` | Remove the link. With several identities at this provider, name one, or it raises `OAuthClientError` |
 | `get_linked_accounts(subject_id)` | List linked social accounts |
 
 ## Authorization Flow
@@ -5017,15 +5017,14 @@ result = await service.begin_authorization(
 
 # In the callback, before the code of step 3:
 if callback.existing_subject_id is not None:
-    _, is_new = await service.get_or_create_subject_id(callback)
-    linked = await service.get_linked_accounts(callback.existing_subject_id)
-    if not is_new or any(account.provider_id == "google" for account in linked):
-        ...  # linked already, or the account has another Google identity: refuse
-    else:
+    subject_id, is_new = await service.get_or_create_subject_id(callback)
+    if is_new:
         await service.link_account(callback.existing_subject_id, callback)
+    elif subject_id != callback.existing_subject_id:
+        ...  # already linked to another account: refuse
 ```
 
-An account has at most one identity per provider: `update_tokens` and `unlink_account` look it up by provider, and fail if there are two.
+An account may have several identities at one provider: a personal and a work account, say.
 
 ## Token Refresh
 
