@@ -7,6 +7,8 @@ The OAuth client handles social login flows with external providers (Google, Git
 ## OAuthClientService
 
 ```python
+import httpx
+
 from neozen.core.oauth_client.service import OAuthClientService
 from neozen.core.oauth_client.providers.google import (
     GoogleProvider,
@@ -41,10 +43,10 @@ service.register_provider_instance(
 
 | Method | Description |
 |--------|-------------|
-| `begin_authorization(provider_id, redirect_uri)` | Start OAuth flow, returns URL + state |
+| `begin_authorization(provider_id, redirect_uri, *, existing_subject_id=None)` | Start OAuth flow, returns URL + state |
 | `handle_callback(provider_id, code, state, *, browser_state)` | Check the state belongs to this browser, exchange code for tokens + user info |
-| `create_social_account(subject_id, callback_result)` | Link account to subject |
-| `get_or_create_subject_id(callback_result)` | Find existing subject by social account |
+| `get_or_create_subject_id(callback_result)` | The subject this provider identity is linked to, as `(subject_id, False)`, or `(None, True)`. It creates nothing |
+| `link_account(subject_id, callback_result)` | Link the provider identity to a subject |
 | `update_tokens(subject_id, provider_id, callback_result)` | Update stored tokens |
 | `refresh_access_token(provider_id, refresh_token)` | Refresh an expired access token |
 | `unlink_account(subject_id, provider_id)` | Remove social account link |
@@ -55,7 +57,9 @@ service.register_provider_instance(
 ### 1. Begin Authorization
 
 ```python
-result = service.begin_authorization("google", redirect_uri="https://app.com/callback")
+result = await service.begin_authorization(
+    "google", redirect_uri="https://app.com/callback"
+)
 # result.authorization_url -- redirect the user here
 # result.state             -- keep it in this browser's session
 session["oauth_state"] = result.state
@@ -80,13 +84,55 @@ callback = await service.handle_callback(
 subject_id, is_new = await service.get_or_create_subject_id(callback)
 
 if is_new:
-    # Create a new user in your app
+    # Your code: create a user, or refuse (see below)
     subject_id = await create_user(callback.user_info)
-    await service.create_social_account(subject_id, callback)
+    await service.link_account(subject_id, callback)
 else:
     # Update tokens for existing user
     await service.update_tokens(subject_id, "google", callback)
 ```
+
+Once linked, a person is found by `provider_id` and `provider_user_id`, never by email, which may change at the provider.
+
+### Whose Email Is It?
+
+On the first sign-in, an account may already have the email the provider gives. That doesn't make them the same person:
+
+- **`email_verified` is what the provider says.** One that lets people choose their address would open anyone's account.
+- **The account may not be its holder's.** Someone can register another person's address, and wait for them to sign in through the provider. An account whose own email was never verified shouldn't be opened this way.
+
+So open an existing account by email only if you trust the provider for that address, by domain, and both sides are verified:
+
+```python
+def may_open(user_info, account, trusted_domains: set[str]) -> bool:
+    _, _, domain = (user_info.email or "").rpartition("@")
+    return (
+        user_info.email_verified
+        and account.is_verified
+        and domain.lower() in trusted_domains
+    )
+```
+
+Otherwise, refuse the sign-in and say why. The holder signs in as they usually do, then links the provider:
+
+```python
+result = await service.begin_authorization(
+    "google",
+    redirect_uri="https://app.com/callback",
+    existing_subject_id=current_user.id,
+)
+
+# In the callback, before the code of step 3:
+if callback.existing_subject_id is not None:
+    _, is_new = await service.get_or_create_subject_id(callback)
+    linked = await service.get_linked_accounts(callback.existing_subject_id)
+    if not is_new or any(account.provider_id == "google" for account in linked):
+        ...  # linked already, or the account has another Google identity: refuse
+    else:
+        await service.link_account(callback.existing_subject_id, callback)
+```
+
+An account has at most one identity per provider: `update_tokens` and `unlink_account` look it up by provider, and fail if there are two.
 
 ## Token Refresh
 
@@ -146,7 +192,9 @@ service.register_provider_instance(provider)
 
 The flow is the one above. On the callback, `handle_callback` verifies the ID token: its signature against the provider's keys (RS256, ES256 or PS256; fetched again once when a token names an unknown key, as when the provider rotates them), its issuer, audience, expiry, and the nonce sent with this sign-in. If the provider has a UserInfo endpoint, its answer (JSON or a signed JWT) must name the same subject, and its claims are added to the ID token's. A token that fails a check raises `OAuthTokenError` or `OAuthStateError`, both `OAuthClientError`.
 
-`user_info.raw_data` holds every verified claim, so read a username or groups claim from there (`raw_data.get("groups")`). `email_verified` is the provider's claim; for a provider that verifies every email without saying so, pass `trust_email=True`.
+`user_info.raw_data` holds every verified claim, so read a username or groups claim from there (`raw_data.get("groups")`). `email_verified` is the provider's claim; for a provider that verifies every email without saying so, pass `trust_email=True` (an explicit `false` stays false). Either way, read [Whose Email Is It?](#whose-email-is-it) before opening an existing account with it.
+
+Give each issuer a `provider_id` of its own (32 characters at most), and change it if you change the issuer. The issuer itself isn't stored, and two issuers may use the same identifier for two people.
 
 Build the provider once, at startup or on first use, and keep it: it caches the provider's keys.
 

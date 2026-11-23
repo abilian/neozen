@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from litestar import Litestar
@@ -88,6 +89,8 @@ def test_an_identity_provider_provisions_then_deprovisions_a_user(
         user = created.json()
         assert (user["userName"], user["active"]) == ("bob@example.com", True)
         assert "password" not in user
+        # An application keyed by UUIDs can use the id for its own record.
+        assert str(UUID(user["id"])) == user["id"]
         assert user["meta"]["location"] == f"{ISSUER}{SCIM}/Users/{user['id']}"
 
         # Bob signs in with the password the identity provider set.

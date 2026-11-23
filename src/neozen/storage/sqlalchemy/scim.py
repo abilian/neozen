@@ -4,6 +4,7 @@
 storage: what an identity provider (Entra ID, Okta…) provisions becomes
 a subject.
 
+- `id` is the subject's, a UUID.
 - `userName` is the subject's email, the address NeoZen signs it in
   with; `emails` is that one address.
 - `active` is `is_active`. DELETE deactivates the subject rather than
@@ -17,7 +18,6 @@ a subject.
 
 from __future__ import annotations
 
-import secrets
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,7 @@ from email_validator import EmailNotValidError, validate_email
 
 from neozen.core.scim.errors import SCIMNotFoundError, SCIMValidationError
 from neozen.core.scim.models import Email, User
+from neozen.core.utils import generate_id
 from neozen.storage.base import DoesNotExist
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ class SCIMSubjectAdapter:
 
     async def create(self, user: User) -> User:
         subject = await self.subjects.create(
-            id=f"subj_{secrets.token_hex(12)}",
+            id=generate_id(),
             email=_email(user.user_name),
             is_active=user.active is not False,
             is_verified=False,

@@ -9,7 +9,24 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 
 ## Quick Start
 
-On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). Otherwise, write your own:
+On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). If your application keeps a record of its own for each person, add it in the same transaction:
+
+```python
+from uuid import UUID
+
+from neozen.core.scim import User
+from neozen.storage.sqlalchemy.scim import SCIMSubjectAdapter
+
+
+class PersonAdapter(SCIMSubjectAdapter):
+    async def create(self, user: User) -> User:
+        created = await super().create(user)
+        session = self.subjects.session
+        session.add(Person(id=UUID(created.id), email=created.user_name))
+        return created
+```
+
+On other storage, write your own:
 
 ```python
 from neozen.core.scim import SCIMUserService, SCIMGroupService
@@ -170,6 +187,7 @@ The identity provider then asks `/oauth/token` for a token (`grant_type=client_c
 
 How SCIM users map to subjects:
 
+- `id` is the subject's, a UUID.
 - `userName` is the subject's email, the address it signs in with; it must be an email address. `emails` is that one address.
 - `active` is the subject's `is_active`. A deactivated subject signs nobody in, by cookie or by token.
 - `DELETE` deactivates the subject: it stays, with its roles and history, and `GET` still finds it, inactive.
