@@ -11,10 +11,17 @@ from litestar import Litestar
 from litestar.testing import TestClient
 from pwdlib import PasswordHash
 
+from neozen.admin.services import AdminService
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.scim.models import SchemaUri
 from neozen.storage.sqlalchemy.oauth_repositories import OAuthClientRepository
-from tests.b_integration.serve.test_serve_provider import ISSUER, Provider, _hidden
+from tests.b_integration.serve.test_serve_provider import (
+    ISSUER,
+    PASSWORD,
+    Provider,
+    _hidden,
+    _sign_in,
+)
 
 IDP = "idp"  # the provisioning client, as `scim_clients` names it
 SCIM = "/scim/v2"
@@ -129,6 +136,90 @@ def test_an_identity_provider_provisions_then_deprovisions_a_user(
         after = http.get(f"{SCIM}/Users/{user['id']}", headers=auth).json()
 
     assert after["active"] is False  # deactivated, not deleted
+
+
+def _with_roles(provider: ScimProvider, *grants: tuple[str, str]) -> None:
+    """Give each (subject, role) at startup; "owner" is a role with `*:*`."""
+
+    async def assign(app: Litestar) -> None:
+        async with app.state.session_factory() as session:
+            service = AdminService(session)
+            await service.ensure_builtin_roles()
+            await service.role_service.create_role("owner", permissions=["*:*"])
+            for subject_id, role in grants:
+                if await service.subject_repo.get_one_or_none(id=subject_id) is None:
+                    await service.subject_repo.create(
+                        id=subject_id, email=f"{subject_id}@example.com"
+                    )
+                await service.role_service.assign_role(subject_id, role)
+            await session.commit()
+
+    provider.app.on_startup.append(assign)
+
+
+ALICE = f"{SCIM}/Users/alice"
+
+
+@pytest.mark.parametrize("role", ["superuser", "admin", "owner"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param({"password": "chosen by the directory"}, id="password"),
+        pytest.param({"userName": "evil@example.com"}, id="email"),
+    ],
+)
+def test_a_directory_cannot_take_an_administrator_over(
+    tmp_path: Path, role: str, change: dict[str, str]
+) -> None:
+    provider = ScimProvider(tmp_path)
+    _with_roles(provider, ("alice", role))
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider))
+        user = _user("alice@example.com") | change
+        put = http.put(ALICE, json=user, headers=auth)
+        patch = http.patch(ALICE, json=_patch(**change), headers=auth)
+        # A sync that changes nothing goes through.
+        same = http.put(ALICE, json=_user("Alice@example.com"), headers=auth)
+        signed_in = _sign_in(http, PASSWORD)
+
+    assert (put.status_code, patch.status_code) == (403, 403)
+    assert same.status_code == 200
+    assert same.json()["userName"] == "alice@example.com"
+    assert signed_in.headers["location"] == "/"
+
+
+def test_a_directory_deactivates_an_administrator_for_good(tmp_path: Path) -> None:
+    provider = ScimProvider(tmp_path)
+    _with_roles(provider, ("alice", "superuser"), ("bob", "superuser"))
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider))
+        left = http.patch(ALICE, json=_patch(active=False), headers=auth)
+        back = http.patch(ALICE, json=_patch(active=True), headers=auth)
+        after = http.get(ALICE, headers=auth).json()
+
+    assert (left.status_code, left.json()["active"]) == (200, False)
+    assert back.status_code == 403
+    assert after["active"] is False
+
+
+@pytest.mark.parametrize("how", ["patch", "delete"])
+def test_a_directory_cannot_remove_the_last_superadmin(
+    tmp_path: Path, how: str
+) -> None:
+    provider = ScimProvider(tmp_path)
+    _with_roles(provider, ("alice", "superuser"), ("bob", "admin"))
+    with TestClient(provider.app, base_url=ISSUER) as http:
+        auth = _auth(_token(http, provider))
+        refused = (
+            http.delete(ALICE, headers=auth)
+            if how == "delete"
+            else http.patch(ALICE, json=_patch(active=False), headers=auth)
+        )
+        after = http.get(ALICE, headers=auth).json()
+
+    assert refused.status_code == 403
+    assert "last active superadmin" in refused.json()["detail"]
+    assert after["active"] is True
 
 
 def test_a_replace_keeps_the_id_and_checks_the_email(tmp_path: Path) -> None:

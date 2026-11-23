@@ -29,10 +29,11 @@ from advanced_alchemy.exceptions import RepositoryError
 from sqlalchemy.exc import SQLAlchemyError
 
 from neozen.admin.auth import AdminUser, require_power_to_grant
-from neozen.admin.services import AdminService, LastSuperadminError
+from neozen.admin.services import AdminService
 from neozen.core.crypto import is_password_hash
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Subject
+from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
 
 # =============================================================================
 # Result types

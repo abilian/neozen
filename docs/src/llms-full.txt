@@ -3512,7 +3512,7 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 
 ## Quick Start
 
-On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). If your application keeps a record of its own for each person, add it in the same transaction:
+On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). If your console opens to another role than `admin`, pass it as `require_role`. If your application keeps a record of its own for each person, add it in the same transaction:
 
 ```python
 from uuid import UUID
@@ -3695,6 +3695,7 @@ How SCIM users map to subjects:
 - `active` is the subject's `is_active`. A deactivated subject signs nobody in, by cookie or by token.
 - `DELETE` deactivates the subject: it stays, with its roles and history, and `GET` still finds it, inactive.
 - A `password`, if the identity provider sends one (Okta can), replaces the subject's; it is never returned.
+- An account that administers the installation (`superuser`, `admin`, or a role granting `*:*`) can be deactivated, unless it is the last active superadmin. Its password, its email and its reactivation answer 403: whoever provisions could otherwise become an administrator, or bring one back. Change those in the console. A directory that syncs passwords gets that 403 for administrators at each sync.
 - Names, `externalId` and phone numbers have no column in NeoZen's subjects, and aren't kept.
 
 Groups aren't mounted: SCIM groups are plain member lists, NeoZen's have owners and roles.

@@ -12,6 +12,10 @@ a subject.
   signs nobody in, by cookie or by token.
 - A `password`, if the provider sends one, is hashed and replaces the
   subject's.
+- An account that administers the installation can be deactivated,
+  unless it is the last superadmin. Its password, its email and its
+  reactivation are refused (403): whoever provisions could otherwise
+  become it.
 - The other attributes (names, `externalId`, phone numbers) have no
   column, and aren't kept.
 """
@@ -23,10 +27,20 @@ from typing import TYPE_CHECKING, Any
 
 from email_validator import EmailNotValidError, validate_email
 
-from neozen.core.scim.errors import SCIMNotFoundError, SCIMValidationError
+from neozen.core.scim.errors import (
+    SCIMError,
+    SCIMNotFoundError,
+    SCIMValidationError,
+)
 from neozen.core.scim.models import Email, User
 from neozen.core.utils import generate_id
 from neozen.storage.base import DoesNotExist
+from neozen.storage.sqlalchemy.superadmins import (
+    LastSuperadminError,
+    keep_a_superadmin,
+    makes_superadmin,
+    roles_in_force,
+)
 
 if TYPE_CHECKING:
     from pwdlib import PasswordHash
@@ -36,11 +50,22 @@ if TYPE_CHECKING:
 
 
 class SCIMSubjectAdapter:
-    """SCIM users as subjects; see the module's docstring for the mapping."""
+    """SCIM users as subjects; see the module's docstring for the mapping.
 
-    def __init__(self, subjects: SubjectRepository, hasher: PasswordHash) -> None:
+    `require_role` is the console's. Who holds it, ``superuser`` or a role
+    granting ``*:*`` administers the installation.
+    """
+
+    def __init__(
+        self,
+        subjects: SubjectRepository,
+        hasher: PasswordHash,
+        *,
+        require_role: str = "admin",
+    ) -> None:
         self.subjects = subjects
         self.hasher = hasher
+        self.require_role = require_role
 
     async def create(self, user: User) -> User:
         subject = await self.subjects.create(
@@ -65,16 +90,42 @@ class SCIMSubjectAdapter:
 
     async def update(self, user_id: str, user: User) -> User:
         subject = await self._existing(user_id)
+        email = _email(user.user_name)
+        active = user.active is not False
+        if await self._administers(subject):
+            if (
+                user.password
+                or email != subject.email
+                or (active and not subject.is_active)
+            ):
+                msg = (
+                    "This account administers the installation: its password, "
+                    "email and reactivation aren't the directory's to change"
+                )
+                raise SCIMError(msg, status=403)
+            if not active:
+                await self._let_go(subject)
         updated = await self.subjects.update_obj(
-            subject,
-            email=_email(user.user_name),
-            is_active=user.active is not False,
-            **self._password(user),
+            subject, email=email, is_active=active, **self._password(user)
         )
         return _to_scim(updated)
 
     async def delete(self, user_id: str) -> None:
-        await self.subjects.update_obj(await self._existing(user_id), is_active=False)
+        subject = await self._existing(user_id)
+        await self._let_go(subject)
+        await self.subjects.update_obj(subject, is_active=False)
+
+    async def _administers(self, subject: Subject) -> bool:
+        roles = await roles_in_force(self.subjects.session, subject.id)
+        return any(
+            role.name == self.require_role or makes_superadmin(role) for role in roles
+        )
+
+    async def _let_go(self, subject: Subject) -> None:
+        try:
+            await keep_a_superadmin(self.subjects.session, subject.id)
+        except LastSuperadminError as e:
+            raise SCIMError(str(e), status=403) from e
 
     async def list_all(self) -> list[User]:
         # ponytail: every subject, filtered by the service; SQL filters if a

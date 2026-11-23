@@ -19,9 +19,10 @@ from litestar.middleware.session.server_side import (
 )
 from litestar.status_codes import HTTP_303_SEE_OTHER
 
-from neozen.admin.services import SUPERUSER_ROLE, AdminService
+from neozen.admin.services import AdminService
 from neozen.core.authz.models import Permission, ScopeType
 from neozen.storage import DoesNotExist
+from neozen.storage.sqlalchemy.superadmins import SUPERUSER_ROLE, makes_superadmin
 
 if TYPE_CHECKING:
     from litestar.types import Message, ScopeSession
@@ -278,7 +279,6 @@ def redirect_to_login_handler(
 
 
 SUPERADMIN_ONLY = "Only a superadmin can do this."
-_EVERYTHING = Permission.parse("*:*")
 
 
 def require_superadmin(admin: AdminUser | None) -> None:
@@ -301,10 +301,7 @@ async def require_power_over(
     A role granting ``*:*`` makes one, whatever it is called.
     """
     for role in await service.get_subject_roles(subject_id):
-        permissions = map(Permission.parse, role.get_permissions_list())
-        if role.name == SUPERUSER_ROLE or any(
-            permission.matches(_EVERYTHING) for permission in permissions
-        ):
+        if makes_superadmin(role):
             require_superadmin(admin)
 
 

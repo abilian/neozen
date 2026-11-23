@@ -14,9 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from neozen.admin import AdminConfig, create_admin_app
 from neozen.admin.auth import SUPERUSER_ROLE, admin_for_subject
 from neozen.admin.bulk import import_subjects_from_csv
-from neozen.admin.services import AdminService, LastSuperadminError
+from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
 from neozen.storage.sqlalchemy.models import Session
+from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
 
@@ -100,7 +101,7 @@ _OTHER_SUPERADMIN: dict[str, tuple[bool, dict[str, Any]]] = {
 async def test_last_superadmin_rule_counts_who_gets_into_the_console(
     session_factory: async_sessionmaker[AsyncSession], case: str
 ) -> None:
-    """`_keep_a_superadmin` (SQL) and `admin_for_subject` must agree."""
+    """`keep_a_superadmin` (SQL) and `admin_for_subject` must agree."""
     active, assignment = _OTHER_SUPERADMIN[case]
     async with session_factory() as session:
         service = AdminService(session)

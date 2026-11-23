@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, overload
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
@@ -43,6 +43,12 @@ from neozen.storage.sqlalchemy.repositories import (
 from neozen.storage.sqlalchemy.schema import current_revision
 from neozen.storage.sqlalchemy.security_models import AuditLog
 from neozen.storage.sqlalchemy.security_repositories import AuditLogRepository
+from neozen.storage.sqlalchemy.superadmins import (
+    SUPERUSER_ROLE,
+    in_force,
+    keep_a_superadmin,
+    roles_in_force,
+)
 
 
 @overload
@@ -206,32 +212,6 @@ class PaginatedResult:
         return -(-self.total // self.per_page) if self.per_page > 0 else 0
 
 
-# NeoZen role that grants full admin console access (see BUILTIN_ROLES).
-SUPERUSER_ROLE = "superuser"
-
-
-class LastSuperadminError(ValueError):
-    """The change would leave nobody able to administer the console."""
-
-    def __init__(self) -> None:
-        super().__init__("This is the last active superadmin; appoint another first.")
-
-
-def _in_force() -> list[ColumnElement[bool]]:
-    """An assignment enforcement counts: global, and not expired.
-
-    The console's views, the analyzer and the last-superadmin check read
-    roles through it, so they can't disagree with `has_permission`.
-    """
-    return [
-        RoleAssignment.scope_type == ScopeType.GLOBAL,
-        or_(
-            RoleAssignment.expires_at.is_(None),
-            RoleAssignment.expires_at > datetime.now(UTC),
-        ),
-    ]
-
-
 class AdminService:
     """Admin operations service.
 
@@ -368,12 +348,7 @@ class AdminService:
         Returns:
             List of roles
         """
-        stmt = (
-            select(Role)
-            .join(RoleAssignment, RoleAssignment.role_id == Role.id)
-            .where(RoleAssignment.subject_id == subject_id, *_in_force())
-        )
-        return list((await self.session.scalars(stmt)).all())
+        return await roles_in_force(self.session, subject_id)
 
     async def list_subjects_paginated(
         self,
@@ -460,7 +435,7 @@ class AdminService:
         """
         subject = await self.get_subject(subject_id)
         if is_active is False:
-            await self._keep_a_superadmin(subject_id)
+            await keep_a_superadmin(self.session, subject_id)
 
         updates: dict[str, Any] = {}
         if email is not None:
@@ -485,7 +460,7 @@ class AdminService:
             subject_id: The subject ID
         """
         subject = await self.get_subject(subject_id)
-        await self._keep_a_superadmin(subject_id)
+        await keep_a_superadmin(self.session, subject_id)
         await self.subject_repo.delete(subject)
 
     async def get_subject_sessions(
@@ -569,40 +544,13 @@ class AdminService:
         """
         role = await self.get_role(role_name)
         if role_name == SUPERUSER_ROLE:
-            await self._keep_a_superadmin(subject_id)
+            await keep_a_superadmin(self.session, subject_id)
         # The global assignment the console shows and grants; a team's stays.
         assignments = await self.role_assignment_repo.get_many_by(
             subject_id=subject_id, role_id=role.id, scope_type=ScopeType.GLOBAL
         )
         for assignment in assignments:
             await self.role_assignment_repo.delete(assignment)
-
-    async def _keep_a_superadmin(self, leaving_subject_id: str) -> None:
-        """Refuse to remove the last active superadmin.
-
-        Recovering from that takes the command line: the first-run admin is
-        only created on an empty database.
-        """
-        # Two superadmins removing each other at once would both count two;
-        # the lock on the role makes the second wait for the first's commit.
-        # (SQLite has no row locks: its writers are serialized anyway.)
-        await self.session.execute(
-            select(Role.id).where(Role.name == SUPERUSER_ROLE).with_for_update()
-        )
-        stmt = (
-            select(Subject.id)
-            .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
-            .join(Role, Role.id == RoleAssignment.role_id)
-            .where(
-                Role.name == SUPERUSER_ROLE,
-                Subject.is_active.is_(True),
-                *_in_force(),
-            )
-            .distinct()
-        )
-        superadmins = set((await self.session.scalars(stmt)).all())
-        if superadmins == {leaving_subject_id}:
-            raise LastSuperadminError
 
     # -------------------------------------------------------------------------
     # Role Management
@@ -826,7 +774,7 @@ class AdminService:
             .where(
                 RoleAssignment.role_id.in_(role_ids),
                 Subject.is_active.is_(True),
-                *_in_force(),
+                *in_force(),
             )
             .order_by(RoleAssignment.granted_at)
         )
