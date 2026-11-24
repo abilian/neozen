@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
-## [Unreleased]
+## [0.12.0] - 2026-11-24
 
 **Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `auth_time` to `oauth_authorization_codes`. An authorization code model of your own needs the column too.
 
