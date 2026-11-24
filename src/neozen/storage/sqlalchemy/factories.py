@@ -43,6 +43,8 @@ from neozen.core.authz.services import (
     RoleAssignmentModelProtocol,
     RoleService,
 )
+from neozen.core.groups.grants import InvitationGrants
+from neozen.core.groups.invitations import InvitationConfig, InvitationService
 from neozen.core.organizations.service import OrganizationService
 from neozen.core.session.service import (
     DEFAULT_SESSION_LIFETIME,
@@ -55,6 +57,9 @@ from neozen.storage.sqlalchemy.models import (
     Subject,
 )
 from neozen.storage.sqlalchemy.repositories import (
+    GroupRepository,
+    InvitationGrantRepository,
+    InvitationRepository,
     OrganizationMembershipRepository,
     OrganizationRepository,
     RoleAssignmentRepository,
@@ -292,11 +297,41 @@ def organization_service(
             organization's (`no_resources` if you give no role on resources).
         policies: Those of your own `AuthorizationService`.
     """
+    roles = role_service(session)
     return OrganizationService(
         OrganizationRepository(session=session),
         OrganizationMembershipRepository(session=session),
-        AuthorizationService(role_service(session), policies=policies),
+        AuthorizationService(roles, policies=policies),
         resources_in=resources_in,
+        invitation_grants=InvitationGrants(
+            InvitationGrantRepository(session=session),
+            InvitationRepository(session=session),
+            roles,
+        ),
+    )
+
+
+def invitation_service(
+    session: AnySession,
+    config: InvitationConfig,
+    token_hash_key: str,
+    organizations: OrganizationService[Any, Any],
+) -> InvitationService[Any]:
+    """An `InvitationService` on the SQLAlchemy repositories, in one session.
+
+    Args:
+        session: The session, the same as `organizations`'; the caller commits.
+        config: Lifetime, prefix and URL of the tokens.
+        token_hash_key: The key the tokens are hashed with.
+        organizations: From `organization_service`.
+    """
+    return InvitationService(
+        config,
+        InvitationRepository(session=session),
+        token_hash_key,
+        group_repository=GroupRepository(session=session),
+        organizations=organizations,
+        subjects=SubjectRepository(session=session),
     )
 
 

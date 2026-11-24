@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -93,6 +94,18 @@ def _compare_type(
     return None  # as Alembic does
 
 
+def _added_in_place(difference: Any) -> bool:
+    """A foreign key a migration wrote in its column, as SQLite needs.
+
+    SQLAlchemy doesn't read its ON DELETE, and takes it for another.
+    """
+    return (
+        difference[0] in {"add_fk", "remove_fk"}
+        and difference[1].parent.name == "invitations"
+        and difference[1].column_keys == ["organization_id"]
+    )
+
+
 class TestBaselineUpgrade:
     def test_upgrade_head_succeeds(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -119,7 +132,10 @@ class TestBaselineUpgrade:
                     "include_name": lambda name, *_: name != VERSION_TABLE,
                 },
             )
-            assert compare_metadata(context, Base.metadata) == []
+            differences = compare_metadata(context, Base.metadata)
+            if conn.dialect.name == "sqlite":
+                differences = [d for d in differences if not _added_in_place(d)]
+            assert differences == []
 
     def test_upgrade_is_idempotent(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -432,6 +448,7 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     command.upgrade(alembic_cfg, "head")
     with _engine(alembic_db_url).begin() as conn:
         conn.exec_driver_sql("DROP TABLE email_otp_codes")
+        conn.exec_driver_sql("DROP TABLE invitation_grants")
         conn.exec_driver_sql("DROP TABLE invitations")
         with Operations(MigrationContext.configure(conn)).batch_alter_table(
             "groups"
@@ -704,3 +721,75 @@ def test_a_downgrade_doesnt_widen_a_role(
 
     with engine.connect() as conn:
         assert list(conn.scalars(text("SELECT id FROM role_assignments"))) == ["global"]
+
+
+def test_invitations_from_before_grants_stay(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    previous = "0_13_organization_members"
+    command.upgrade(alembic_cfg, previous)
+    _add_subjects(alembic_db_url, "alice@example.com")
+    engine = _checking_foreign_keys(alembic_db_url)
+
+    def invite(conn: Connection, invitation_id: str, **values: str) -> None:
+        table = Table("invitations", MetaData(), autoload_with=conn)
+        conn.execute(
+            table.insert().values(
+                id=invitation_id,
+                token_hash=invitation_id,
+                email="bob@example.com",
+                invited_by="s0",
+                group_ids_json="[]",
+                role_names_json="[]",
+                message="",
+                status="pending",
+                created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                expires_at=datetime(2030, 1, 1, tzinfo=UTC),
+                **values,
+            )
+        )
+
+    with engine.begin() as conn:
+        invite(conn, "before")
+    with engine.begin() as conn:
+        run_neozen_migrations(conn)
+    with engine.begin() as conn:
+        for organization in ("o1", "o2"):
+            table = Table("organizations", MetaData(), autoload_with=conn)
+            conn.execute(
+                table.insert().values(
+                    id=organization,
+                    name=organization,
+                    slug=organization,
+                    plan="free",
+                    is_active=True,
+                    settings_json="{}",
+                    created_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+                )
+            )
+        invite(conn, "to-o1", organization_id="o1")
+        invite(conn, "to-o2", organization_id="o2")
+        conn.execute(text("DELETE FROM organizations WHERE id = 'o2'"))
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT id, organization_id, as_member, by_application "
+                "FROM invitations ORDER BY id"
+            )
+        ).all()
+    assert [(i, o, bool(m), bool(a)) for i, o, m, a in rows] == [
+        ("before", None, False, False),
+        ("to-o1", "o1", False, False),
+        # The database forgets an organization that is deleted.
+        ("to-o2", None, False, False),
+    ]
+
+    command.downgrade(alembic_cfg, previous)
+
+    with engine.connect() as conn:
+        left = set(conn.scalars(text("SELECT id FROM invitations")))
+    assert left == {"before", "to-o2"}
+    assert not inspect(_engine(alembic_db_url)).has_table("invitation_grants")
+    command.upgrade(alembic_cfg, "head")

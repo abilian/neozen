@@ -32,6 +32,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, synonym
@@ -606,9 +607,52 @@ class Invitation(Base):
         ForeignKey("subjects.id", ondelete="SET NULL"),
         nullable=True,
     )
+    organization_id: Mapped[str | None] = mapped_column(
+        String(64),
+        # Named: the migration that adds it can drop it.
+        ForeignKey(
+            "organizations.id",
+            ondelete="SET NULL",
+            name="fk_invitations_organization_id_organizations",
+        ),
+        nullable=True,
+        index=True,
+    )
+    as_member: Mapped[bool] = mapped_column(
+        Boolean(), default=False, server_default=false(), nullable=False
+    )
+    # Not told by invited_by, which a deleted inviter leaves null too.
+    by_application: Mapped[bool] = mapped_column(
+        Boolean(), default=False, server_default=false(), nullable=False
+    )
 
     def __repr__(self) -> str:
         return f"<Invitation id={self.id} email={self.email} status={self.status}>"
+
+
+class InvitationGrant(Base):
+    """A role that an invitation gives in an organization or on a resource."""
+
+    __tablename__ = "invitation_grants"
+    __table_args__ = (Index("ix_invitation_grants_scope", "scope_type", "scope_id"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    invitation_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("invitations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("roles.id", ondelete="CASCADE"), nullable=False
+    )
+    # The value of a ScopeType, as text: an enum's values take a migration.
+    scope_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    scope_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    def __repr__(self) -> str:
+        return f"<InvitationGrant invitation={self.invitation_id} role={self.role_id}>"
 
 
 class GroupRoleAssignment(Base):

@@ -3,11 +3,58 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from neozen.core.authz.models import Scope
+from neozen.core.authz.models import Scope, ScopeType
 from neozen.core.repository import RepositoryProtocol
+
+
+@dataclass(frozen=True)
+class Grant:
+    """A role, by name, and where it is given."""
+
+    role: str
+    scope: Scope
+
+
+@dataclass(frozen=True)
+class Invited:
+    """What an invitation gives in an organization, and on resources.
+
+    Attributes:
+        organization_id: On whose authority: the organization's that the
+            resources belong to
+        as_member: Whether it makes a member of it. Without, a guest
+        grants: The roles it gives
+    """
+
+    organization_id: str | None = None
+    as_member: bool = False
+    grants: frozenset[Grant] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.as_member and self.organization_id is None:
+            msg = "A member is one of an organization: give its organization_id"
+            raise ValueError(msg)
+        for grant in self.grants:
+            if grant.scope.type not in {ScopeType.ORGANIZATION, ScopeType.RESOURCE}:
+                msg = f"An invitation gives no role in a {grant.scope.type}"
+                raise ValueError(msg)
+            if (
+                grant.scope.type == ScopeType.ORGANIZATION
+                and self.organization_id not in {None, grant.scope.id}
+            ):
+                msg = "An invitation of an organization gives no role in another"
+                raise ValueError(msg)
+
+    def __bool__(self) -> bool:
+        return self.as_member or bool(self.grants)
+
+    @property
+    def scopes(self) -> frozenset[Scope]:
+        return frozenset(grant.scope for grant in self.grants)
 
 
 class Organization(Protocol):
@@ -79,6 +126,8 @@ class ResourcesIn(Protocol):
 
 
 __all__ = [
+    "Grant",
+    "Invited",
     "Organization",
     "OrganizationMembership",
     "OrganizationMembershipRepository",

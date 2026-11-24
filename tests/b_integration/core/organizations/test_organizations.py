@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from functools import partial
 from typing import Any
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.authz import (
     OWNER_ROLE,
@@ -42,93 +42,9 @@ from neozen.storage.sqlalchemy.models import (
 )
 from tests.concurrency import at_once
 
+from .conftest import P1, P2, X1, Application, Sessions, members_of, roles_held
+
 pytestmark = pytest.mark.anyio
-
-Sessions = async_sessionmaker[AsyncSession]
-PEOPLE = ("ann", "bob", "eve", "guest", "root")
-# The application's rows: which organization each project is of.
-PROJECTS = {"p1": "agency", "p2": "agency", "x1": "other"}
-P1, P2, X1 = (resource("project", p) for p in PROJECTS)
-
-
-class Application:
-    """What an application tells NeoZen of its resources, and what it's asked."""
-
-    def __init__(self, ids: dict[str, str]) -> None:
-        self.ids = ids
-        self.asked: list[set[Scope]] = []
-        self.fails = False
-
-    async def __call__(
-        self, organization_id: str, held: Collection[Scope]
-    ) -> Collection[Scope]:
-        self.asked.append(set(held))
-        if self.fails:
-            msg = "the application is down"
-            raise RuntimeError(msg)
-        its = [p for p, o in PROJECTS.items() if self.ids.get(o) == organization_id]
-        return [resource("project", p) for p in its]
-
-
-@pytest.fixture
-async def session(session_factory: Sessions) -> AsyncIterator[AsyncSession]:
-    async with session_factory() as session:
-        session.add_all(Subject(id=p, email=f"{p}@example.com") for p in PEOPLE)
-        await session.commit()
-        yield session
-
-
-@pytest.fixture
-def ids() -> dict[str, str]:
-    return {}
-
-
-@pytest.fixture
-def application(ids: dict[str, str]) -> Application:
-    return Application(ids)
-
-
-@pytest.fixture
-async def service(
-    session: AsyncSession, application: Application, ids: dict[str, str]
-) -> OrganizationService[Any, Any]:
-    """Ann owns the agency, where Bob edits; Eve owns another."""
-    service = organization_service(session, resources_in=application)
-    roles = service.roles
-    await roles.ensure_builtin_roles(owner_permissions=["project:*"])
-    await roles.create_role("viewer", ["project:read"])
-    await roles.create_role(
-        "editor", ["project:read", "project:write", "access:grant", "access:revoke"]
-    )
-    await roles.create_role(
-        "manager", ["project:read", "member:invite", "member:remove"]
-    )
-    for name, owner in (("agency", "ann"), ("other", "eve")):
-        created = await service.create(name.title(), name, owner_id=owner)
-        ids[name] = created.id
-    await service.add_member(ids["agency"], "bob", actor_id="ann", roles=["editor"])
-    await session.commit()
-    return service
-
-
-@pytest.fixture
-def agency(service: OrganizationService[Any, Any], ids: dict[str, str]) -> str:
-    del service
-    return ids["agency"]
-
-
-async def _held(session: AsyncSession, subject_id: str) -> set[tuple[str, str | None]]:
-    """What someone holds: (scope type, scope id)."""
-    found = await session.execute(
-        select(RoleAssignment.scope_type, RoleAssignment.scope_id).where(
-            RoleAssignment.subject_id == subject_id
-        )
-    )
-    return {(str(kind), scope_id) for kind, scope_id in found}
-
-
-async def _members(service: OrganizationService[Any, Any], org: str) -> set[str]:
-    return {m.subject_id for m in await service.members(org)}
 
 
 class TestCreating:
@@ -182,7 +98,7 @@ class TestAdding:
         added = await service.add_member(agency, "guest", actor_id="eve")
 
         assert added.added_by == "eve"
-        assert await _members(service, agency) == {"ann", "bob", "eve", "guest"}
+        assert await members_of(service, agency) == {"ann", "bob", "eve", "guest"}
 
     async def test_an_owner_of_another_organization_is_nobody_here(
         self, service: OrganizationService[Any, Any], agency: str
@@ -206,9 +122,9 @@ class TestAdding:
         with pytest.raises(PermissionDenied, match="project:write"):
             await service.add_member(agency, "guest", actor_id="eve", roles=["editor"])
         # Refused whole.
-        assert "guest" not in await _members(service, agency)
+        assert "guest" not in await members_of(service, agency)
         await service.add_member(agency, "guest", actor_id="eve", roles=["viewer"])
-        assert await _held(session, "guest") == {("organization", agency)}
+        assert await roles_held(session, "guest") == {("organization", agency)}
 
     async def test_an_owner_gives_what_they_dont_hold(
         self, service: OrganizationService[Any, Any], agency: str
@@ -237,7 +153,7 @@ class TestAdding:
                 )
         with pytest.raises(SystemRoleError):
             await service.add_member(agency, "guest", actor_id=actor, roles=[role])
-        assert "guest" not in await _members(service, agency)
+        assert "guest" not in await members_of(service, agency)
 
     async def test_a_member_added_again_gets_the_roles(
         self, service: OrganizationService[Any, Any], agency: str
@@ -312,7 +228,7 @@ class TestLeaving:
         await ends[how]()
         await session.commit()
 
-        assert await _held(session, "bob") == {
+        assert await roles_held(session, "bob") == {
             ("global", None),
             ("organization", ids["other"]),
             ("resource", "x1"),
@@ -351,7 +267,7 @@ class TestLeaving:
         session: AsyncSession,
     ) -> None:
         del access
-        before = await _held(session, "bob")
+        before = await roles_held(session, "bob")
         application.fails = True
 
         with pytest.raises(RuntimeError, match="down"):
@@ -360,8 +276,8 @@ class TestLeaving:
             await service.delete(agency, actor_id="ann")
         await session.commit()  # even by a caller that goes on
 
-        assert await _held(session, "bob") == before
-        assert await _members(service, agency) == {"ann", "bob"}
+        assert await roles_held(session, "bob") == before
+        assert await members_of(service, agency) == {"ann", "bob"}
 
     async def test_a_process_that_cant_ask_refuses(
         self,
@@ -377,7 +293,7 @@ class TestLeaving:
             await console.remove_member(agency, "bob", actor_id=None)
         with pytest.raises(ResourcesUnknownError):
             await console.delete(agency, actor_id=None)
-        assert await _members(console, agency) == {"ann", "bob"}
+        assert await members_of(console, agency) == {"ann", "bob"}
 
     async def test_without_roles_on_resources_it_needs_not_ask(
         self,
@@ -390,7 +306,7 @@ class TestLeaving:
 
         await console.remove_member(agency, "bob", actor_id=None)
 
-        assert await _held(session, "bob") == set()
+        assert await roles_held(session, "bob") == set()
 
     async def test_a_resolver_that_names_more_takes_no_more(
         self, session: AsyncSession, service: OrganizationService[Any, Any], agency: str
@@ -406,8 +322,8 @@ class TestLeaving:
         greedy = organization_service(session, resources_in=everything)
         await greedy.remove_member(agency, "bob", actor_id=None)
 
-        assert await _held(session, "bob") == {("organization", "elsewhere")}
-        assert await _held(session, "guest") == {("resource", "p1")}
+        assert await roles_held(session, "bob") == {("organization", "elsewhere")}
+        assert await roles_held(session, "guest") == {("resource", "p1")}
 
     async def test_who_may_remove_whom(
         self, service: OrganizationService[Any, Any], agency: str
@@ -424,7 +340,7 @@ class TestLeaving:
         await service.remove_member(agency, "bob", actor_id="eve")
         await service.remove_member(agency, "guest", actor_id="ann")
 
-        assert await _members(service, agency) == {"ann", "eve"}
+        assert await members_of(service, agency) == {"ann", "eve"}
         assert await service.owners(agency) == {"ann"}
         with pytest.raises(NotAMemberError):
             await service.remove_member(agency, "bob", actor_id="ann")
@@ -438,7 +354,7 @@ class TestLeaving:
 
         with pytest.raises(NotAMemberError):
             await service.remove_member(agency, "guest", actor_id="ann")
-        assert await _held(session, "guest") == {("resource", "p1")}
+        assert await roles_held(session, "guest") == {("resource", "p1")}
 
     async def test_deleting_it_deletes_the_rest(
         self, service: OrganizationService[Any, Any], agency: str, session: AsyncSession
@@ -451,7 +367,7 @@ class TestLeaving:
         await service.delete(agency, actor_id="ann")
         await session.commit()
 
-        assert await _held(session, "guest") == set()
+        assert await roles_held(session, "guest") == set()
         assert await session.get(Organization, agency) is None
         left = select(OrganizationMembership).where(
             OrganizationMembership.organization_id == agency
@@ -503,7 +419,7 @@ class TestOwners:
         await service.remove_member(agency, "ann", actor_id="guest")
 
         assert await service.owners(agency) == {"guest"}
-        assert await _members(service, agency) == {"bob", "guest"}
+        assert await members_of(service, agency) == {"bob", "guest"}
 
     async def test_only_owners_make_and_unmake_owners(
         self, service: OrganizationService[Any, Any], agency: str
@@ -521,8 +437,8 @@ class TestOwners:
         for _ in range(2):
             await service.add_owner(agency, "guest", actor_id="ann")
 
-        assert await _members(service, agency) == {"ann", "bob", "guest"}
-        assert await _held(session, "guest") == {("organization", agency)}
+        assert await members_of(service, agency) == {"ann", "bob", "guest"}
+        assert await roles_held(session, "guest") == {("organization", agency)}
         with pytest.raises(RoleAssignmentNotFound):
             await service.remove_owner(agency, "bob", actor_id="ann")
 
@@ -608,14 +524,14 @@ class TestGrants:
 
         await service.grant(P1, "guest", "viewer", actor_id="bob", within=within)
 
-        assert await _held(session, "guest") == {("resource", "p1")}
+        assert await roles_held(session, "guest") == {("resource", "p1")}
         # Not a role in the organization, nor more than he holds.
         with pytest.raises(PermissionDenied, match="member:invite"):
             await service.grant(organization(agency), "guest", "viewer", actor_id="bob")
         with pytest.raises(PermissionDenied, match="member:invite"):
             await service.grant(P1, "guest", "manager", actor_id="bob", within=within)
         await service.revoke(P1, "guest", "viewer", actor_id="bob", within=within)
-        assert await _held(session, "guest") == set()
+        assert await roles_held(session, "guest") == set()
 
     async def test_in_the_resources_organization_only(
         self, service: OrganizationService[Any, Any], ids: dict[str, str]
@@ -638,7 +554,7 @@ class TestGrants:
 
         await service.grant(P1, "root", "viewer", actor_id="guest")
 
-        assert await _held(session, "root") == {("resource", "p1")}
+        assert await roles_held(session, "root") == {("resource", "p1")}
         with pytest.raises(PermissionDenied):
             await service.grant(P2, "root", "viewer", actor_id="guest")
 
@@ -675,7 +591,7 @@ class TestGrants:
             await service.revoke(scope, "bob", "editor", actor_id="eve")
         await service.revoke(scope, "bob", "editor", actor_id="ann")
 
-        assert await _held(session, "bob") == set()
+        assert await roles_held(session, "bob") == set()
         assert await service.is_member(agency, "bob")
         with pytest.raises(RoleAssignmentNotFound):
             await service.revoke(scope, "bob", "editor", actor_id="ann")
@@ -690,7 +606,7 @@ class TestGrants:
             P1, "guest", "viewer", actor_id="bob", within=[organization("tenant")]
         )
 
-        assert await _held(session, "guest") == {("resource", "p1")}
+        assert await roles_held(session, "guest") == {("resource", "p1")}
 
     async def test_removing_a_scope_removes_what_was_given_in_it(
         self, service: OrganizationService[Any, Any], session: AsyncSession
@@ -780,7 +696,7 @@ class TestAtOnce:
         await at_once(add, add, add, add)
 
         assert outcomes == ["done"] * 4
-        assert await _members(service, agency) == {"ann", "bob", "guest"}
+        assert await members_of(service, agency) == {"ann", "bob", "guest"}
 
     @pytest.mark.parametrize("where", ["organization", "resource"])
     async def test_two_people_taking_each_others_role_leave_one(

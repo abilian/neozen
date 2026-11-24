@@ -13,6 +13,7 @@ application's (`managed_by`), which alone changes it.
 
 from __future__ import annotations
 
+from neozen.core.groups.grants import InvitationGrants
 from neozen.core.groups.invitations import (
     Invitation,
     InvitationConfig,
@@ -39,6 +40,7 @@ __all__ = [
     "GroupService",
     "Invitation",
     "InvitationConfig",
+    "InvitationGrants",
     "InvitationRepository",
     "InvitationService",
     "InvitationStatus",

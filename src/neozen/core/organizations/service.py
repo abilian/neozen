@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from neozen.core.authz.exceptions import (
     PermissionDenied,
@@ -33,6 +33,7 @@ from neozen.core.organizations.exceptions import (
     ResourcesUnknownError,
 )
 from neozen.core.organizations.models import (
+    Invited,
     Organization,
     OrganizationMembership,
     OrganizationMembershipRepository,
@@ -40,6 +41,9 @@ from neozen.core.organizations.models import (
     ResourcesIn,
 )
 from neozen.core.utils import generate_id
+
+if TYPE_CHECKING:
+    from neozen.core.groups.grants import InvitationGrants
 
 DELETE = "organization:delete"
 INVITE = "member:invite"
@@ -110,6 +114,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         authorization: AuthorizationService,
         *,
         resources_in: ResourcesIn,
+        invitation_grants: InvitationGrants | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -121,12 +126,15 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             resources_in: Which of the resources someone holds a role on are
                 an organization's; `no_resources` if the application gives no
                 role on resources
+            invitation_grants: What pending invitations give, to be withdrawn
+                with a scope; None if none of them gives any
         """
         self.organization_repository = organization_repository
         self.membership_repository = membership_repository
         self.authorization = authorization
         self.roles = authorization.role_service
         self.resources_in = resources_in
+        self.invitation_grants = invitation_grants
 
     # ----- Organizations -----
 
@@ -341,18 +349,72 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         await self._require_power_to_give(actor_id, role_name, place)
         await self.roles.revoke_role(subject_id, role_name, scope=scope)
 
+    async def withdraw_in(self, scope: Scope) -> None:
+        """Take what is pending in a scope off the invitations.
+
+        The application calls it when a resource moves to another
+        organization: the inviter's holds it no more.
+        """
+        if self.invitation_grants is not None:
+            await self.invitation_grants.withdraw_in(scope)
+
     async def revoke_in(self, scope: Scope) -> None:
-        """Take every role given in a scope, from everyone.
+        """Take every role given in a scope, from everyone, and what is pending.
 
         The application calls it when it deletes a resource, guests' roles
         included: an id used again would otherwise inherit them.
         """
+        await self.withdraw_in(scope)
         found = await self.roles.role_assignment_repository.get_many_by(
             scope_type=scope.type, scope_id=scope.id
         )
         await self._delete_assignments([
             a for a in found if assignment_scope(a) == scope
         ])
+
+    # ----- Invitations -----
+
+    async def require_power_to_invite(
+        self, invited: Invited, *, actor_id: str | None
+    ) -> None:
+        """Refuse an invitation that gives what the actor couldn't.
+
+        Raises:
+            OrganizationNotFoundError: There is no such organization.
+            PermissionDenied: The actor may not invite or grant there, or
+                gives more than they hold.
+            RoleNotFound: There is no such role.
+            SystemRoleError: A built-in role.
+        """
+        its: list[Scope] = []
+        if invited.organization_id is not None:
+            await self._lock(invited.organization_id)
+            its = [organization(invited.organization_id)]
+        if invited.as_member:
+            await self._require(actor_id, INVITE, its)
+        for grant in invited.grants:
+            if _is_organization(grant.scope):
+                await self._require(actor_id, INVITE, [grant.scope])
+                await self._require_power_to_give(actor_id, grant.role, [grant.scope])
+            else:
+                place = [grant.scope, *its]
+                await self._require(actor_id, GRANT, place)
+                await self._require_power_to_give(actor_id, grant.role, place)
+
+    async def admit(
+        self, subject_id: str, invited: Invited, *, invited_by: str | None
+    ) -> None:
+        """Give someone what they were invited to. It checks nothing."""
+        if (
+            invited.as_member
+            and invited.organization_id is not None
+            and await self._membership(invited.organization_id, subject_id) is None
+        ):
+            await self._add(invited.organization_id, subject_id, added_by=invited_by)
+        for grant in invited.grants:
+            await self.roles.assign_role(
+                subject_id, grant.role, scope=grant.scope, granted_by=invited_by
+            )
 
     # ----- Rules -----
 

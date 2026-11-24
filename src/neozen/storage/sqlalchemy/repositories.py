@@ -27,6 +27,7 @@ from neozen.storage.sqlalchemy.models import (
     GroupMembership,
     GroupRoleAssignment,
     Invitation,
+    InvitationGrant,
     OAuthState,
     Organization,
     OrganizationMembership,
@@ -414,12 +415,21 @@ class InvitationRepository(NeoZenRepository[Invitation]):
     async def list_pending(self) -> list[Invitation]:
         return await self.get_many_by(status=InvitationStatus.PENDING)
 
+    async def list_pending_for_organization(
+        self, organization_id: str
+    ) -> list[Invitation]:
+        return await self.get_many_by(
+            organization_id=organization_id, status=InvitationStatus.PENDING
+        )
+
     async def settle(self, obj: Invitation, status: str) -> bool:
         statement = (
             sqlalchemy
             .update(Invitation)
             .where(
-                Invitation.id == obj.id, Invitation.status == InvitationStatus.PENDING
+                Invitation.id == obj.id,
+                Invitation.status == InvitationStatus.PENDING,
+                Invitation.token_hash == obj.token_hash,
             )
             .values(status=status)
             .execution_options(synchronize_session=False)
@@ -431,6 +441,26 @@ class InvitationRepository(NeoZenRepository[Invitation]):
             return False
         set_committed_value(obj, "status", status)
         return True
+
+
+class InvitationGrantRepository(NeoZenRepository[InvitationGrant]):
+    """Implements `neozen.core.groups.grants.InvitationGrantRepository`."""
+
+    model_type = InvitationGrant
+
+    async def pending_in(self, scope: Scope) -> list[InvitationGrant]:
+        statement = (
+            sqlalchemy
+            .select(InvitationGrant)
+            .join(Invitation, Invitation.id == InvitationGrant.invitation_id)
+            .where(
+                Invitation.status == InvitationStatus.PENDING,
+                InvitationGrant.scope_type == scope.type.value,
+                InvitationGrant.scope_id == scope.id,
+                InvitationGrant.resource_type == scope.resource_type,
+            )
+        )
+        return list(await self.session.scalars(statement))
 
 
 class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
