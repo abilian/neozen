@@ -1237,7 +1237,6 @@ class AdminService:
         name: str | None = None,
         domain: str | None = None,
         plan: str | None = None,
-        is_active: bool | None = None,
     ) -> Organization:
         """Update an organization.
 
@@ -1246,7 +1245,6 @@ class AdminService:
             name: New name
             domain: New domain; an empty one clears it
             plan: New plan
-            is_active: New active status
 
         Returns:
             The updated organization
@@ -1259,8 +1257,6 @@ class AdminService:
             updates["domain"] = domain or None
         if plan is not None:
             updates["plan"] = plan
-        if is_active is not None:
-            updates["is_active"] = is_active
         if updates:
             return await self.organization_repo.update_obj(org, **updates)
         return org

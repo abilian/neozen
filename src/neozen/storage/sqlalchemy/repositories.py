@@ -475,14 +475,15 @@ class OrganizationRepository(NeoZenRepository[Organization]):
     model_type = Organization
 
     async def lock(self, organization_id: str) -> bool:
-        """An update, since SQLite has no SELECT FOR UPDATE."""
+        """An update, since SQLite has no SELECT FOR UPDATE. It changes nothing:
+        without a value of its own, `updated_at` would move."""
         result = typing.cast(
             "CursorResult[typing.Any]",
             await self.session.execute(
                 sqlalchemy
                 .update(Organization)
                 .where(Organization.id == organization_id)
-                .values(updated_at=datetime.now(UTC))
+                .values(updated_at=Organization.updated_at)
                 .execution_options(synchronize_session=False)
             ),
         )

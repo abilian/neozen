@@ -54,6 +54,25 @@ async def _roles_held(service: AdminService, *subjects: str) -> list[int]:
     ]
 
 
+def test_no_box_that_nothing_reads(app: Litestar) -> None:
+    """Saving the form leaves `is_active` as the application put it."""
+
+    async def agency(service: AdminService) -> str:
+        created = await service.create_organization(name="Agency", slug="agency")
+        created.is_active = False
+        return created.id
+
+    async def is_active(service: AdminService) -> bool:
+        return (await service.get_organization(agency_id)).is_active
+
+    with superadmin_client(app) as client:
+        agency_id = _run(client, app, agency)
+        for page in ("/organizations", f"/organizations/{agency_id}"):
+            assert "Inactive" not in client.get(page).text
+        client.post(f"/organizations/{agency_id}/update", data={"name": "Renamed"})
+        assert _run(client, app, is_active) is False
+
+
 def test_every_role_in_it_goes(app: Litestar) -> None:
     with superadmin_client(app) as client:
         agency, ann, bob = _run(client, app, _agency)

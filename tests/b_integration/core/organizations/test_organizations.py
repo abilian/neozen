@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
+from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
@@ -33,6 +34,7 @@ from neozen.core.organizations import (
     no_resources,
     resources_unknown,
 )
+from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy import organization_service
 from neozen.storage.sqlalchemy.models import (
     Organization,
@@ -633,6 +635,22 @@ class TestGrants:
             ("document", "p1"),
             (None, "p1"),
         }
+
+
+async def test_a_grant_doesnt_change_the_organization(
+    service: OrganizationService[Any, Any], session: AsyncSession, agency: str
+) -> None:
+    """The lock is an update, which leaves when it changed alone."""
+    long_ago = datetime(2020, 1, 1, tzinfo=UTC)
+    found = await session.get_one(Organization, agency)
+    found.updated_at = long_ago
+    await session.commit()
+
+    await service.grant(organization(agency), "guest", "viewer", actor_id="ann")
+    await session.commit()
+    await session.refresh(found)
+
+    assert ensure_utc(found.updated_at) == long_ago
 
 
 class TestAtOnce:

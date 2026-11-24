@@ -15,13 +15,13 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
 
-from neozen.core.authz.exceptions import AuthorizationError
+from neozen.core.authz.exceptions import AuthorizationError, PermissionDenied
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.groups.models import GroupRepository
 from neozen.core.groups.service import require_keeper
 from neozen.core.organizations.exceptions import OrganizationError
 from neozen.core.organizations.models import Grant, Invited
-from neozen.core.organizations.service import OrganizationService
+from neozen.core.organizations.service import INVITE, OrganizationService
 from neozen.core.repository import DoesNotExist, ReadableRepositoryProtocol
 from neozen.core.utils import ensure_utc
 
@@ -455,12 +455,16 @@ class InvitationService[I: Invitation]:
         Raises:
             InvitationEmailError: The subject's email isn't the invitation's,
                 or isn't verified.
+            InvitationError: The subject's account is disabled.
             InvitationNotAllowedError: The inviter may no longer give this;
-                the invitation is revoked.
+                the invitation is revoked. Commit, or it is pending again.
         """
         organizations, _ = self._organizations()
         invitation = await self.validate_token(token)
         subject = await self._subject(subject_id)
+        if subject is not None and not subject.is_active:
+            msg = "A disabled account accepts no invitation"
+            raise InvitationError(msg)
         if subject is None or not (
             any_email
             or (
@@ -546,28 +550,56 @@ class InvitationService[I: Invitation]:
             msg = f"Invitation {invitation.id} is no longer pending."
             raise InvitationAlreadyUsedError(msg)
 
-    async def revoke_invitation(self, invitation_id: str) -> None:
-        """Revoke a pending invitation by its ID."""
+    async def revoke_invitation(
+        self, invitation_id: str, *, actor_id: str | None = None
+    ) -> None:
+        """Revoke a pending invitation by its ID.
+
+        Args:
+            invitation_id: The invitation
+            actor_id: Who asks: whoever may send it may take it back. None is
+                the application itself, which is refused nothing: **an id that
+                comes from a form may be another organization's**
+
+        Raises:
+            InvitationNotFoundError: There is no such invitation.
+            PermissionDenied: The actor may not send it. One that gives neither
+                a membership nor grants is the application's.
+        """
         invitation = await self.repository.get_by_id(invitation_id)
         if invitation is None:
             msg = "Invitation not found"
             raise InvitationNotFoundError(msg)
+        if actor_id is not None:
+            organizations, _ = self._organizations()
+            invited = await self._invited(invitation)
+            if not invited:
+                raise PermissionDenied(INVITE, actor_id)
+            await organizations.require_power_to_invite(invited, actor_id=actor_id)
         # Settled already (accepted, say): nothing to do.
         await self.repository.settle(invitation, InvitationStatus.REVOKED.value)
 
     async def list_pending_for_email(self, email: str) -> list[I]:
-        return await self.repository.list_pending_for_email(email.lower())
+        return _unexpired(await self.repository.list_pending_for_email(email.lower()))
 
     async def list_pending(self) -> list[I]:
-        return await self.repository.list_pending()
+        return _unexpired(await self.repository.list_pending())
 
     async def list_pending_for_organization(self, organization_id: str) -> list[I]:
-        return await self.repository.list_pending_for_organization(organization_id)
+        return _unexpired(
+            await self.repository.list_pending_for_organization(organization_id)
+        )
 
     async def grants_of(self, invitation: I) -> frozenset[Grant]:
         """The roles an invitation gives, and where."""
         _, stored_grants = self._organizations()
         return await stored_grants.of(invitation.id)
+
+
+def _unexpired[I: Invitation](invitations: list[I]) -> list[I]:
+    """An expired one is only marked so when its link is opened."""
+    now = datetime.now(UTC)
+    return [i for i in invitations if ensure_utc(i.expires_at) >= now]
 
 
 __all__ = [

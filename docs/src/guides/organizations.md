@@ -37,7 +37,7 @@ async def resources_in(
 organizations = organization_service(session, resources_in=resources_in)
 ```
 
-`resources_in` is asked when a membership ends, about the resources the person holds a role on, however many the organization has. If you give no role on resources, pass `no_resources` (`neozen.core.organizations`).
+`resources_in` is asked when a membership ends, about the resources the person holds a role on, however many the organization has. This one opens a session, so the console can use it too; it doesn't see a project made or moved in the same transaction. In a request that does both, ask on the request's session. If you give no role on resources, pass `no_resources` (`neozen.core.organizations`).
 
 Once, at startup, make sure of the built-in roles, and say what owners may do in your application:
 
@@ -77,7 +77,7 @@ await organizations.remove_member(agency.id, bob.id, actor_id=bob.id)  # Bob lea
 | Make or unmake an owner | to be an owner |
 | Delete the organization | `organization:delete` |
 
-An owner needn't hold a role's permissions to give it. Built-in roles (`superuser`, `admin`, `user`) are given nowhere but globally.
+An owner needn't hold a role's permissions to give it, and may give any role but the built-in ones: accept only those you mean for organizations, not whatever name a form sends. Built-in roles (`superuser`, `admin`, `user`) are given nowhere but globally.
 
 **An organization keeps an active owner**: the last one can't leave, be removed, or be unmade. Deleting or disabling an account isn't refused, and may leave an organization without one. The [admin console](admin-console.md) lists those, and an administrator appoints an owner there.
 
@@ -160,10 +160,11 @@ invitation, token = await invitations.create_invitation(
 await invitations.accept(token, subject_id=subject.id)
 ```
 
-- **The inviter must be allowed** to give it all, when they invite and when it is accepted. Otherwise `accept` revokes the invitation and raises `InvitationNotAllowedError`: someone removed or demoted doesn't come back through an invitation sent earlier.
-- **The email must match**, and be verified. Opening the link proves the address, so an application that makes the account from it marks the address verified first. `any_email=True` accepts another.
+- **The inviter must be allowed** to give it all, when they invite and when it is accepted. Otherwise `accept` revokes the invitation and raises `InvitationNotAllowedError`: someone removed or demoted doesn't come back through an invitation sent earlier. **Commit then too**: if a failed request rolls back, the invitation is pending again. An expired one likewise.
+- **The email must match**, and be verified. Opening the link proves the address, so an application that makes the account from it marks the address verified first. `any_email=True` accepts another. A disabled account accepts none.
+- **An owner can't be invited**: invite a member, then `add_owner`.
 - **Asked again for the same thing**, the pending invitation is renewed: another link and expiry, and the roles asked now. Asked for something else, it is another invitation.
-- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id)` takes one back.
+- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
 
 `invited_by=None` is your application itself, which is always allowed.
 

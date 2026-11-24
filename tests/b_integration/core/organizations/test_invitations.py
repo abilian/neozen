@@ -100,6 +100,25 @@ async def _status(session: AsyncSession) -> list[str]:
 
 
 class TestAccepting:
+    @pytest.mark.parametrize("any_email", [False, True])
+    async def test_a_disabled_account_doesnt(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        any_email: bool,
+    ) -> None:
+        token = await invite(as_member=True)
+        (await session.get_one(Subject, "guest")).is_active = False
+        await session.flush()
+
+        with pytest.raises(InvitationError, match="disabled"):
+            await invitations.accept(token, subject_id="guest", any_email=any_email)
+        assert await members_of(service, agency) == {"ann", "bob"}
+        assert await _pending(session) == 1
+
     async def test_a_member_with_a_role(
         self,
         invitations: InvitationService[Any],
@@ -515,6 +534,42 @@ class TestAskedAgain:
         assert await invitations.grants_of(invitation) == {VIEW_P1}
 
 
+class TestTakingBack:
+    async def test_whoever_may_send_it_may(
+        self, invitations: InvitationService[Any], invite: Invite, agency: str
+    ) -> None:
+        await invite(as_member=True)
+        await invite(VIEW_P1, invited_by="ann")
+        for one in await invitations.list_pending_for_organization(agency):
+            actor = "ann" if one.as_member else "bob"
+            await invitations.revoke_invitation(one.id, actor_id=actor)
+        assert await invitations.list_pending_for_organization(agency) == []
+
+    @pytest.mark.parametrize("actor", ["eve", "bob", "guest", "nobody"])
+    async def test_nobody_else(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        actor: str,
+    ) -> None:
+        """Eve owns another organization; Bob shares projects, adds no member."""
+        token = await invite(as_member=True)
+        [one] = await invitations.list_pending_for_organization(agency)
+        with pytest.raises(PermissionDenied):
+            await invitations.revoke_invitation(one.id, actor_id=actor)
+        await invitations.accept(token, subject_id="guest")
+
+    async def test_one_of_no_organization_is_the_applications(
+        self, invitations: InvitationService[Any]
+    ) -> None:
+        one, _ = await invitations.create_invitation(GUEST, role_names=["viewer"])
+        with pytest.raises(PermissionDenied):
+            await invitations.revoke_invitation(one.id, actor_id="ann")
+        await invitations.revoke_invitation(one.id)
+        assert await invitations.list_pending() == []
+
+
 class TestWithdrawing:
     async def test_a_resource_that_is_deleted_or_moves(
         self,
@@ -559,6 +614,25 @@ class TestWithdrawing:
 
         with pytest.raises(InvitationAlreadyUsedError):
             await invitations.accept(token, subject_id="guest")
+
+    async def test_an_expired_one_isnt_pending(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+    ) -> None:
+        await invite(as_member=True)
+        [one] = await invitations.list_pending_for_organization(agency)
+        one.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+        await session.flush()
+
+        assert await invitations.list_pending_for_organization(agency) == []
+        assert await invitations.list_pending_for_email(GUEST) == []
+        assert await invitations.list_pending() == []
+        # Asked again, it is renewed all the same.
+        await invite(as_member=True)
+        assert await invitations.list_pending_for_organization(agency) == [one]
 
     async def test_an_organization_takes_all_its_invitations(
         self,

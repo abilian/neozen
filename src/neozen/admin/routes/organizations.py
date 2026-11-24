@@ -120,12 +120,9 @@ async def update_organization(
     name = form_data.get("name", "").strip() or None
     domain = form_data.get("domain", "").strip()  # empty: cleared
     plan = form_data.get("plan", "").strip() or None
-    is_active = form_data.get("is_active") == "on"
 
     try:
-        await service.update_organization(
-            org_id, name=name, domain=domain, plan=plan, is_active=is_active
-        )
+        await service.update_organization(org_id, name=name, domain=domain, plan=plan)
         await commit_audited(request, service)
         flash(request, "Organization updated successfully.", "success")
     except ADMIN_ERRORS as e:

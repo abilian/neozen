@@ -270,7 +270,7 @@ def test_an_organization_domain_can_be_cleared(db_url: str) -> None:
         org = portal.call(organization)
         client.post(
             f"/organizations/{org}/update",
-            data={"name": "Org", "domain": "", "is_active": "on"},
+            data={"name": "Org", "domain": ""},
         )
         cleared = portal.call(domain, org)
     assert cleared is None

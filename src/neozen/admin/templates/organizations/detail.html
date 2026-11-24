@@ -87,16 +87,6 @@
                         </dd>
                     </div>
                     <div>
-                        <dt class="text-sm font-medium text-gray-500">Status</dt>
-                        <dd class="mt-1">
-                            {% if organization.is_active %}
-                            <span class="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">Active</span>
-                            {% else %}
-                            <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-800">Inactive</span>
-                            {% endif %}
-                        </dd>
-                    </div>
-                    <div>
                         <dt class="text-sm font-medium text-gray-500">Created</dt>
                         <dd class="mt-1 text-sm text-gray-900">
                             {{ organization.created_at.strftime('%B %d, %Y at %H:%M UTC') if organization.created_at else '-' }}
@@ -133,11 +123,6 @@
                             <option value="pro" {% if organization.plan == 'pro' %}selected{% endif %}>Pro</option>
                             <option value="enterprise" {% if organization.plan == 'enterprise' %}selected{% endif %}>Enterprise</option>
                         </select>
-                    </div>
-                    <div class="flex items-center">
-                        <input type="checkbox" name="is_active" id="is_active" {% if organization.is_active %}checked{% endif %}
-                               class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-600">
-                        <label for="is_active" class="ml-2 block text-sm text-gray-900">Active</label>
                     </div>
                 </div>
                 <div class="px-4 py-3 sm:px-6 bg-gray-50 flex justify-end gap-3">
@@ -283,12 +268,6 @@
                 <div class="flex items-center justify-between">
                     <span class="text-sm text-gray-500">Plan</span>
                     <span class="text-sm font-medium text-gray-900 capitalize">{{ organization.plan }}</span>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-sm text-gray-500">Status</span>
-                    <span class="text-sm font-medium {% if organization.is_active %}text-green-600{% else %}text-gray-500{% endif %}">
-                        {{ 'Active' if organization.is_active else 'Inactive' }}
-                    </span>
                 </div>
             </div>
         </div>
