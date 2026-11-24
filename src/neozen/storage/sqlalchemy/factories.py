@@ -38,7 +38,12 @@ from sqlalchemy.ext.asyncio import async_scoped_session
 
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
-from neozen.core.authz.services import RoleAssignmentModelProtocol, RoleService
+from neozen.core.authz.services import (
+    AuthorizationService,
+    RoleAssignmentModelProtocol,
+    RoleService,
+)
+from neozen.core.organizations.service import OrganizationService
 from neozen.core.session.service import (
     DEFAULT_SESSION_LIFETIME,
     SessionError,
@@ -50,6 +55,8 @@ from neozen.storage.sqlalchemy.models import (
     Subject,
 )
 from neozen.storage.sqlalchemy.repositories import (
+    OrganizationMembershipRepository,
+    OrganizationRepository,
     RoleAssignmentRepository,
     RoleRepository,
     SessionRepository,
@@ -58,6 +65,10 @@ from neozen.storage.sqlalchemy.repositories import (
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from neozen.core.authz.policy import Policy
+    from neozen.core.organizations.models import ResourcesIn
+    from neozen.storage.sqlalchemy.superadmins import AnySession
 
 
 def request_sessions(session_factory: async_sessionmaker) -> async_scoped_session:
@@ -259,11 +270,33 @@ class SessionServiceFactory:
             return count
 
 
-def role_service(session: AsyncSession) -> RoleService[Any, Any]:
+def role_service(session: AnySession) -> RoleService[Any, Any]:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""
     return RoleService(
         role_repository=RoleRepository(session=session),
         role_assignment_repository=RoleAssignmentRepository(session=session),
+    )
+
+
+def organization_service(
+    session: AnySession,
+    *,
+    resources_in: ResourcesIn,
+    policies: list[Policy] | None = None,
+) -> OrganizationService[Any, Any]:
+    """An `OrganizationService` on the SQLAlchemy repositories, in one session.
+
+    Args:
+        session: The session; the caller commits.
+        resources_in: Which of the resources someone holds a role on are an
+            organization's (`no_resources` if you give no role on resources).
+        policies: Those of your own `AuthorizationService`.
+    """
+    return OrganizationService(
+        OrganizationRepository(session=session),
+        OrganizationMembershipRepository(session=session),
+        AuthorizationService(role_service(session), policies=policies),
+        resources_in=resources_in,
     )
 
 

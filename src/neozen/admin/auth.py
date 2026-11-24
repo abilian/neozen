@@ -20,7 +20,7 @@ from litestar.middleware.session.server_side import (
 from litestar.status_codes import HTTP_303_SEE_OTHER
 
 from neozen.admin.services import AdminService
-from neozen.core.authz.models import Permission, ScopeType
+from neozen.core.authz.models import Permission, ScopeType, first_not_held
 from neozen.storage import DoesNotExist
 from neozen.storage.sqlalchemy.superadmins import SUPERUSER_ROLE, makes_superadmin
 
@@ -333,10 +333,10 @@ async def require_power_to_grant(
         )
         for permission in mine.permissions
     ]
-    for wanted in map(Permission.parse, role.get_permissions_list()):
-        if not any(permission.matches(wanted) for permission in held):
-            msg = f"Role '{role_name}' grants {wanted}, which you don't hold."
-            raise PermissionDeniedException(msg)
+    wanted = map(Permission.parse, role.get_permissions_list())
+    if (missing := first_not_held(wanted, held)) is not None:
+        msg = f"Role '{role_name}' grants {missing}, which you don't hold."
+        raise PermissionDeniedException(msg)
 
 
 async def require_power_over_group(

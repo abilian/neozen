@@ -1,0 +1,494 @@
+"""Organizations: members, owners, and roles in them."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from datetime import UTC, datetime
+from typing import Any
+
+from neozen.core.authz.exceptions import (
+    PermissionDenied,
+    RoleAssignmentNotFound,
+    SystemRoleError,
+)
+from neozen.core.authz.models import (
+    OWNER_ROLE,
+    Permission,
+    Scope,
+    ScopeType,
+    first_not_held,
+    organization,
+)
+from neozen.core.authz.services import (
+    AuthorizationService,
+    RoleAssignmentModelProtocol,
+    assignment_scope,
+    in_force,
+)
+from neozen.core.organizations.exceptions import (
+    LastOwnerError,
+    NotAMemberError,
+    OrganizationExistsError,
+    OrganizationNotFoundError,
+    ResourcesUnknownError,
+)
+from neozen.core.organizations.models import (
+    Organization,
+    OrganizationMembership,
+    OrganizationMembershipRepository,
+    OrganizationRepository,
+    ResourcesIn,
+)
+from neozen.core.utils import generate_id
+
+DELETE = "organization:delete"
+INVITE = "member:invite"
+REMOVE = "member:remove"
+GRANT = "access:grant"
+REVOKE = "access:revoke"
+
+
+class _NoResources:
+    """For an application that gives no role on resources (`ResourcesIn`)."""
+
+    async def __call__(
+        self, organization_id: str, held: Collection[Scope]
+    ) -> Collection[Scope]:
+        _ = organization_id, held
+        return ()
+
+
+class _ResourcesUnknown:
+    """For a process that doesn't run the application, and can't ask it.
+
+    The command line, `neozen serve`, a console started alone. Ending a
+    membership is refused there while the person holds roles on resources.
+    """
+
+    async def __call__(
+        self, organization_id: str, held: Collection[Scope]
+    ) -> Collection[Scope]:
+        _ = organization_id
+        if held:
+            raise ResourcesUnknownError
+        return ()
+
+
+no_resources: ResourcesIn = _NoResources()
+resources_unknown: ResourcesIn = _ResourcesUnknown()
+
+
+class OrganizationService[O: Organization, M: OrganizationMembership]:
+    """Organizations, their members, and the roles given in them.
+
+    A membership says who belongs; roles say who may do what. Someone may
+    hold a role in an organization without belonging to it, as a guest does.
+
+    `actor_id` is who asks. None is the application itself, which is refused
+    nothing but what would break an organization (its last owner leaving).
+
+    Every change first locks the organization, so that two can't each check
+    before the other writes: two owners leaving at once, for instance.
+
+    Example:
+        organizations = OrganizationService(
+            organization_repository,
+            membership_repository,
+            AuthorizationService(role_service),
+            resources_in=projects_in,
+        )
+        agency = await organizations.create("Agency", "agency", owner_id=ann.id)
+        await organizations.add_member(
+            agency.id, bob.id, actor_id=ann.id, roles=["editor"]
+        )
+    """
+
+    def __init__(
+        self,
+        organization_repository: OrganizationRepository[O],
+        membership_repository: OrganizationMembershipRepository[M],
+        authorization: AuthorizationService,
+        *,
+        resources_in: ResourcesIn,
+    ) -> None:
+        """Initialize the service.
+
+        Args:
+            organization_repository: The organizations
+            membership_repository: Who belongs to them
+            authorization: Checks what an actor may do; its `role_service`
+                holds the roles
+            resources_in: Which of the resources someone holds a role on are
+                an organization's; `no_resources` if the application gives no
+                role on resources
+        """
+        self.organization_repository = organization_repository
+        self.membership_repository = membership_repository
+        self.authorization = authorization
+        self.roles = authorization.role_service
+        self.resources_in = resources_in
+
+    # ----- Organizations -----
+
+    async def create(self, name: str, slug: str, *, owner_id: str) -> O:
+        """Create an organization, with its first owner.
+
+        Who may is the application's to decide: nothing is checked.
+
+        Raises:
+            OrganizationExistsError: Another has the slug.
+            RoleNotFound: `ensure_builtin_roles` wasn't called.
+        """
+        if await self.organization_repository.exists(slug=slug):
+            raise OrganizationExistsError(slug)
+        created = await self.organization_repository.create(
+            id=generate_id(), name=name, slug=slug
+        )
+        await self._add(created.id, owner_id, added_by=owner_id)
+        await self._make_owner(created.id, owner_id, granted_by=None)
+        return created
+
+    async def delete(self, organization_id: str, *, actor_id: str | None) -> None:
+        """Delete an organization: its memberships end, and every role in it.
+
+        Roles on its resources that are held by people who don't belong to it
+        go when the application deletes those (`revoke_in`).
+        """
+        await self._lock(organization_id)
+        await self._require(actor_id, DELETE, [organization(organization_id)])
+        members = await self.members(organization_id)
+        # All asked before anything is written: nothing is half removed.
+        ending = [
+            (m, await self._held_through(organization_id, m.subject_id))
+            for m in members
+        ]
+        for membership, held in ending:
+            await self._end(membership, held)
+        await self.revoke_in(organization(organization_id))
+        found = await self.organization_repository.get_one_by(id=organization_id)
+        await self.organization_repository.delete(found)
+
+    async def members(self, organization_id: str) -> list[M]:
+        return await self.membership_repository.get_many_by(
+            organization_id=organization_id
+        )
+
+    async def organizations_of(self, subject_id: str) -> list[O]:
+        return await self.organization_repository.with_member(subject_id)
+
+    async def is_member(self, organization_id: str, subject_id: str) -> bool:
+        return await self._membership(organization_id, subject_id) is not None
+
+    # ----- Members -----
+
+    async def add_member(
+        self,
+        organization_id: str,
+        subject_id: str,
+        *,
+        actor_id: str | None,
+        roles: Collection[str] = (),
+    ) -> M:
+        """Make someone a member, with roles in the organization.
+
+        Someone who is one already stays one, and gets the roles.
+
+        Raises:
+            PermissionDenied: The actor may not invite, or grants more than
+                they hold.
+        """
+        scope = organization(organization_id)
+        await self._lock(organization_id)
+        await self._require(actor_id, INVITE, [scope])
+        for role_name in roles:
+            await self._require_power_to_give(actor_id, role_name, [scope])
+        membership = await self._membership(organization_id, subject_id)
+        if membership is None:
+            membership = await self._add(organization_id, subject_id, added_by=actor_id)
+        for role_name in roles:
+            await self.roles.assign_role(
+                subject_id, role_name, scope=scope, granted_by=actor_id
+            )
+        return membership
+
+    async def remove_member(
+        self, organization_id: str, subject_id: str, *, actor_id: str | None
+    ) -> None:
+        """End someone's membership: oneself's, or another's.
+
+        With it go their roles in the organization, and on its resources.
+
+        Raises:
+            LastOwnerError: They are the last active owner.
+            NotAMemberError: They don't belong to it.
+            PermissionDenied: The actor may not remove them. Only an owner
+                removes an owner.
+        """
+        await self._lock(organization_id)
+        if actor_id is not None and actor_id != subject_id:
+            await self._require(actor_id, REMOVE, [organization(organization_id)])
+            if subject_id in await self.owners(organization_id):
+                await self._require_owner(organization_id, actor_id)
+        membership = await self._membership(organization_id, subject_id)
+        if membership is None:
+            raise NotAMemberError(subject_id, organization_id)
+        await self._keep_an_owner(organization_id, subject_id)
+        await self._end(
+            membership, await self._held_through(organization_id, subject_id)
+        )
+
+    # ----- Owners -----
+
+    async def owners(self, organization_id: str) -> frozenset[str]:
+        """The ids of the owners, active or not."""
+        role = await self.roles.get_role(OWNER_ROLE)
+        return frozenset(
+            a.subject_id
+            for a in in_force(
+                await self.roles.role_assignment_repository.get_many_by(
+                    role_id=role.id,
+                    scope_type=ScopeType.ORGANIZATION,
+                    scope_id=organization_id,
+                )
+            )
+        )
+
+    async def add_owner(
+        self, organization_id: str, subject_id: str, *, actor_id: str | None
+    ) -> None:
+        """Make someone an owner, and a member if they weren't."""
+        await self._lock(organization_id)
+        await self._require_owner(organization_id, actor_id)
+        if await self._membership(organization_id, subject_id) is None:
+            await self._add(organization_id, subject_id, added_by=actor_id)
+        await self._make_owner(organization_id, subject_id, granted_by=actor_id)
+
+    async def remove_owner(
+        self, organization_id: str, subject_id: str, *, actor_id: str | None
+    ) -> None:
+        """Make an owner a member like others.
+
+        Raises:
+            LastOwnerError: They are the last active owner.
+            RoleAssignmentNotFound: They don't own it.
+        """
+        await self._lock(organization_id)
+        await self._require_owner(organization_id, actor_id)
+        if subject_id not in await self.owners(organization_id):
+            raise RoleAssignmentNotFound(subject_id, OWNER_ROLE)
+        await self._keep_an_owner(organization_id, subject_id)
+        role = await self.roles.get_role(OWNER_ROLE)
+        await self._delete_assignments([
+            a
+            for a in await self._assignments(subject_id)
+            if a.role_id == role.id
+            and assignment_scope(a) == organization(organization_id)
+        ])
+
+    # ----- Roles in it -----
+
+    async def grant(
+        self,
+        scope: Scope,
+        subject_id: str,
+        role_name: str,
+        *,
+        actor_id: str | None,
+        within: Collection[Scope] = (),
+    ) -> None:
+        """Give someone a role in an organization, or on a resource.
+
+        Args:
+            scope: Where the role applies
+            subject_id: Who gets it, member or not
+            role_name: The role
+            actor_id: Who gives it
+            within: For a resource, the scopes a check on it would take: its
+                organization's, **from the resource's row**. The actor needs
+                `access:grant` in one of them
+
+        Raises:
+            PermissionDenied: The actor may not grant there, or grants more
+                than they hold. An owner of the organization needn't hold it.
+            SystemRoleError: A built-in role.
+        """
+        place = await self._lock_place(scope, within)
+        await self._require(
+            actor_id, INVITE if _is_organization(scope) else GRANT, place
+        )
+        await self._require_power_to_give(actor_id, role_name, place)
+        await self.roles.assign_role(
+            subject_id, role_name, scope=scope, granted_by=actor_id
+        )
+
+    async def revoke(
+        self,
+        scope: Scope,
+        subject_id: str,
+        role_name: str,
+        *,
+        actor_id: str | None,
+        within: Collection[Scope] = (),
+    ) -> None:
+        """Take a role from someone in an organization, or on a resource.
+
+        As `grant`, with `access:revoke`, or `member:remove` in an organization.
+        """
+        place = await self._lock_place(scope, within)
+        await self._require(
+            actor_id, REMOVE if _is_organization(scope) else REVOKE, place
+        )
+        await self._require_power_to_give(actor_id, role_name, place)
+        await self.roles.revoke_role(subject_id, role_name, scope=scope)
+
+    async def revoke_in(self, scope: Scope) -> None:
+        """Take every role given in a scope, from everyone.
+
+        The application calls it when it deletes a resource, guests' roles
+        included: an id used again would otherwise inherit them.
+        """
+        found = await self.roles.role_assignment_repository.get_many_by(
+            scope_type=scope.type, scope_id=scope.id
+        )
+        await self._delete_assignments([
+            a for a in found if assignment_scope(a) == scope
+        ])
+
+    # ----- Rules -----
+
+    async def _lock(self, organization_id: str) -> None:
+        if not await self.organization_repository.lock(organization_id):
+            raise OrganizationNotFoundError(organization_id)
+
+    async def _lock_place(self, scope: Scope, within: Collection[Scope]) -> list[Scope]:
+        """The scopes a grant is checked in, with their organizations locked.
+
+        Someone who is being removed can't grant, or be granted, meanwhile.
+        """
+        if _is_organization(scope):
+            await self._lock(scope.id)
+            return [scope]
+        place = {scope, *within}
+        # In one order, for two grants not to wait for each other. An
+        # application's own tenants aren't NeoZen's to lock.
+        for organization_id in sorted(s.id for s in place if _is_organization(s)):
+            await self.organization_repository.lock(organization_id)
+        return list(place)
+
+    async def _require(
+        self, actor_id: str | None, permission: str, scopes: Collection[Scope]
+    ) -> None:
+        if actor_id is not None:
+            await self.authorization.require_permission(
+                actor_id, permission, scopes=scopes
+            )
+
+    async def _require_owner(self, organization_id: str, actor_id: str | None) -> None:
+        if actor_id is not None and actor_id not in await self.owners(organization_id):
+            raise PermissionDenied(
+                OWNER_ROLE, actor_id, "organization", organization_id
+            )
+
+    async def _require_power_to_give(
+        self, actor_id: str | None, role_name: str, scopes: Collection[Scope]
+    ) -> None:
+        """Nobody gives more than they hold there, but an organization's owner."""
+        role = await self.roles.get_role(role_name)
+        if role.is_system:
+            raise SystemRoleError(role_name, "grant")
+        if actor_id is None:
+            return
+        for scope in scopes:
+            if _is_organization(scope) and actor_id in await self.owners(scope.id):
+                return
+        held = [
+            Permission.parse(permission)
+            for mine in await self.roles.roles_applying(actor_id, scopes)
+            for permission in mine.permissions
+        ]
+        wanted = map(Permission.parse, role.get_permissions_list())
+        if (missing := first_not_held(wanted, held)) is not None:
+            raise PermissionDenied(str(missing), actor_id)
+
+    async def _keep_an_owner(self, organization_id: str, leaving: str) -> None:
+        active = await self.membership_repository.active_members(organization_id)
+        if await self.owners(organization_id) & active == {leaving}:
+            raise LastOwnerError
+
+    # ----- Rows -----
+
+    async def _membership(self, organization_id: str, subject_id: str) -> M | None:
+        found = await self.membership_repository.get_many_by(
+            organization_id=organization_id, subject_id=subject_id
+        )
+        return found[0] if found else None
+
+    async def _add(
+        self, organization_id: str, subject_id: str, *, added_by: str | None
+    ) -> M:
+        return await self.membership_repository.create(
+            organization_id=organization_id,
+            subject_id=subject_id,
+            joined_at=datetime.now(UTC),
+            added_by=added_by,
+        )
+
+    async def _make_owner(
+        self, organization_id: str, subject_id: str, *, granted_by: str | None
+    ) -> None:
+        if subject_id in await self.owners(organization_id):
+            return
+        role = await self.roles.get_role(OWNER_ROLE)
+        await self.roles.role_assignment_repository.create(
+            id=generate_id(),
+            subject_id=subject_id,
+            role_id=role.id,
+            scope_type=ScopeType.ORGANIZATION,
+            scope_id=organization_id,
+            granted_by=granted_by,
+            granted_at=datetime.now(UTC),
+            expires_at=None,
+        )
+
+    async def _assignments(self, subject_id: str) -> list[RoleAssignmentModelProtocol]:
+        return await self.roles.get_subject_role_assignments(subject_id)
+
+    async def _held_through(
+        self, organization_id: str, subject_id: str
+    ) -> list[RoleAssignmentModelProtocol]:
+        """The roles someone holds in an organization, and on its resources."""
+        assignments = await self._assignments(subject_id)
+        on_resources = {
+            scope
+            for a in assignments
+            if (scope := assignment_scope(a)) is not None
+            and scope.type == ScopeType.RESOURCE
+        }
+        its = {organization(organization_id)}
+        if on_resources:
+            its |= on_resources & set(
+                await self.resources_in(organization_id, on_resources)
+            )
+        return [a for a in assignments if assignment_scope(a) in its]
+
+    async def _end(
+        self, membership: M, held: list[RoleAssignmentModelProtocol]
+    ) -> None:
+        """The one way for a membership to end."""
+        await self._delete_assignments(held)
+        await self.membership_repository.delete(membership)
+
+    async def _delete_assignments(self, assignments: list[Any]) -> None:
+        for assignment in assignments:
+            await self.roles.role_assignment_repository.delete(assignment)
+
+
+def _is_organization(scope: Scope) -> bool:
+    return scope.type == ScopeType.ORGANIZATION
+
+
+__all__ = [
+    "OrganizationService",
+    "no_resources",
+    "resources_unknown",
+]

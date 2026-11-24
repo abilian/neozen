@@ -29,6 +29,7 @@ from neozen.storage.sqlalchemy.models import (
     Invitation,
     OAuthState,
     Organization,
+    OrganizationMembership,
     PasswordHistory,
     Role,
     RoleAssignment,
@@ -439,9 +440,54 @@ class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
 
 
 class OrganizationRepository(NeoZenRepository[Organization]):
-    """Repository for Organization model."""
+    """Organizations; implements `neozen.core.organizations.OrganizationRepository`."""
 
     model_type = Organization
+
+    async def lock(self, organization_id: str) -> bool:
+        """An update, since SQLite has no SELECT FOR UPDATE."""
+        result = typing.cast(
+            "CursorResult[typing.Any]",
+            await self.session.execute(
+                sqlalchemy
+                .update(Organization)
+                .where(Organization.id == organization_id)
+                .values(updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False)
+            ),
+        )
+        return result.rowcount == 1
+
+    async def with_member(self, subject_id: str) -> list[Organization]:
+        statement = (
+            sqlalchemy
+            .select(Organization)
+            .join(
+                OrganizationMembership,
+                OrganizationMembership.organization_id == Organization.id,
+            )
+            .where(OrganizationMembership.subject_id == subject_id)
+            .order_by(Organization.name, Organization.id)
+        )
+        return list(await self.session.scalars(statement))
+
+
+class OrganizationMembershipRepository(NeoZenRepository[OrganizationMembership]):
+    """Implements `neozen.core.organizations.OrganizationMembershipRepository`."""
+
+    model_type = OrganizationMembership
+
+    async def active_members(self, organization_id: str) -> frozenset[str]:
+        statement = (
+            sqlalchemy
+            .select(OrganizationMembership.subject_id)
+            .join(Subject, Subject.id == OrganizationMembership.subject_id)
+            .where(
+                OrganizationMembership.organization_id == organization_id,
+                Subject.is_active.is_(True),
+            )
+        )
+        return frozenset(await self.session.scalars(statement))
 
 
 __all__ = [
@@ -454,6 +500,7 @@ __all__ = [
     "InvitationRepository",
     "NeoZenRepository",
     "OAuthStateRepository",
+    "OrganizationMembershipRepository",
     "OrganizationRepository",
     "PasswordHistoryRepository",
     "RoleAssignmentRepository",

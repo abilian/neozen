@@ -6,7 +6,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
-**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`, `resource_type` to `role_assignments`, and an index that makes a role held once in a scope. Assignments stored twice are merged first, keeping the one that lasts longest. On PostgreSQL it rebuilds the `scopetype` type, which locks `role_assignments` meanwhile. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`, `resource_type` to `role_assignments`, an index that makes a role held once in a scope, and the table `organization_memberships`. Assignments stored twice are merged first, keeping the one that lasts longest. On PostgreSQL it rebuilds the `scopetype` type, which locks `role_assignments` meanwhile. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
 
 ### Added
 
@@ -19,10 +19,14 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - Roles scoped to an organization, or to a resource with a type: `assign_role(..., scope=organization(id))`, `scope=resource("project", id)`, and the same on `revoke_role`. `ScopeType.ORGANIZATION`, `Scope`, `organization` and `resource` are in `neozen.core.authz`. A role on the project 42 is none on the document 42. `superuser`, `admin` and `user` are refused in an organization
 - `has_permission(..., scopes=[...])` and `require_permission`: global roles count, and those in any of the scopes, read in one query on the SQL storage. `scope_type` and `scope_id` keep working for one scope
 - `RoleService.scopes_granting(subject_id, permission, resource_type=...)`: where a subject's roles give a permission, to list what it may reach. `RoleService.roles_applying(subject_id, scopes)`
+- Organizations with members and owners: `OrganizationService` in `neozen.core.organizations`, and `organization_service(session, resources_in=...)` on the SQL storage. A membership says who belongs; roles, scoped to the organization, say who may do what. It adds and removes members and owners, gives and takes roles in an organization or on a resource (`grant`, `revoke`: nobody gives more than they hold there, but an owner), and deletes an organization. It keeps a last active owner, and locks the organization so that two changes at once can't each miss the other. Ending a membership takes the roles its holder had in the organization and on its resources, which the application names (`resources_in`, or `no_resources`). `revoke_in(scope)` takes every role given in a scope, for a resource that is deleted
+- The built-in role `organization:owner`, which `OrganizationService` alone gives and takes; the application adds its own permissions to it with `ensure_builtin_roles(owner_permissions=[...])`, which removes none
 - `neozen role assign` and `revoke` take `--scope-type organization` and `--resource-type`; `show-subject` says where each role applies
 
 ### Changed
 
+- The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources: only the application knows which are the organization's
+- A role named `organization:owner` can't be created, and `ensure_builtin_roles` raises `SystemRoleError` if one of yours has the name: rename it first
 - New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
 - `neozen.core.groups`: the `Group` protocol has `managed_by`; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
 - `neozen.core.scim.GroupAdapter`: `get` and `list_all` take `members=`, and it has `patch`. An adapter of your own adds them

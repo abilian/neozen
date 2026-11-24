@@ -15,6 +15,7 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    OWNER_ROLE,
     GrantedScopes,
     Permission,
     Role,
@@ -38,6 +39,7 @@ from neozen.core.authz.services import (
 __all__ = [
     # Models
     "BUILTIN_ROLES",
+    "OWNER_ROLE",
     "GrantedScopes",
     "Permission",
     "Role",

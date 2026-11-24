@@ -10,6 +10,7 @@ Defines the core models for role-based access control:
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -244,8 +245,29 @@ class RoleAssignment:
         return not self.is_expired()
 
 
+def first_not_held(
+    wanted: Iterable[Permission], held: Collection[Permission]
+) -> Permission | None:
+    """The first permission that none of the held ones gives: nobody grants
+    more than they hold."""
+    for permission in wanted:
+        if not any(mine.matches(permission) for mine in held):
+            return permission
+    return None
+
+
+# Who owns an organization. Only `OrganizationService` gives and takes it.
+OWNER_ROLE = "organization:owner"
+
 # Built-in role definitions
 BUILTIN_ROLES = {
+    OWNER_ROLE: Role(
+        id=f"builtin:{OWNER_ROLE}",
+        name=OWNER_ROLE,
+        description="Owner of an organization",
+        permissions=frozenset(["organization:*", "member:*", "access:*"]),
+        is_system=True,
+    ),
     "superuser": Role(
         id="builtin:superuser",
         name="superuser",

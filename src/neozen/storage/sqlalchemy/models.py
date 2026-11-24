@@ -674,6 +674,43 @@ class Organization(AuditColumns, Base):
         return f"<Organization id={self.id} name={self.name}>"
 
 
+class OrganizationMembership(Base):
+    """SQLAlchemy model for who belongs to an organization.
+
+    What they may do there is roles', in the organization's scope.
+    """
+
+    __tablename__ = "organization_memberships"
+
+    organization_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    subject_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    added_by: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<OrganizationMembership organization={self.organization_id} "
+            f"subject={self.subject_id}>"
+        )
+
+
 __all__ = [
     "BackupCode",
     "EmailChangeToken",
@@ -684,6 +721,7 @@ __all__ = [
     "Invitation",
     "OAuthState",
     "Organization",
+    "OrganizationMembership",
     "PasswordHistory",
     "Role",
     "RoleAssignment",

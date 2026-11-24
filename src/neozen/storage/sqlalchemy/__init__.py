@@ -22,6 +22,7 @@ if TYPE_CHECKING:
         SessionServiceFactory,
         create_subject_loader,
         get_subject_roles,
+        organization_service,
         request_sessions,
         request_transaction,
         role_service,
@@ -46,6 +47,7 @@ _LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module do
     "SessionServiceFactory": "factories",
     "create_subject_loader": "factories",
     "get_subject_roles": "factories",
+    "organization_service": "factories",
     "request_sessions": "factories",
     "request_transaction": "factories",
     "role_service": "factories",
@@ -89,4 +91,5 @@ __all__ = [
     "create_engine",
     "create_subject_loader",
     "get_subject_roles",
+    "organization_service",
 ]

@@ -19,6 +19,7 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    OWNER_ROLE,
     GrantedScopes,
     Permission,
     Role,
@@ -133,7 +134,14 @@ def _resource_type(assignment: RoleAssignmentModelProtocol) -> str | None:
     return getattr(assignment, "resource_type", None)
 
 
-def _in_force[A: RoleAssignmentModelProtocol](assignments: Iterable[A]) -> list[A]:
+def assignment_scope(assignment: RoleAssignmentModelProtocol) -> Scope | None:
+    """Where an assignment is; None for everywhere."""
+    if assignment.scope_type == ScopeType.GLOBAL or assignment.scope_id is None:
+        return None
+    return Scope(assignment.scope_type, assignment.scope_id, _resource_type(assignment))
+
+
+def in_force[A: RoleAssignmentModelProtocol](assignments: Iterable[A]) -> list[A]:
     """The assignments that haven't expired."""
     now = datetime.now(UTC)
     return [
@@ -199,7 +207,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             )
             raise ValueError(msg)
         # Check for existing role
-        if await self.role_repository.exists(name=name):
+        if name == OWNER_ROLE or await self.role_repository.exists(name=name):
             raise RoleAlreadyExists(name)
 
         # Validate permissions format
@@ -348,11 +356,14 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
 
         Raises:
             RoleNotFound: If the role does not exist
-            SystemRoleError: A system role in an organization
+            SystemRoleError: A system role in an organization, or an
+                organization's owner, which `OrganizationService` makes
             ValueError: A team or resource scope without its scope_id, or
                 both a scope and a scope_type
         """
         place = _place(scope, scope_type, scope_id)
+        if role_name == OWNER_ROLE:
+            raise SystemRoleError(role_name, "assign")
         role = await self.get_role(role_name)
         if role.is_system and place.scope_type == ScopeType.ORGANIZATION:
             raise SystemRoleError(role_name, "assign in an organization the")
@@ -395,10 +406,13 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Raises:
             RoleNotFound: If the role does not exist
             RoleAssignmentNotFound: If the assignment does not exist
+            SystemRoleError: An organization's owner
             ValueError: A team or resource scope without its scope_id, or
                 both a scope and a scope_type
         """
         place = _place(scope, scope_type, scope_id)
+        if role_name == OWNER_ROLE:
+            raise SystemRoleError(role_name, "revoke")
         role = await self.get_role(role_name)
         held = await self._assignments(subject_id, role.id, place)
         if not held:
@@ -423,7 +437,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
     ) -> list[Role]:
         """The subject's global roles, and those in any of the scopes."""
         return await self._roles(
-            _in_force(await self._in_scopes(subject_id, frozenset(scopes)))
+            in_force(await self._in_scopes(subject_id, frozenset(scopes)))
         )
 
     async def _in_scopes(self, subject_id: str, scopes: Collection[Scope]) -> list[A]:
@@ -459,7 +473,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             resource_type: The kind of resource listed
         """
         required = Permission.parse(permission)
-        assignments = _in_force(
+        assignments = in_force(
             await self.role_assignment_repository.get_many_by(subject_id=subject_id)
         )
         granting = {
@@ -517,7 +531,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             # A role on the document 42 isn't one on any other 42.
             assignments = [a for a in assignments if _resource_type(a) is None]
         return await self._roles(
-            assignments if include_expired else _in_force(assignments)
+            assignments if include_expired else in_force(assignments)
         )
 
     async def _roles(self, assignments: list[A]) -> list[Role]:
@@ -565,8 +579,23 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
     # Built-in Role Management
     # -------------------------------------------------------------------------
 
-    async def ensure_builtin_roles(self) -> None:
-        """Ensure all built-in roles exist in the database."""
+    async def ensure_builtin_roles(
+        self, *, owner_permissions: Collection[str] = ()
+    ) -> None:
+        """Ensure all built-in roles exist in the database.
+
+        Args:
+            owner_permissions: What the application adds to the permissions of
+                an organization's owner. The role gets what it misses, of
+                NeoZen's and the application's, and loses nothing: a console
+                or a command that calls this without them takes none away.
+
+        Raises:
+            ValueError: A malformed permission.
+            SystemRoleError: A role of the application's has the owner's name.
+        """
+        for permission in owner_permissions:
+            Permission.parse(permission)
         for name, role in BUILTIN_ROLES.items():
             if not await self.role_repository.exists(name=name):
                 await self.role_repository.create(
@@ -576,6 +605,15 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
                     permissions=",".join(role.permissions),
                     is_system=True,
                 )
+        owner = await self.get_role(OWNER_ROLE)
+        if not owner.is_system:
+            raise SystemRoleError(OWNER_ROLE, "take the name of the")
+        held = owner.get_permissions_list()
+        wanted = {*BUILTIN_ROLES[OWNER_ROLE].permissions, *owner_permissions}
+        if missing := wanted.difference(held):
+            await self.role_repository.update_obj(
+                owner, permissions=",".join([*held, *sorted(missing)])
+            )
 
 
 class AuthorizationService:

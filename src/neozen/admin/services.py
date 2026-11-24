@@ -14,11 +14,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
-from neozen.core.authz.models import Permission, ScopeType
+from neozen.core.authz.exceptions import SystemRoleError
+from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
+from neozen.core.organizations import resources_unknown
 from neozen.core.utils import generate_id
+from neozen.storage.sqlalchemy.factories import organization_service
 from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
     Group,
@@ -235,6 +238,10 @@ class AdminService:
         self.group_membership_repo = GroupMembershipRepository(session=session)
         self.group_role_assignment_repo = GroupRoleAssignmentRepository(session=session)
         self.organization_repo = OrganizationRepository(session=session)
+        # The console can't ask the application about its resources.
+        self.organization_service = organization_service(
+            session, resources_in=resources_unknown
+        )
         self.audit_log_repo = AuditLogRepository(session=session)
         self.role_service = RoleService(
             role_repository=self.role_repo,
@@ -1099,6 +1106,8 @@ class AdminService:
             The group role assignment
         """
         await self._own_group(group_id)
+        if role_name == OWNER_ROLE:
+            raise SystemRoleError(role_name, "assign")
         role = await self.get_role(role_name)
 
         existing = await self.group_role_assignment_repo.get_many_by(
@@ -1235,13 +1244,14 @@ class AdminService:
         return org
 
     async def delete_organization(self, org_id: str) -> None:
-        """Delete an organization.
+        """Delete an organization: its memberships end, and every role in it.
 
-        Args:
-            org_id: The organization ID
+        Raises:
+            OrganizationNotFoundError: There is none.
+            ResourcesUnknownError: A member holds roles on resources, and only
+                the application knows which are the organization's.
         """
-        org = await self.get_organization(org_id)
-        await self.organization_repo.delete(org)
+        await self.organization_service.delete(org_id, actor_id=None)
 
     # -------------------------------------------------------------------------
     # Audit Log Management
