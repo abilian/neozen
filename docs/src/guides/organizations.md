@@ -98,6 +98,8 @@ await organizations.authorization.require_permission(
 !!! danger "The organization comes from the project's row"
     An organization id read from the URL or a form lets a member of one organization name another one's project.
 
+Global roles count too: a `superuser` (`*:*`) passes this check in every organization. If your administrators shouldn't reach everyone's data, give them a role of your own, without `*:*`.
+
 To list what someone may reach, use [`scopes_granting`](authorization.md#listing-what-someone-may-reach).
 
 ## Roles on Resources, and Guests

@@ -30,6 +30,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 - The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources, unless the console was told which are the organization's
 - `neozen.core.groups`: the `Invitation` protocol has `organization_id`, `as_member` and `by_application`, and `InvitationRepository` has `list_pending_for_organization`; its `settle` refuses an invitation renewed since it was read. An invitation that gives neither a membership nor grants is made as before, and needs none of them
+- A subject has one assignment of a role in a scope, expired or not (SQLite and PostgreSQL). `assign_role` renews an expired one; an application that stores `RoleAssignment` rows itself does the same, or gets an `IntegrityError`
 - A role named `organization:owner` can't be created, and `ensure_builtin_roles` raises `SystemRoleError` if one of yours has the name: rename it first
 - New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
 - `neozen.core.groups`: the `Group` protocol has `managed_by`; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
