@@ -19,7 +19,7 @@ from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
-from neozen.core.organizations import resources_unknown
+from neozen.core.organizations import ResourcesIn, resources_unknown
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.factories import organization_service
 from neozen.storage.sqlalchemy.functions import utc_date
@@ -28,6 +28,7 @@ from neozen.storage.sqlalchemy.models import (
     GroupMembership,
     GroupRoleAssignment,
     Organization,
+    OrganizationMembership,
     Role,
     RoleAssignment,
     Session,
@@ -50,6 +51,7 @@ from neozen.storage.sqlalchemy.security_repositories import AuditLogRepository
 from neozen.storage.sqlalchemy.superadmins import (
     SUPERUSER_ROLE,
     in_force,
+    in_organizations,
     keep_a_superadmin,
     roles_in_force,
 )
@@ -183,6 +185,23 @@ class UserListFilters:
     per_page: int = 50
 
 
+@dataclass
+class OrganizationPerson:
+    """Someone in an organization: a member, or a guest who holds a role in it."""
+
+    subject: Subject
+    joined_at: datetime | None = None  # None: a guest
+    roles: list[str] = field(default_factory=list)
+
+    @property
+    def is_member(self) -> bool:
+        return self.joined_at is not None
+
+    @property
+    def is_owner(self) -> bool:
+        return OWNER_ROLE in self.roles
+
+
 @dataclass(frozen=True)
 class SecurityCounts:
     """Counters shown on the security dashboard."""
@@ -223,11 +242,15 @@ class AdminService:
     repositories and services.
     """
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self, session: AsyncSession, *, resources_in: ResourcesIn = resources_unknown
+    ) -> None:
         """Initialize admin service with database session.
 
         Args:
             session: SQLAlchemy async session
+            resources_in: Which of the resources someone holds a role on are
+                an organization's (`AdminConfig.resources_in`)
         """
         self.session = session
         self.subject_repo = SubjectRepository(session=session)
@@ -238,9 +261,8 @@ class AdminService:
         self.group_membership_repo = GroupMembershipRepository(session=session)
         self.group_role_assignment_repo = GroupRoleAssignmentRepository(session=session)
         self.organization_repo = OrganizationRepository(session=session)
-        # The console can't ask the application about its resources.
         self.organization_service = organization_service(
-            session, resources_in=resources_unknown
+            session, resources_in=resources_in
         )
         self.audit_log_repo = AuditLogRepository(session=session)
         self.role_service = RoleService(
@@ -1252,6 +1274,62 @@ class AdminService:
                 the application knows which are the organization's.
         """
         await self.organization_service.delete(org_id, actor_id=None)
+
+    async def organization_people(self, org_id: str) -> list[OrganizationPerson]:
+        """The members of an organization, then who holds a role in it without
+        belonging to it."""
+        members = await self.session.execute(
+            select(Subject, OrganizationMembership.joined_at)
+            .join(
+                OrganizationMembership,
+                OrganizationMembership.subject_id == Subject.id,
+            )
+            .where(OrganizationMembership.organization_id == org_id)
+            .order_by(Subject.email)
+        )
+        people = {
+            subject.id: OrganizationPerson(subject, joined_at)
+            for subject, joined_at in members
+        }
+        held = await self.session.execute(
+            select(Subject, Role.name)
+            .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
+            .join(Role, Role.id == RoleAssignment.role_id)
+            .where(*in_organizations(), RoleAssignment.scope_id == org_id)
+            .order_by(Subject.email, Role.name)
+        )
+        for subject, role_name in held:
+            person = people.setdefault(subject.id, OrganizationPerson(subject))
+            person.roles.append(role_name)
+        return list(people.values())
+
+    async def organizations_without_owner(self) -> set[str]:
+        """The ids of the organizations that have no active owner."""
+        owned = (
+            select(RoleAssignment.scope_id)
+            .join(Role, Role.id == RoleAssignment.role_id)
+            .join(Subject, Subject.id == RoleAssignment.subject_id)
+            .where(
+                *in_organizations(),
+                Role.name == OWNER_ROLE,
+                Subject.is_active.is_(True),
+            )
+        )
+        statement = select(Organization.id).where(Organization.id.not_in(owned))
+        return set(await self.session.scalars(statement))
+
+    async def roles_through(self, org_id: str, subject_id: str) -> set[str]:
+        """The names of the roles that go with someone's membership.
+
+        Raises:
+            ResourcesUnknownError: They hold roles on resources, and the
+                console wasn't told which are the organization's.
+        """
+        held = await self.organization_service.held_through(org_id, subject_id)
+        ids = [assignment.role_id for assignment in held]
+        return set(
+            await self.session.scalars(select(Role.name).where(Role.id.in_(ids)))
+        )
 
     # -------------------------------------------------------------------------
     # Audit Log Management

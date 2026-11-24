@@ -89,7 +89,7 @@ async def get_admin_service(request: Request) -> AsyncGenerator[AdminService, No
     """Get admin service with database session."""
     session_factory: async_sessionmaker = request.app.state.session_factory
     async with session_factory() as session:
-        yield AdminService(session)  # ruff: ignore[yield-in-context-manager-in-async-generator]  # ken: a Litestar dependency; Litestar runs it to the end after the response
+        yield AdminService(session, resources_in=request.app.state.config.resources_in)  # ruff: ignore[yield-in-context-manager-in-async-generator]  # ken: a Litestar dependency; Litestar runs it to the end after the response
 
 
 # Failures an admin action can expect; anything else is a bug and propagates.

@@ -57,11 +57,15 @@ from neozen.admin.routes.groups import (
     remove_group_role,
 )
 from neozen.admin.routes.organizations import (
+    add_organization_member,
+    add_organization_owner,
     create_organization,
     create_organization_form,
     delete_organization,
     list_organizations,
     organization_detail,
+    remove_organization_member,
+    remove_organization_owner,
     update_organization,
 )
 from neozen.admin.routes.permissions import (
@@ -188,6 +192,10 @@ ROUTE_HANDLERS: list[Any] = [
     organization_detail,
     update_organization,
     delete_organization,
+    add_organization_member,
+    remove_organization_member,
+    add_organization_owner,
+    remove_organization_owner,
     # Permissions & RBAC Visual Editor
     permission_matrix,
     toggle_permission,

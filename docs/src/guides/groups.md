@@ -7,6 +7,8 @@ NeoZen provides a group management system distinct from RBAC roles:
 
 A role the admin console assigns to a group is not checked by `has_permission` or the guards yet: assign roles to subjects.
 
+For a team or a workspace that runs itself, with members, owners and roles that count, use [organizations](organizations.md).
+
 ## Groups
 
 ```python

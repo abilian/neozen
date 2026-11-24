@@ -1,7 +1,8 @@
-"""The console deletes an organization with what was given in it."""
+"""Organizations in the console: people, owners, and what goes with them."""
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 import pytest
@@ -10,9 +11,9 @@ from litestar.testing import TestClient
 
 from neozen.admin import AdminConfig, create_admin_app
 from neozen.admin.services import AdminService
-from neozen.core.authz import OWNER_ROLE, organization, resource
+from neozen.core.authz import OWNER_ROLE, Scope, organization, resource
 
-from .conftest import SECRET_KEY, superadmin_client
+from .conftest import SECRET_KEY, admin_client, superadmin_client
 
 
 @pytest.fixture
@@ -99,3 +100,180 @@ def test_ownership_isnt_given_as_a_role(app: Litestar) -> None:
         assert _run(client, app, roles_of_group) == []
     assert "Cannot assign system role" in to_bob.text
     assert "Cannot assign system role" in to_group.text
+
+
+async def _owners(service: AdminService, agency: str) -> frozenset[str]:
+    return await service.organization_service.owners(agency)
+
+
+async def _members(service: AdminService, agency: str) -> set[str]:
+    return {m.subject_id for m in await service.organization_service.members(agency)}
+
+
+def test_the_page_shows_who_is_who(app: Litestar) -> None:
+    with superadmin_client(app) as client:
+        agency, _, _ = _run(client, app, _agency)
+
+        async def more(service: AdminService) -> None:
+            eve = await service.create_subject(email="eve@example.com")
+            await service.create_subject(email="nobody@example.com")
+            await service.organization_service.add_member(
+                agency, eve.id, actor_id=None, roles=["viewer"]
+            )
+            # Another organization's people aren't this one's.
+            zoe = await service.create_subject(email="zoe@example.com")
+            await service.organization_service.create("Other", "other", owner_id=zoe.id)
+
+        _run(client, app, more)
+        page = client.get(f"/organizations/{agency}").text
+
+    members, guests = page.split("<!-- Members -->")[1].split("<!-- Guests -->")
+    guests = guests.split("<!-- Groups")[0]
+    listed = members.split("</form>", 1)[1]
+    assert "ann@example.com" in listed
+    assert "eve@example.com" in listed
+    assert "bob@example.com" not in listed
+    assert listed.count(">Owner<") == 1
+    assert listed.count("viewer") == 1
+    assert "bob@example.com" in guests
+    assert "viewer" in guests
+    assert "zoe@example.com" not in listed + guests
+    # The form offers whoever isn't a member yet, guests included.
+    form = members.split("</form>", 1)[0]
+    assert "nobody@example.com" in form
+    assert "bob@example.com" in form
+    assert "ann@example.com" not in form
+    assert "no active owner" not in page
+
+
+def test_members_come_and_go(app: Litestar) -> None:
+    with superadmin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+
+        client.post(f"/organizations/{agency}/members/add", data={"subject_id": bob})
+        assert _run(client, app, lambda s: _members(s, agency)) == {ann, bob}
+
+        client.post(f"/organizations/{agency}/members/{bob}/remove")
+        assert _run(client, app, lambda s: _members(s, agency)) == {ann}
+        # His role in it went too.
+        assert _run(client, app, lambda s: _roles_held(s, bob)) == [0]
+
+        unknown = client.post(
+            f"/organizations/{agency}/members/add", data={"subject_id": "nobody"}
+        )
+        assert "not found" in unknown.text
+        nobody = client.post(f"/organizations/{agency}/members/add", data={})
+        assert "User is required" in nobody.text
+
+        async def audited(service: AdminService) -> list[str]:
+            logs = await service.list_audit_logs(subject_id=bob)
+            return [log.action for log in logs]
+
+        assert len(_run(client, app, audited)) == 2
+
+
+def test_an_owner_is_appointed_where_there_is_none(app: Litestar) -> None:
+    with superadmin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+
+        async def disable(service: AdminService) -> None:
+            await service.update_subject(ann, is_active=False)
+
+        assert "No active owner" not in client.get("/organizations").text
+        _run(client, app, disable)
+        assert "No active owner" in client.get("/organizations").text
+        assert "has no active owner" in client.get(f"/organizations/{agency}").text
+
+        client.post(f"/organizations/{agency}/owners/{bob}/add")
+
+        assert _run(client, app, lambda s: _owners(s, agency)) == {ann, bob}
+        assert "No active owner" not in client.get("/organizations").text
+        client.post(f"/organizations/{agency}/owners/{ann}/remove")
+        assert _run(client, app, lambda s: _owners(s, agency)) == {bob}
+
+
+def test_the_last_owner_stays(app: Litestar) -> None:
+    with superadmin_client(app) as client:
+        agency, ann, _ = _run(client, app, _agency)
+
+        answers = [
+            client.post(f"/organizations/{agency}/owners/{ann}/remove"),
+            client.post(f"/organizations/{agency}/members/{ann}/remove"),
+        ]
+
+        assert _run(client, app, lambda s: _owners(s, agency)) == {ann}
+    assert all("last active owner" in answer.text for answer in answers)
+
+
+@pytest.mark.parametrize("action", ["owners/{bob}/add", "owners/{ann}/remove"])
+def test_a_plain_admin_doesnt_make_or_unmake_owners(app: Litestar, action: str) -> None:
+    """An owner holds more than they do."""
+    with admin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+        path = action.format(ann=ann, bob=bob)
+        response = client.post(f"/organizations/{agency}/{path}")
+        assert _run(client, app, lambda s: _owners(s, agency)) == {ann}
+    assert response.status_code == 403
+
+
+def test_a_plain_admin_takes_no_role_they_couldnt_give(app: Litestar) -> None:
+    with admin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+
+        async def another_owner(service: AdminService) -> None:
+            await service.organization_service.add_owner(agency, bob, actor_id=None)
+
+        _run(client, app, another_owner)
+        removing = client.post(f"/organizations/{agency}/members/{bob}/remove")
+        deleting = client.post(f"/organizations/{agency}/delete")
+
+        assert _run(client, app, lambda s: _members(s, agency)) == {ann, bob}
+    assert (removing.status_code, deleting.status_code) == (403, 403)
+
+
+def test_a_plain_admin_adds_and_removes_who_holds_nothing(app: Litestar) -> None:
+    with admin_client(app) as client:
+        agency, ann, _ = _run(client, app, _agency)
+
+        async def eve(service: AdminService) -> str:
+            return (await service.create_subject(email="eve@example.com")).id
+
+        eve_id = _run(client, app, eve)
+        client.post(f"/organizations/{agency}/members/add", data={"subject_id": eve_id})
+        assert _run(client, app, lambda s: _members(s, agency)) == {ann, eve_id}
+        client.post(f"/organizations/{agency}/members/{eve_id}/remove")
+        assert _run(client, app, lambda s: _members(s, agency)) == {ann}
+
+
+async def _projects_of(_: str, held: Collection[Scope]) -> Collection[Scope]:
+    return [scope for scope in held if scope.resource_type == "project"]
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_an_application_tells_its_console_which_resources(
+    db_url: str, told: bool
+) -> None:
+    config = AdminConfig(db_url=db_url, secret_key=SECRET_KEY)
+    if told:
+        config.resources_in = _projects_of
+    app = create_admin_app(config)
+    with superadmin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+
+        async def on_resources(service: AdminService) -> None:
+            await service.organization_service.add_member(agency, bob, actor_id=None)
+            for kind in ("project", "document"):
+                await service.role_service.assign_role(
+                    bob, "viewer", scope=resource(kind, "1")
+                )
+
+        _run(client, app, on_resources)
+        answer = client.post(f"/organizations/{agency}/members/{bob}/remove")
+
+        members = _run(client, app, lambda s: _members(s, agency))
+        held = _run(client, app, lambda s: _roles_held(s, bob))
+    if told:
+        assert (members, held) == ({ann}, [1])  # the document's
+    else:
+        assert (members, held) == ({ann, bob}, [3])
+        assert "only the application knows" in answer.text

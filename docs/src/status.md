@@ -16,6 +16,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Sessions | Lifetime and inactivity timeout are passed to `SessionServiceFactory`, not read from `neozen.toml` |
 | Roles, permissions and policies, assigned to subjects | Roles assigned to groups: see Experimental |
 | Groups and invitations | |
+| Organizations: members, owners, roles in them and on resources, invitations | New in 0.13. `Organization.is_active` isn't read by checks. No page for an organization's own administrators: it is your application's |
 | OAuth 2.1 server | |
 | Flask, Litestar and Starlette adapters | |
 | SQLAlchemy storage and migrations | |

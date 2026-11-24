@@ -56,7 +56,9 @@
                             </span>
                         </div>
                         <div class="ml-4">
-                            <div class="font-medium text-gray-900">{{ org.name }}</div>
+                            <div class="font-medium text-gray-900">{{ org.name }}
+                                {% if org.id in without_owner %}<span class="inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-800">No active owner</span>{% endif %}
+                            </div>
                             {% if org.domain %}
                             <div class="text-gray-500 text-sm">{{ org.domain }}</div>
                             {% endif %}
@@ -139,7 +141,7 @@
 {{ confirm_modal(
     id="delete",
     title="Delete Organization",
-    message="Are you sure you want to delete this organization? All associated groups will be unlinked.",
+    message="Are you sure you want to delete this organization? Its members leave it, every role in it is taken, and its groups are deleted.",
     confirm_text="Delete",
     variant="danger"
 ) }}

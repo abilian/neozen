@@ -33,13 +33,19 @@ def in_force() -> list[ColumnElement[bool]]:
     The console's views, the analyzer and the rules below read roles
     through it, so they can't disagree with `has_permission`.
     """
-    return [
-        RoleAssignment.scope_type == ScopeType.GLOBAL,
-        or_(
-            RoleAssignment.expires_at.is_(None),
-            RoleAssignment.expires_at > datetime.now(UTC),
-        ),
-    ]
+    return [RoleAssignment.scope_type == ScopeType.GLOBAL, _not_expired()]
+
+
+def in_organizations() -> list[ColumnElement[bool]]:
+    """An assignment in an organization, and not expired."""
+    return [RoleAssignment.scope_type == ScopeType.ORGANIZATION, _not_expired()]
+
+
+def _not_expired() -> ColumnElement[bool]:
+    return or_(
+        RoleAssignment.expires_at.is_(None),
+        RoleAssignment.expires_at > datetime.now(UTC),
+    )
 
 
 async def roles_in_force(session: AnySession, subject_id: str) -> list[Role]:
@@ -95,6 +101,7 @@ __all__ = [
     "SUPERUSER_ROLE",
     "LastSuperadminError",
     "in_force",
+    "in_organizations",
     "keep_a_superadmin",
     "makes_superadmin",
     "roles_in_force",

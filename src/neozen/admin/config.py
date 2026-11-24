@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
+from neozen.core.organizations import ResourcesIn, resources_unknown
+
 # How long a console sign-in lasts.
 SESSION_MAX_AGE = timedelta(days=1)
 
@@ -27,6 +29,9 @@ class AdminConfig:
             doesn't say so in the ASGI `root_path` (Litestar's mounts).
             Starlette's `Mount` and a proxy's `--root-path` do: leave it
             empty for them.
+        resources_in: Which of the resources someone holds a role on are an
+            organization's, as for `OrganizationService`. Without it, the
+            console can't end the membership of someone who holds any.
     """
 
     db_url: str
@@ -36,6 +41,7 @@ class AdminConfig:
     cookie_secure: bool = True
     session_dir: Path | None = None
     mount_path: str = ""
+    resources_in: ResourcesIn = resources_unknown
     templates_dir: Path = field(
         default_factory=lambda: Path(__file__).parent / "templates"
     )

@@ -339,6 +339,15 @@ async def require_power_to_grant(
         raise PermissionDeniedException(msg)
 
 
+async def require_power_over_member(
+    service: AdminService, admin: AdminUser | None, org_id: str, subject_id: str
+) -> None:
+    """Refuse a plain admin to end a membership whose roles they couldn't
+    grant: they go with it."""
+    for role_name in await service.roles_through(org_id, subject_id):
+        await require_power_to_grant(service, admin, role_name)
+
+
 async def require_power_over_group(
     service: AdminService, admin: AdminUser | None, group_id: str
 ) -> None:
@@ -368,6 +377,7 @@ __all__ = [
     "reload_admin",
     "require_power_over",
     "require_power_over_group",
+    "require_power_over_member",
     "require_power_to_grant",
     "require_superadmin",
     "require_superadmin_for_role",

@@ -16,6 +16,8 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen serve` mounts SCIM `/Groups` next to `/Users`, for the directory `scim`; discovery lists them
 - SCIM PATCH of groups: `SCIMGroupService.patch_group` and `GroupsEndpoint.patch`, with the two ways to remove a member, RFC 7644's path (`members[value eq "…"]`, Okta) and Entra ID's value. Members are added and removed one by one, so two requests at once don't undo each other. `excludedAttributes=members` is heeded on `/Groups`
 - The console names the keeper of a group
+- The console's organization page lists members, owners and guests, adds and removes members, and makes and unmakes owners; the list shows the organizations without an active owner. An admin can't make owners, remove a member or delete an organization if that gives or takes a role they couldn't grant. `AdminConfig(resources_in=...)` tells the console which resources are an organization's
+- Documentation: a guide to organizations
 - Roles scoped to an organization, or to a resource with a type: `assign_role(..., scope=organization(id))`, `scope=resource("project", id)`, and the same on `revoke_role`. `ScopeType.ORGANIZATION`, `Scope`, `organization` and `resource` are in `neozen.core.authz`. A role on the project 42 is none on the document 42. `superuser`, `admin` and `user` are refused in an organization
 - `has_permission(..., scopes=[...])` and `require_permission`: global roles count, and those in any of the scopes, read in one query on the SQL storage. `scope_type` and `scope_id` keep working for one scope
 - `RoleService.scopes_granting(subject_id, permission, resource_type=...)`: where a subject's roles give a permission, to list what it may reach. `RoleService.roles_applying(subject_id, scopes)`
@@ -26,7 +28,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
-- The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources: only the application knows which are the organization's
+- The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources, unless the console was told which are the organization's
 - `neozen.core.groups`: the `Invitation` protocol has `organization_id`, `as_member` and `by_application`, and `InvitationRepository` has `list_pending_for_organization`; its `settle` refuses an invitation renewed since it was read. An invitation that gives neither a membership nor grants is made as before, and needs none of them
 - A role named `organization:owner` can't be created, and `ensure_builtin_roles` raises `SystemRoleError` if one of yours has the name: rename it first
 - New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`

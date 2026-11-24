@@ -167,8 +167,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         members = await self.members(organization_id)
         # All asked before anything is written: nothing is half removed.
         ending = [
-            (m, await self._held_through(organization_id, m.subject_id))
-            for m in members
+            (m, await self.held_through(organization_id, m.subject_id)) for m in members
         ]
         for membership, held in ending:
             await self._end(membership, held)
@@ -242,7 +241,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             raise NotAMemberError(subject_id, organization_id)
         await self._keep_an_owner(organization_id, subject_id)
         await self._end(
-            membership, await self._held_through(organization_id, subject_id)
+            membership, await self.held_through(organization_id, subject_id)
         )
 
     # ----- Owners -----
@@ -515,10 +514,11 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
     async def _assignments(self, subject_id: str) -> list[RoleAssignmentModelProtocol]:
         return await self.roles.get_subject_role_assignments(subject_id)
 
-    async def _held_through(
+    async def held_through(
         self, organization_id: str, subject_id: str
     ) -> list[RoleAssignmentModelProtocol]:
-        """The roles someone holds in an organization, and on its resources."""
+        """The roles someone holds in an organization, and on its resources:
+        what they lose with their membership."""
         assignments = await self._assignments(subject_id)
         on_resources = {
             scope

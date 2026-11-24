@@ -23,6 +23,7 @@ Task-oriented guides: each one adds a capability to your app.
 ## Authorization
 
 - [Authorization (RBAC)](authorization.md): roles, permissions and policies
+- [Organizations](organizations.md): members, owners, roles in them, invitations
 - [Groups & Invitations](groups.md)
 
 ## Identity Provider

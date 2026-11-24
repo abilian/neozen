@@ -60,6 +60,7 @@ nav = [
             { "Email OTP" = "guides/email-otp.md" },
         ]},
         { "Authorization (RBAC)" = "guides/authorization.md" },
+        { "Organizations" = "guides/organizations.md" },
         { "Groups & Invitations" = "guides/groups.md" },
         { "Admin Console in Your Application" = "guides/admin-console.md" },
         { "Identity Provider" = [

@@ -41,7 +41,8 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **OpenID Connect 1.0 Provider** (experimental): discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration, `prompt=login` and `max_age`
 - **SCIM 2.0 server** (experimental): User and Group resources with filters and PATCH, as framework-neutral handlers your app mounts, and SQL adapters for both
 - **LDAP backend** (experimental): read-only LDAP/Active Directory with bind-based password authentication; no writes, pooling or group lookups
-- **Sessions, groups, invitations, rate limiting, i18n**
+- **Organizations**: members, owners, roles in them and on your resources, invitations
+- **Sessions, groups, rate limiting, i18n**
 - **Account lockout**: a `LockoutManager` your login handler calls; the factors don't call it
 - **Framework adapters** for Flask, Litestar, Starlette
 - **Storage**: SQLAlchemy; Peewee, Tortoise ORM and plain SQL for the generic repository only

@@ -21,6 +21,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 
 - **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](guides/authorization.md)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
+- **Organizations**: members, owners, roles in an organization or on your resources, invitations to it, and one way for a membership to end ([guide](guides/organizations.md))
 - **Groups and invitations**: groups kept by administrators, by a directory or by rules of your own, the ids a subject acts as for your access control lists, and invitations sent by email ([guide](guides/groups.md))
 
 ## Identity Provider
