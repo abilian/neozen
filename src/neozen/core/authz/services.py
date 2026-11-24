@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import typing
+from collections.abc import Collection, Iterable
 from datetime import UTC, datetime
 
 from neozen.core.authz.exceptions import (
@@ -18,13 +19,16 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    GrantedScopes,
     Permission,
     Role,
+    Scope,
     ScopeType,
 )
 from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
+from neozen.core.utils import ensure_utc
 
 # What a role name may be.
 ROLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")
@@ -85,11 +89,56 @@ class RoleAssignmentModelProtocol(typing.Protocol):
     def expires_at(self) -> datetime | None: ...
 
 
+@typing.runtime_checkable
+class ScopedAssignmentLookup[A: RoleAssignmentModelProtocol](typing.Protocol):
+    """A role assignment repository that finds several scopes' in one query.
+
+    NeoZen's SQL repository is one. For another, there is a lookup per scope.
+    """
+
+    async def get_in_scopes(
+        self, subject_id: str, scopes: Collection[Scope]
+    ) -> list[A]:
+        """The subject's global assignments, and those in any of the scopes."""
+        ...
+
+
 def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> None:
     """A team or resource scope without its id would mean every team's."""
     if scope_type not in {None, ScopeType.GLOBAL} and scope_id is None:
         msg = f"A {scope_type} scope needs a scope_id"
         raise ValueError(msg)
+
+
+class _Place(typing.NamedTuple):
+    """Where an assignment is: a scope, or everywhere."""
+
+    scope_type: ScopeType
+    scope_id: str | None
+    resource_type: str | None
+
+
+def _place(scope: Scope | None, scope_type: ScopeType, scope_id: str | None) -> _Place:
+    if scope is None:
+        _require_scope_id(scope_type, scope_id)
+        return _Place(scope_type, scope_id, None)
+    if scope_type != ScopeType.GLOBAL or scope_id is not None:
+        msg = "Give a scope, or a scope_type and scope_id, not both"
+        raise ValueError(msg)
+    return _Place(scope.type, scope.id, scope.resource_type)
+
+
+def _resource_type(assignment: RoleAssignmentModelProtocol) -> str | None:
+    """None on a model from before resources had types, which has no column."""
+    return getattr(assignment, "resource_type", None)
+
+
+def _in_force[A: RoleAssignmentModelProtocol](assignments: Iterable[A]) -> list[A]:
+    """The assignments that haven't expired."""
+    now = datetime.now(UTC)
+    return [
+        a for a in assignments if a.expires_at is None or ensure_utc(a.expires_at) > now
+    ]
 
 
 class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
@@ -273,6 +322,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         subject_id: str,
         role_name: str,
         *,
+        scope: Scope | None = None,
         scope_type: ScopeType = ScopeType.GLOBAL,
         scope_id: str | None = None,
         granted_by: str | None = None,
@@ -286,7 +336,9 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Args:
             subject_id: The subject receiving the role
             role_name: The role to assign
-            scope_type: How the role is scoped
+            scope: The organization or resource it applies in; everywhere
+                without one
+            scope_type: How the role is scoped, instead of `scope`
             scope_id: ID of the team or resource, required if scoped
             granted_by: Who granted the role
             expires_at: When the assignment expires
@@ -296,10 +348,15 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
 
         Raises:
             RoleNotFound: If the role does not exist
-            ValueError: A team or resource scope without its scope_id
+            SystemRoleError: A system role in an organization
+            ValueError: A team or resource scope without its scope_id, or
+                both a scope and a scope_type
         """
+        place = _place(scope, scope_type, scope_id)
         role = await self.get_role(role_name)
-        held = await self._assignments(subject_id, role.id, scope_type, scope_id)
+        if role.is_system and place.scope_type == ScopeType.ORGANIZATION:
+            raise SystemRoleError(role_name, "assign in an organization the")
+        held = await self._assignments(subject_id, role.id, place)
         grant = {
             "granted_by": granted_by,
             "granted_at": datetime.now(UTC),
@@ -311,8 +368,9 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             id=self._id_generator(),
             subject_id=subject_id,
             role_id=role.id,
-            scope_type=scope_type,
-            scope_id=scope_id,
+            scope_type=place.scope_type,
+            scope_id=place.scope_id,
+            **({"resource_type": place.resource_type} if place.resource_type else {}),
             **grant,
         )
 
@@ -321,6 +379,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         subject_id: str,
         role_name: str,
         *,
+        scope: Scope | None = None,
         scope_type: ScopeType = ScopeType.GLOBAL,
         scope_id: str | None = None,
     ) -> None:
@@ -329,35 +388,100 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Args:
             subject_id: The subject losing the role
             role_name: The role to revoke
-            scope_type: The scope of the assignment
+            scope: The organization or resource it was assigned in
+            scope_type: The scope of the assignment, instead of `scope`
             scope_id: The scope ID, required if scoped
 
         Raises:
             RoleNotFound: If the role does not exist
             RoleAssignmentNotFound: If the assignment does not exist
-            ValueError: A team or resource scope without its scope_id
+            ValueError: A team or resource scope without its scope_id, or
+                both a scope and a scope_type
         """
+        place = _place(scope, scope_type, scope_id)
         role = await self.get_role(role_name)
-        held = await self._assignments(subject_id, role.id, scope_type, scope_id)
+        held = await self._assignments(subject_id, role.id, place)
         if not held:
             raise RoleAssignmentNotFound(subject_id, role_name)
-        for assignment in held:  # an older NeoZen could store copies
+        for assignment in held:  # a storage without the index could have copies
             await self.role_assignment_repository.delete(assignment)
 
     async def _assignments(
-        self,
-        subject_id: str,
-        role_id: str,
-        scope_type: ScopeType,
-        scope_id: str | None,
+        self, subject_id: str, role_id: str, place: _Place
     ) -> list[A]:
         """The subject's assignments of the role in exactly this scope."""
-        _require_scope_id(scope_type, scope_id)
-        return await self.role_assignment_repository.get_many_by(
+        found = await self.role_assignment_repository.get_many_by(
             subject_id=subject_id,
             role_id=role_id,
-            scope_type=scope_type,
-            scope_id=scope_id,
+            scope_type=place.scope_type,
+            scope_id=place.scope_id,
+        )
+        return [a for a in found if _resource_type(a) == place.resource_type]
+
+    async def roles_applying(
+        self, subject_id: str, scopes: Collection[Scope]
+    ) -> list[Role]:
+        """The subject's global roles, and those in any of the scopes."""
+        return await self._roles(
+            _in_force(await self._in_scopes(subject_id, frozenset(scopes)))
+        )
+
+    async def _in_scopes(self, subject_id: str, scopes: Collection[Scope]) -> list[A]:
+        repository = self.role_assignment_repository
+        if isinstance(repository, ScopedAssignmentLookup):
+            return await repository.get_in_scopes(subject_id, scopes)
+        found = await repository.get_many_by(
+            subject_id=subject_id, scope_type=ScopeType.GLOBAL
+        )
+        for scope in scopes:
+            found += [
+                a
+                for a in await repository.get_many_by(
+                    subject_id=subject_id, scope_type=scope.type, scope_id=scope.id
+                )
+                if _resource_type(a) == scope.resource_type
+            ]
+        return found
+
+    async def scopes_granting(
+        self, subject_id: str, permission: str, *, resource_type: str | None = None
+    ) -> GrantedScopes:
+        """Where the subject's roles give a permission, to list what it may reach.
+
+        The application turns it into a filter of its own query: everything,
+        or what belongs to one of the organizations, or is one of the
+        resources. Policies aren't applied, as they look at one resource at a
+        time: an application whose policies deny still checks each row.
+
+        Args:
+            subject_id: The subject
+            permission: The permission required
+            resource_type: The kind of resource listed
+        """
+        required = Permission.parse(permission)
+        assignments = _in_force(
+            await self.role_assignment_repository.get_many_by(subject_id=subject_id)
+        )
+        granting = {
+            role.id
+            for role in await self._roles(assignments)
+            if role.has_permission(required)
+        }
+        held = [a for a in assignments if a.role_id in granting]
+        return GrantedScopes(
+            everywhere=any(a.scope_type == ScopeType.GLOBAL for a in held),
+            organizations=frozenset(
+                a.scope_id
+                for a in held
+                if a.scope_type == ScopeType.ORGANIZATION and a.scope_id is not None
+            ),
+            resources=frozenset(
+                a.scope_id
+                for a in held
+                if a.scope_type == ScopeType.RESOURCE
+                and a.scope_id is not None
+                and _resource_type(a) == resource_type
+            ),
         )
 
     async def get_subject_roles(
@@ -375,7 +499,8 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             scope_type: Filter by scope type (optional). Alone, it lists the
                 roles of that type in every scope: a listing, which checks
                 nothing; `has_permission` needs the scope id.
-            scope_id: Filter by scope ID (optional)
+            scope_id: Filter by scope ID (optional). Of a resource, the roles
+                assigned without a resource type; `roles_applying` takes one.
             include_expired: Include expired assignments
 
         Returns:
@@ -388,23 +513,16 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             filters["scope_id"] = scope_id
 
         assignments = await self.role_assignment_repository.get_many_by(**filters)
+        if scope_type == ScopeType.RESOURCE and scope_id is not None:
+            # A role on the document 42 isn't one on any other 42.
+            assignments = [a for a in assignments if _resource_type(a) is None]
+        return await self._roles(
+            assignments if include_expired else _in_force(assignments)
+        )
 
-        # Filter out expired assignments
-        now = datetime.now(UTC)
-        valid_assignments = []
-        for a in assignments:
-            if include_expired or a.expires_at is None:
-                valid_assignments.append(a)
-            else:
-                # Handle both timezone-aware and naive datetimes
-                expires_at = a.expires_at
-                if expires_at.tzinfo is None:
-                    # Naive datetime - assume UTC
-                    expires_at = expires_at.replace(tzinfo=UTC)
-                if expires_at > now:
-                    valid_assignments.append(a)
-
-        if not valid_assignments:
+    async def _roles(self, assignments: list[A]) -> list[Role]:
+        """The role of each assignment."""
+        if not assignments:
             return []
 
         # One query for the roles, whatever the number of assignments.
@@ -412,7 +530,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         # protocol grows an "in" lookup, if role tables get large.
         role_models = {r.id: r for r in await self.role_repository.get_many_by()}
         roles: list[Role] = []
-        for assignment in valid_assignments:
+        for assignment in assignments:
             role_model = role_models.get(assignment.role_id)
             if role_model is None:  # deleted role, dangling assignment
                 continue
@@ -497,6 +615,7 @@ class AuthorizationService:
         permission: str,
         *,
         resource: typing.Any | None = None,
+        scopes: Collection[Scope] | None = None,
         scope_type: ScopeType | None = None,
         scope_id: str | None = None,
         context: dict[str, typing.Any] | None = None,
@@ -507,9 +626,13 @@ class AuthorizationService:
             subject_id: The subject attempting the action
             permission: The permission required (e.g., "user:read")
             resource: The resource being accessed (optional)
-            scope_type: The scope the action happens in. Without one, only
-                global roles count: `admin` of one team isn't admin everywhere.
-                With one, roles in that scope count, and global ones too.
+            scopes: The scopes the action happens in: the resource's, and its
+                organization's. Roles in any of them count, and global ones.
+                Without one, only global roles count: `admin` of one
+                organization isn't admin everywhere. **The organization comes
+                from the resource's row, never from the request**: a member of
+                one organization could otherwise name another's resource.
+            scope_type: One scope, instead of `scopes`.
             scope_id: The scope's ID, required with any scope but global.
             context: Additional context for policy evaluation
 
@@ -517,9 +640,20 @@ class AuthorizationService:
             True if the subject has the permission
 
         Raises:
-            ValueError: If a non-global scope comes without its ID.
+            ValueError: If a non-global scope comes without its ID, or
+                `scopes` with a scope_type.
+
+        Example:
+            allowed = await authorization.has_permission(
+                subject_id,
+                "project:read",
+                scopes=[
+                    resource("project", project.id),
+                    organization(project.organization_id),
+                ],
+            )
         """
-        roles = await self._roles_applying(subject_id, scope_type, scope_id)
+        roles = await self._roles_applying(subject_id, scopes, scope_type, scope_id)
 
         # Policies first: a DENY (an IP rule, a tenant rule) overrides any role.
         decided = self.policy_chain.decide(
@@ -537,9 +671,18 @@ class AuthorizationService:
         return not self.policy_chain.default_deny
 
     async def _roles_applying(
-        self, subject_id: str, scope_type: ScopeType | None, scope_id: str | None
+        self,
+        subject_id: str,
+        scopes: Collection[Scope] | None,
+        scope_type: ScopeType | None,
+        scope_id: str | None,
     ) -> list[Role]:
-        """The subject's global roles, and those in the given scope."""
+        """The subject's global roles, and those in the given scopes."""
+        if scopes is not None:
+            if scope_type is not None or scope_id is not None:
+                msg = "Give scopes, or a scope_type and scope_id, not both"
+                raise ValueError(msg)
+            return await self.role_service.roles_applying(subject_id, scopes)
         _require_scope_id(scope_type, scope_id)
         roles = await self.role_service.get_subject_roles(
             subject_id, scope_type=ScopeType.GLOBAL
@@ -558,6 +701,7 @@ class AuthorizationService:
         resource: typing.Any | None = None,
         resource_type: str | None = None,
         resource_id: str | None = None,
+        scopes: Collection[Scope] | None = None,
         scope_type: ScopeType | None = None,
         scope_id: str | None = None,
         context: dict[str, typing.Any] | None = None,
@@ -570,8 +714,9 @@ class AuthorizationService:
             resource: The resource being accessed (optional)
             resource_type: Type of resource for error message (optional)
             resource_id: ID of resource for error message (optional)
-            scope_type: Filter roles by scope type (optional)
-            scope_id: Filter roles by scope ID (optional)
+            scopes: The scopes the action happens in, as for `has_permission`
+            scope_type: One scope, instead of `scopes`
+            scope_id: The scope's ID, required with any scope but global
             context: Additional context for policy evaluation
 
         Raises:
@@ -581,6 +726,7 @@ class AuthorizationService:
             subject_id,
             permission,
             resource=resource,
+            scopes=scopes,
             scope_type=scope_type,
             scope_id=scope_id,
             context=context,

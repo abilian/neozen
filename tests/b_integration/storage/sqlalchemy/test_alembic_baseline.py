@@ -14,6 +14,7 @@ tests verify:
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import anyio
@@ -26,8 +27,10 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from sqlalchemy import (
     Column,
+    Connection,
     DateTime,
     Engine,
+    Enum,
     Integer,
     MetaData,
     String,
@@ -80,6 +83,16 @@ def alembic_cfg() -> Config:
     return Config(str(ALEMBIC_INI))
 
 
+def _compare_type(
+    context: MigrationContext, _: object, __: object, found: object, model: object
+) -> bool | None:
+    """SQLite keeps an enum as text, and doesn't hold it to its length: a value
+    added later leaves the column as it was."""
+    if context.dialect.name == "sqlite" and isinstance(model, Enum):
+        return not isinstance(found, String)
+    return None  # as Alembic does
+
+
 class TestBaselineUpgrade:
     def test_upgrade_head_succeeds(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -102,7 +115,7 @@ class TestBaselineUpgrade:
             context = MigrationContext.configure(
                 conn,
                 opts={
-                    "compare_type": True,
+                    "compare_type": _compare_type,
                     "include_name": lambda name, *_: name != VERSION_TABLE,
                 },
             )
@@ -561,3 +574,133 @@ def test_a_0_9_database_keeps_its_rows_where_foreign_keys_are_checked(
     assert "created_by" not in {
         c["name"] for c in inspect(_engine(alembic_db_url)).get_columns("groups")
     }
+
+
+_HELD_ONCE = "uq_role_assignments_held_once"
+_BEFORE_SCOPED_ROLES = "0_13_groups_managed_by"
+
+
+def _assign(conn: Connection, *, expires: int | None = None, **values: str) -> None:
+    """An assignment, as the table is then; `expires` is a year."""
+    table = Table("role_assignments", MetaData(), autoload_with=conn)
+    row = {"subject_id": "s0", "role_id": "r1", "scope_type": "GLOBAL"} | values
+    conn.execute(
+        table.insert().values(
+            granted_at=datetime(2026, 1, 1, tzinfo=UTC),
+            expires_at=expires and datetime(expires, 1, 1, tzinfo=UTC),
+            **row,
+        )
+    )
+
+
+def _with_a_role(url: str, cfg: Config) -> Engine:
+    """A database from before scoped roles, with a subject and two roles."""
+    command.upgrade(cfg, _BEFORE_SCOPED_ROLES)
+    _add_subjects(url, "alice@example.com")
+    engine = _checking_foreign_keys(url)
+    with engine.begin() as conn:
+        for role in ("r1", "r2"):
+            conn.execute(
+                text(
+                    "INSERT INTO roles (id, name, description, permissions, "
+                    "is_system, created_at, updated_at) VALUES (:id, :id, '', "
+                    "'a:b', FALSE, '2026-01-01', '2026-01-01')"
+                ),
+                {"id": role},
+            )
+    return engine
+
+
+def test_upgrade_merges_assignments_stored_twice(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """Each time the one that lasts longest stays, so nobody loses access."""
+    engine = _with_a_role(alembic_db_url, alembic_cfg)
+    with engine.begin() as conn:
+        _assign(conn, id="g-2027", expires=2027)
+        _assign(conn, id="g-forever")
+        _assign(conn, id="g-2028", expires=2028)
+        _assign(conn, id="t-2027", **_team("a"), expires=2027)
+        _assign(conn, id="t-2028", **_team("a"), expires=2028)
+        _assign(conn, id="t-2026", **_team("a"), expires=2026)
+        _assign(conn, id="e-1", **_team("e"))
+        _assign(conn, id="e-2", **_team("e"))
+        # None of these is another's.
+        _assign(conn, id="other-team", **_team("b"))
+        _assign(conn, id="other-role", role_id="r2")
+        _assign(conn, id="resource", scope_type="RESOURCE", scope_id="a")
+
+    command.upgrade(alembic_cfg, "head")
+
+    with engine.connect() as conn:
+        kept = set(conn.scalars(text("SELECT id FROM role_assignments")))
+    assert kept == {
+        "g-forever",
+        "t-2028",
+        "e-1",
+        "other-team",
+        "other-role",
+        "resource",
+    }
+    if engine.dialect.name in {"sqlite", "postgresql"}:
+        with pytest.raises(IntegrityError, match=_HELD_ONCE), engine.begin() as conn:
+            _assign(conn, id="again")
+
+
+def _team(scope_id: str) -> dict[str, str]:
+    return {"scope_type": "TEAM", "scope_id": scope_id}
+
+
+def test_a_host_uses_the_new_scope_in_the_same_transaction(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """On PostgreSQL, a value added to an enum can't be used until it commits."""
+    engine = _with_a_role(alembic_db_url, alembic_cfg)
+    with engine.begin() as conn:
+        _assign(conn, id="before")
+
+    with engine.begin() as conn:
+        run_neozen_migrations(conn)
+        _assign(conn, id="o", scope_type="ORGANIZATION", scope_id="org1")
+        _assign(conn, id="p", scope_type="RESOURCE", scope_id="42", resource_type="p")
+        _assign(conn, id="d", scope_type="RESOURCE", scope_id="42", resource_type="d")
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT id, CAST(scope_type AS varchar(16)) FROM role_assignments")
+        )
+        assert {tuple(row) for row in rows} == {
+            ("before", "GLOBAL"),
+            ("o", "ORGANIZATION"),
+            ("p", "RESOURCE"),
+            ("d", "RESOURCE"),
+        }
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {"scope_type": "ORGANIZATION", "scope_id": "org1"},
+        {"scope_type": "RESOURCE", "scope_id": "42", "resource_type": "project"},
+    ],
+    ids=["organization", "typed resource"],
+)
+def test_a_downgrade_doesnt_widen_a_role(
+    alembic_db_url: str, alembic_cfg: Config, scope: dict[str, str]
+) -> None:
+    engine = _with_a_role(alembic_db_url, alembic_cfg)
+    command.upgrade(alembic_cfg, "head")
+    with engine.begin() as conn:
+        _assign(conn, id="global")
+        _assign(conn, id="scoped", **scope)
+
+    with pytest.raises(RuntimeError, match="1 role assignments are in"):
+        command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)
+
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM role_assignments WHERE id = 'scoped'"))
+    command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)
+    command.upgrade(alembic_cfg, "head")  # and back
+
+    with engine.connect() as conn:
+        assert list(conn.scalars(text("SELECT id FROM role_assignments"))) == ["global"]

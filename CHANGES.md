@@ -6,7 +6,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
-**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`, `resource_type` to `role_assignments`, and an index that makes a role held once in a scope. Assignments stored twice are merged first, keeping the one that lasts longest. On PostgreSQL it rebuilds the `scopetype` type, which locks `role_assignments` meanwhile. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
 
 ### Added
 
@@ -16,6 +16,10 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - `neozen serve` mounts SCIM `/Groups` next to `/Users`, for the directory `scim`; discovery lists them
 - SCIM PATCH of groups: `SCIMGroupService.patch_group` and `GroupsEndpoint.patch`, with the two ways to remove a member, RFC 7644's path (`members[value eq "…"]`, Okta) and Entra ID's value. Members are added and removed one by one, so two requests at once don't undo each other. `excludedAttributes=members` is heeded on `/Groups`
 - The console names the keeper of a group
+- Roles scoped to an organization, or to a resource with a type: `assign_role(..., scope=organization(id))`, `scope=resource("project", id)`, and the same on `revoke_role`. `ScopeType.ORGANIZATION`, `Scope`, `organization` and `resource` are in `neozen.core.authz`. A role on the project 42 is none on the document 42. `superuser`, `admin` and `user` are refused in an organization
+- `has_permission(..., scopes=[...])` and `require_permission`: global roles count, and those in any of the scopes, read in one query on the SQL storage. `scope_type` and `scope_id` keep working for one scope
+- `RoleService.scopes_granting(subject_id, permission, resource_type=...)`: where a subject's roles give a permission, to list what it may reach. `RoleService.roles_applying(subject_id, scopes)`
+- `neozen role assign` and `revoke` take `--scope-type organization` and `--resource-type`; `show-subject` says where each role applies
 
 ### Changed
 
@@ -27,6 +31,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 ### Fixed
 
 - SCIM: a PATCH whose body isn't an object, whose `schemas` is null or whose `path` isn't a string answered 500; it answers 400. A group's member whose `value` isn't a string is refused too (400)
+- Two calls of `assign_role` at once, for the same role and scope, could store it twice: the second now renews the first (SQLite and PostgreSQL)
 - Upgrading a 0.9 database on SQLite, where the connection checks foreign keys (a host's, with `run_neozen_migrations`, or NeoZen's own at startup on a database without a revision), lost the members of the groups and the roles given to groups, or stopped on `oauth_clients`: two migrations made a table again. They add their columns in place. `neozen db upgrade` wasn't concerned. A database already upgraded isn't repaired: compare its `group_memberships` and `group_role_assignments` with a backup
 - `docs/src/guides/groups.md` called `remove_member` without its `actor_id`
 

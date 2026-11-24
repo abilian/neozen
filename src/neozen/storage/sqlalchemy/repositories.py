@@ -8,12 +8,13 @@ from itertools import batched
 
 import sqlalchemy
 from advanced_alchemy.base import ModelProtocol
-from advanced_alchemy.exceptions import NotFoundError
+from advanced_alchemy.exceptions import IntegrityError, NotFoundError
 from advanced_alchemy.filters import LimitOffset, OrderBy
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy.orm import class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
+from neozen.core.authz.models import ScopeType
 from neozen.core.groups.invitations import InvitationStatus
 from neozen.core.groups.models import MembersChange
 from neozen.core.utils import generate_id
@@ -43,8 +44,12 @@ if typing.TYPE_CHECKING:
 
     from sqlalchemy.engine import CursorResult
 
+    from neozen.core.authz.models import Scope
+
 # The most ids in one query: databases limit a statement's parameters.
 MAX_IDS = 10_000
+# What makes a role assignment the same one.
+_HELD_ONCE = ("subject_id", "role_id", "scope_type", "scope_id", "resource_type")
 
 
 class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
@@ -200,6 +205,40 @@ class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
     """Repository for RoleAssignment model."""
 
     model_type = RoleAssignment
+
+    async def create(self, **data: typing.Any) -> RoleAssignment:
+        """Assign a role, held once in a scope: if another transaction has just
+        assigned it, this assignment renews that one."""
+        try:
+            async with self.session.begin_nested():
+                return await super().create(**data)
+        except IntegrityError:
+            place: dict[str, typing.Any] = {name: data.get(name) for name in _HELD_ONCE}
+            held = await self.get_many_by(**place)
+            if not held:  # it wasn't that constraint
+                raise
+            terms = {name: data[name] for name in data.keys() - {"id", *_HELD_ONCE}}
+            return await self.update_obj(held[0], **terms)
+
+    async def get_in_scopes(
+        self, subject_id: str, scopes: Collection[Scope]
+    ) -> list[RoleAssignment]:
+        """The subject's global assignments, and those in any of the scopes."""
+        statement = sqlalchemy.select(RoleAssignment).where(
+            RoleAssignment.subject_id == subject_id,
+            sqlalchemy.or_(
+                RoleAssignment.scope_type == ScopeType.GLOBAL,
+                *(
+                    sqlalchemy.and_(
+                        RoleAssignment.scope_type == scope.type,
+                        RoleAssignment.scope_id == scope.id,
+                        RoleAssignment.resource_type == scope.resource_type,
+                    )
+                    for scope in scopes
+                ),
+            ),
+        )
+        return list(await self.session.scalars(statement))
 
 
 class PasswordHistoryRepository(NeoZenRepository[PasswordHistory]):

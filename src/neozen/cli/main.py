@@ -329,13 +329,17 @@ def _add_role_command(subparsers: _Subparsers) -> None:
     )
     role_assign.add_argument(
         "--scope-type",
-        choices=["global", "team", "resource"],
+        choices=["global", "organization", "resource", "team"],
         default="global",
         help="Scope type (default: global)",
     )
     role_assign.add_argument(
         "--scope-id",
-        help="Scope ID (required for team/resource scopes)",
+        help="Scope ID (required for any scope but global)",
+    )
+    role_assign.add_argument(
+        "--resource-type",
+        help="Kind of resource, as the application names it (resource scopes)",
     )
     role_assign.set_defaults(func=role.assign)
 
@@ -359,13 +363,17 @@ def _add_role_command(subparsers: _Subparsers) -> None:
     )
     role_revoke.add_argument(
         "--scope-type",
-        choices=["global", "team", "resource"],
+        choices=["global", "organization", "resource", "team"],
         default="global",
         help="Scope type (default: global)",
     )
     role_revoke.add_argument(
         "--scope-id",
-        help="Scope ID (required for team/resource scopes)",
+        help="Scope ID (required for any scope but global)",
+    )
+    role_revoke.add_argument(
+        "--resource-type",
+        help="Kind of resource, as the application names it (resource scopes)",
     )
     role_revoke.set_defaults(func=role.revoke)
 

@@ -78,6 +78,51 @@ def test_a_scoped_assignment_carries_its_scope(
     assert "Scope ID: t1" in out
 
 
+def _cli(action: str, *options: str) -> int:
+    return main(["role", action, "-s", "s1", "-r", "editor", *options])
+
+
+def test_a_role_in_an_organization_and_on_a_resource(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+    in_agency = ["--scope-type", "organization", "--scope-id", "agency"]
+    on_project = ["--scope-type", "resource", "--scope-id", "42"]
+    typed = [*on_project, "--resource-type", "project"]
+
+    assert _cli("assign", *in_agency) == 0
+    assert _cli("assign", *typed) == 0
+    capsys.readouterr()
+    assert main(["role", "show-subject", "s1"]) == 0
+    shown = capsys.readouterr().out
+    assert "editor in organization agency" in shown
+    assert "editor in project 42" in shown
+
+    assert _cli("revoke", *on_project) == 1  # one without a type isn't there
+    assert _cli("revoke", *typed) == 0
+    [left] = run_json(capsys, "role", "show-subject", "s1")["roles"]
+    assert (left["scope_type"], left["scope_id"]) == ("organization", "agency")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--resource-type", "project"],
+        ["--scope-type", "resource", "--resource-type", "project"],
+        ["--scope-type", "organization", "--scope-id", "o", "--resource-type", "p"],
+        ["--scope-type", "organization"],
+    ],
+    ids=["type alone", "no id", "organization of a type", "no organization"],
+)
+def test_a_place_that_isnt_one_is_refused(
+    capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+
+    assert _cli("assign", *options) == 1
+    assert run_json(capsys, "role", "show-subject", "s1")["roles"] == []
+
+
 def test_a_role_needs_a_permission(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["role", "create", "-n", "empty"]) == 1
     assert "At least one permission" in capsys.readouterr().err

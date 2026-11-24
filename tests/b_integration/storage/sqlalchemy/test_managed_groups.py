@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
-import anyio
 import pytest
 from advanced_alchemy.exceptions import IntegrityError
 from sqlalchemy import func, select
@@ -17,6 +17,7 @@ from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
 )
+from tests.concurrency import at_once
 
 pytestmark = pytest.mark.anyio
 
@@ -90,9 +91,7 @@ async def test_additions_at_the_same_time_are_all_kept(
             )
             await session.commit()
 
-    async with anyio.create_task_group() as tasks:
-        for name in names * 2:
-            tasks.start_soon(change, name)
+    await at_once(*(partial(change, name) for name in names * 2))
 
     assert await _members(session_factory, group_id) == set(names)
 
@@ -108,9 +107,7 @@ async def test_two_lists_at_the_same_time_leave_one_of_them(
             await _groups(session).set_members(group_id, names, managed_by=KEEPER)
             await session.commit()
 
-    async with anyio.create_task_group() as tasks:
-        tasks.start_soon(replace, "ann", "bob")
-        tasks.start_soon(replace, "eve", "zoe")
+    await at_once(partial(replace, "ann", "bob"), partial(replace, "eve", "zoe"))
 
     assert await _members(session_factory, group_id) in ({"ann", "bob"}, {"eve", "zoe"})
 

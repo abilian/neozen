@@ -24,6 +24,7 @@ from advanced_alchemy.base import AuditColumns
 from sqlalchemy import (
     Boolean,
     DateTime,
+    Dialect,
     Enum,
     ForeignKey,
     Index,
@@ -31,6 +32,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 from sqlalchemy.types import TypeDecorator
@@ -211,6 +213,11 @@ class Role(AuditColumns, Base):
         self.permissions = ",".join(permissions)
 
 
+def _indexes_expressions(*_: Any, dialect: Dialect, **__: Any) -> bool:
+    """Whether the database has indexes on expressions (MariaDB doesn't)."""
+    return dialect.name in {"sqlite", "postgresql"}
+
+
 class RoleAssignment(Base):
     """SQLAlchemy model for role assignments.
 
@@ -218,6 +225,19 @@ class RoleAssignment(Base):
     """
 
     __tablename__ = "role_assignments"
+    __table_args__ = (
+        # A role is held once in a scope. NULLs, which an index takes for
+        # different, are read as empty; MariaDB has no index on expressions.
+        Index(
+            "uq_role_assignments_held_once",
+            "subject_id",
+            "role_id",
+            "scope_type",
+            text("coalesce(scope_id, '')"),
+            text("coalesce(resource_type, '')"),
+            unique=True,
+        ).ddl_if(callable_=_indexes_expressions),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     subject_id: Mapped[str] = mapped_column(
@@ -256,6 +276,8 @@ class RoleAssignment(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # What kind of resource scope_id is, for a resource scope.
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     def __repr__(self) -> str:
         return f"<RoleAssignment subject={self.subject_id} role={self.role_id}>"

@@ -15,10 +15,14 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    GrantedScopes,
     Permission,
     Role,
     RoleAssignment,
+    Scope,
     ScopeType,
+    organization,
+    resource,
 )
 from neozen.core.authz.policy import (
     OwnerPolicy,
@@ -34,10 +38,14 @@ from neozen.core.authz.services import (
 __all__ = [
     # Models
     "BUILTIN_ROLES",
+    "GrantedScopes",
     "Permission",
     "Role",
     "RoleAssignment",
+    "Scope",
     "ScopeType",
+    "organization",
+    "resource",
     # Exceptions
     "AuthorizationError",
     "PermissionDenied",

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.authz.exceptions import (
@@ -286,8 +287,11 @@ class TestRoleServiceAssignments:
         self,
         role_service: RoleService,
         role_assignment_repo: RoleAssignmentRepository,
+        session: AsyncSession,
     ) -> None:
-        """Duplicates left by an older NeoZen go too."""
+        """Duplicates go too, where the database has no index against them."""
+        if session.get_bind().dialect.name in {"sqlite", "postgresql"}:
+            await session.execute(text("DROP INDEX uq_role_assignments_held_once"))
         role = await role_service.create_role(name="editor", permissions=["p:w"])
         for assignment_id in ("a1", "a2"):
             await role_assignment_repo.create(
@@ -300,6 +304,8 @@ class TestRoleServiceAssignments:
                 granted_at=datetime.now(UTC),
                 expires_at=None,
             )
+
+        assert len(await role_service.get_subject_roles("user123")) == 2
 
         await role_service.revoke_role("user123", "editor")
 

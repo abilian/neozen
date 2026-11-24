@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.database import in_session
+from neozen.core.utils import ensure_utc
 
 if TYPE_CHECKING:
     from neozen.core.authz.services import RoleService
@@ -75,11 +77,9 @@ async def _assign_role(
     session: AsyncSession,
     subject_id: str,
     role_name: str,
-    scope_type: str | None,
-    scope_id: str | None,
+    place: dict[str, Any],
 ) -> dict:
     """Assign a role to a subject."""
-    from neozen.core.authz.models import ScopeType  # ruff: ignore[import-outside-top-level]
     from neozen.storage.sqlalchemy import SubjectRepository  # ruff: ignore[import-outside-top-level]
 
     if not await SubjectRepository(session=session).exists(id=subject_id):
@@ -87,13 +87,8 @@ async def _assign_role(
         raise ValueError(msg)
     service = _role_service(session)
 
-    st = ScopeType(scope_type) if scope_type else ScopeType.GLOBAL
-
     assignment = await service.assign_role(
-        subject_id=subject_id,
-        role_name=role_name,
-        scope_type=st,
-        scope_id=scope_id,
+        subject_id=subject_id, role_name=role_name, **place
     )
 
     return {
@@ -102,45 +97,58 @@ async def _assign_role(
         "role_id": assignment.role_id,
         "scope_type": str(assignment.scope_type),
         "scope_id": assignment.scope_id,
+        "resource_type": assignment.resource_type,
     }
+
+
+def _place(args: argparse.Namespace) -> dict[str, Any]:
+    """Where the role applies, as `RoleService` takes it.
+
+    Raises:
+        ValueError: A resource type without a resource.
+    """
+    from neozen.core.authz.models import Scope, ScopeType  # ruff: ignore[import-outside-top-level]
+
+    scope_type = ScopeType(args.scope_type)
+    if args.resource_type is None:
+        return {"scope_type": scope_type, "scope_id": args.scope_id}
+    if args.scope_id is None:
+        msg = "--resource-type needs --scope-type resource and a --scope-id"
+        raise ValueError(msg)
+    return {"scope": Scope(scope_type, args.scope_id, args.resource_type)}
 
 
 async def _revoke_role(
     session: AsyncSession,
     subject_id: str,
     role_name: str,
-    scope_type: str | None,
-    scope_id: str | None,
+    place: dict[str, Any],
 ) -> None:
     """Revoke a role from a subject."""
-    from neozen.core.authz.models import ScopeType  # ruff: ignore[import-outside-top-level]
-
-    service = _role_service(session)
-
-    st = ScopeType(scope_type) if scope_type else ScopeType.GLOBAL
-
-    await service.revoke_role(
-        subject_id=subject_id,
-        role_name=role_name,
-        scope_type=st,
-        scope_id=scope_id,
+    await _role_service(session).revoke_role(
+        subject_id=subject_id, role_name=role_name, **place
     )
 
 
 async def _list_subject_roles(session: AsyncSession, subject_id: str) -> list[dict]:
-    """List roles assigned to a subject."""
+    """List roles assigned to a subject, and where each applies."""
     service = _role_service(session)
-
-    roles = await service.get_subject_roles(subject_id)
+    roles = {role.id: role for role in await service.list_roles()}
+    now = datetime.now(UTC)
 
     return [
         {
-            "id": r.id,
-            "name": r.name,
-            "permissions": list(r.permissions),
-            "is_system": r.is_system,
+            "id": role.id,
+            "name": role.name,
+            "permissions": role.get_permissions_list(),
+            "is_system": role.is_system,
+            "scope_type": str(assignment.scope_type),
+            "scope_id": assignment.scope_id,
+            "resource_type": assignment.resource_type,
         }
-        for r in roles
+        for assignment in await service.get_subject_role_assignments(subject_id)
+        if assignment.expires_at is None or ensure_utc(assignment.expires_at) > now
+        if (role := roles.get(assignment.role_id)) is not None
     ]
 
 
@@ -230,19 +238,17 @@ def assign(args: argparse.Namespace) -> int:
     """Assign a role to a subject."""
     subject_id = args.subject_id
     role_name = args.role
-    scope_type = args.scope_type
-    scope_id = args.scope_id
 
     async def run(session: AsyncSession) -> int:
-        result = await _assign_role(
-            session, subject_id, role_name, scope_type, scope_id
-        )
+        result = await _assign_role(session, subject_id, role_name, _place(args))
         print("Role assigned successfully!")
         print(f"  Subject: {result['subject_id']}")
         print(f"  Role:    {result['role_id']}")
         print(f"  Scope:   {result['scope_type']}")
         if result["scope_id"]:
             print(f"  Scope ID: {result['scope_id']}")
+        if result["resource_type"]:
+            print(f"  Resource type: {result['resource_type']}")
         return 0
 
     return in_session(run)
@@ -252,15 +258,21 @@ def revoke(args: argparse.Namespace) -> int:
     """Revoke a role from a subject."""
     subject_id = args.subject_id
     role_name = args.role
-    scope_type = args.scope_type
-    scope_id = args.scope_id
 
     async def run(session: AsyncSession) -> int:
-        await _revoke_role(session, subject_id, role_name, scope_type, scope_id)
+        await _revoke_role(session, subject_id, role_name, _place(args))
         print(f"Role '{role_name}' revoked from subject '{subject_id}'.")
         return 0
 
     return in_session(run)
+
+
+def _where(assigned: dict) -> str:
+    """Where a role applies, nothing for everywhere."""
+    if assigned["scope_type"] == "global":
+        return ""
+    kind = assigned["resource_type"] or assigned["scope_type"]
+    return f" in {kind} {assigned['scope_id']}"
 
 
 def show_subject(args: argparse.Namespace) -> int:
@@ -281,7 +293,7 @@ def show_subject(args: argparse.Namespace) -> int:
             else:
                 for r in roles:
                     system = " (system)" if r["is_system"] else ""
-                    print(f"  - {r['name']}{system}")
+                    print(f"  - {r['name']}{system}{_where(r)}")
                     print(f"    Permissions: {', '.join(r['permissions'])}")
             print()
             print(f"Total: {len(roles)} role(s)")

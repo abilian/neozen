@@ -4,6 +4,7 @@ Defines the core models for role-based access control:
 - Permission: A string representing an action on a resource
 - Role: A named collection of permissions
 - RoleAssignment: Links a subject to a role with optional scoping
+- Scope: An organization, or a resource of the application's, a role applies in
 """
 
 from __future__ import annotations
@@ -21,6 +22,65 @@ class ScopeType(StrEnum):
     GLOBAL = "global"  # Role applies everywhere
     TEAM = "team"  # Role applies within a specific team
     RESOURCE = "resource"  # Role applies to a specific resource
+    ORGANIZATION = "organization"  # Role applies within an organization
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Where a role applies, when it isn't everywhere.
+
+    Build one with `organization` or `resource`.
+
+    Attributes:
+        type: The kind of scope; not GLOBAL, since a global role applies in
+            every scope already
+        id: The organization's, or the resource's
+        resource_type: The kind of resource, as the application names it. A
+            role on the project 42 isn't one on the document 42.
+    """
+
+    type: ScopeType
+    id: str
+    resource_type: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.type == ScopeType.GLOBAL:
+            msg = "Global roles apply in every scope: GLOBAL isn't one"
+            raise ValueError(msg)
+        if self.resource_type is not None and self.type != ScopeType.RESOURCE:
+            msg = f"A scope of type {self.type} has no resource_type"
+            raise ValueError(msg)
+
+
+def organization(organization_id: str) -> Scope:
+    """The scope of an organization."""
+    if not organization_id:
+        msg = "An organization's scope needs its id"
+        raise ValueError(msg)
+    return Scope(ScopeType.ORGANIZATION, organization_id)
+
+
+def resource(resource_type: str, resource_id: str) -> Scope:
+    """The scope of one of the application's resources."""
+    if not resource_type or not resource_id:
+        msg = "A resource's scope needs its type and its id"
+        raise ValueError(msg)
+    return Scope(ScopeType.RESOURCE, resource_id, resource_type)
+
+
+@dataclass(frozen=True)
+class GrantedScopes:
+    """Where a subject's roles give a permission (`RoleService.scopes_granting`).
+
+    Attributes:
+        everywhere: A global role gives it
+        organizations: The ids of the organizations a role gives it in
+        resources: The ids of the resources, of the type asked for
+    """
+
+    everywhere: bool = False
+    organizations: frozenset[str] = frozenset()
+    resources: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -155,11 +215,12 @@ class RoleAssignment:
         id: Unique identifier
         subject_id: The subject receiving the role
         role_id: The role being assigned
-        scope_type: How the role is scoped (global, team, resource)
-        scope_id: ID of the team or resource (if scoped)
+        scope_type: How the role is scoped (global, organization, resource, team)
+        scope_id: ID of the organization, resource or team (if scoped)
         granted_by: Subject who granted the role (None for system)
         granted_at: When the role was granted
         expires_at: When the assignment expires (None for permanent)
+        resource_type: The kind of resource (if scoped to one)
     """
 
     id: str
@@ -170,6 +231,7 @@ class RoleAssignment:
     granted_by: str | None = None
     granted_at: datetime | None = None
     expires_at: datetime | None = None
+    resource_type: str | None = None
 
     def is_expired(self) -> bool:
         """Check if this assignment has expired."""

@@ -49,11 +49,11 @@ NeoZen provides three system roles:
 |------|-------------|-------------|
 | `superuser` | `*:*` | Full access to everything |
 | `admin` | `user:*`, `role:*`, `client:*` | Manage users, roles, OAuth clients |
-| `user` | `user:read:own`, `user:write:own`, `session:*:own` | Basic authenticated user |
+| `user` | `user:read:own`, `user:update:own` | Basic authenticated user |
 
 ### Role Assignments
 
-Roles can be assigned globally or scoped to a team/resource:
+A role applies everywhere (global), or within a scope: an organization, or one of your resources ([below](#scopes)).
 
 !!! note "Roles assigned to groups"
     The admin console can assign a role to a group, and its permission views count it, but `has_permission` and the guards ignore it: only roles assigned to the subject itself are checked.
@@ -69,17 +69,18 @@ assignment = RoleAssignment(
     scope_type=ScopeType.GLOBAL,
 )
 
-# Team-scoped assignment
+# In an organization
 assignment = RoleAssignment(
     id="ra_2",
     subject_id="user_456",
-    role_id="role_admin",
-    scope_type=ScopeType.TEAM,
-    scope_id="team_engineering",
+    role_id="role_editor",
+    scope_type=ScopeType.ORGANIZATION,
+    scope_id="org_agency",
 )
 
 # Time-limited assignment
 from datetime import datetime, timedelta, UTC
+
 assignment = RoleAssignment(
     id="ra_3",
     subject_id="user_789",
@@ -88,6 +89,60 @@ assignment = RoleAssignment(
     expires_at=datetime.now(UTC) + timedelta(days=30),
 )
 ```
+
+## Scopes
+
+```python
+from neozen.core.authz import organization, resource
+
+await roles.assign_role(ann.id, "editor", scope=organization(agency.id))
+await roles.assign_role(bob.id, "viewer", scope=resource("project", project.id))
+```
+
+- **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use its ids.
+- **A resource** is the application's: NeoZen knows its type, a name you choose, and its id. A role on the project 42 is none on the document 42.
+- A role is held once in a scope: assigning it again renews it, with the new expiry.
+- The built-in roles `superuser`, `admin` and `user` are refused in an organization.
+
+A check says which scopes apply: global roles count, and those in any of them.
+
+```python
+allowed = await authorization.has_permission(
+    subject_id,
+    "project:read",
+    scopes=[resource("project", project.id), organization(project.organization_id)],
+)
+```
+
+!!! danger "The organization comes from the resource's row"
+    Load the project, then take its `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
+
+`require_permission` takes `scopes` too. The decorators (`roles_required`, `permissions_required`) read global roles only: a check within an organization needs the resource, so it belongs in the handler.
+
+### Listing What Someone May Reach
+
+An overview needs every project someone may read, without a check per project:
+
+```python
+granted = await roles.scopes_granting(
+    subject_id, "project:read", resource_type="project"
+)
+
+query = select(Project)
+if not granted.everywhere:
+    query = query.where(
+        or_(
+            Project.organization_id.in_(granted.organizations),
+            Project.id.in_(granted.resources),
+        )
+    )
+```
+
+Policies aren't applied, as they look at one resource at a time: if yours deny, check each row you show.
+
+### Teams, and Resources Without a Type
+
+`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. They keep working. A role on a resource without a type counts where the check gives none, and nowhere else. `TEAM` is nothing but an id of yours: for new code, use an organization.
 
 ## Using the Role Service
 
@@ -117,13 +172,15 @@ def require_permission(permission_str):
             if not current_user.has_role("admin"):  # simplified check
                 abort(403)
             return f(*args, **kwargs)
+
         return wrapper
+
     return decorator
+
 
 @app.route("/admin/users")
 @require_permission("user:read")
-def admin_users():
-    ...
+def admin_users(): ...
 ```
 
 ### Litestar
@@ -135,9 +192,10 @@ def require_role(role_name: str):
         roles = await get_subject_roles(session_factory, user.id)
         if role_name not in roles:
             raise NotAuthorizedException("Insufficient permissions")
+
     return guard
 
+
 @get("/admin/users", guards=[login_required(), require_role("admin")])
-async def admin_users(request: Request) -> Response:
-    ...
+async def admin_users(request: Request) -> Response: ...
 ```
