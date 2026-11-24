@@ -40,7 +40,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
 | `neozen.toml` | `neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
 | PostgreSQL | The integration tests that use the database fixtures run on PostgreSQL in CI, and locally with `NEOZEN_TEST_DATABASE_URL` or `make test-postgres-docker`. The other tests use SQLite |
-| MariaDB, MySQL | Not supported yet: their `DATETIME` keeps whole seconds, so the password history can't order passwords set in the same second. The integration tests run there (`make test-mariadb-docker`) with that one failure expected |
+| MariaDB, MySQL | Not supported yet. `DATETIME` keeps whole seconds, so what happens within a second can't be ordered (the password history, a renewed invitation). Nothing in the database stops a role from being assigned twice. With the default isolation level, two changes of a group's members at once can be mixed, or refused with an error. Downgrades of the schema fail. The integration tests run there (`make test-mariadb-docker`), and some fail for these reasons |
 
 ## Sketch
 
