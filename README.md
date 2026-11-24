@@ -5,7 +5,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://git.sr.ht/~sfermigier/neozen/tree/main/item/LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 
-NeoZen (**N**eoZe**N** = Auth**N** + Auth**Z**) is a framework-agnostic authentication and authorization toolkit for Python. It can also run, secondarily, as a self-hosted service with an admin console; that service is also a small identity provider (OpenID Connect, and SCIM for users; experimental).
+NeoZen (**N**eoZe**N** = Auth**N** + Auth**Z**) is a framework-agnostic authentication and authorization toolkit for Python. It can also run, secondarily, as a self-hosted service with an admin console; that service is also a small identity provider (OpenID Connect, and SCIM; experimental).
 
 > **Status**: 0.9 is the first public release. Docs, tests, packaging and the reference deployment are in good shape, but 0.9 is not yet semver-stable: the API may evolve before 1.0. Some features are experimental or sketched: see [Status](https://neozen.lab.abilian.com/status/).
 
@@ -23,7 +23,7 @@ See the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quicks
 
 ### As a self-hosted service
 
-`docker compose up -d` to run NeoZen as its own IAM service with an admin console. Other apps can sign in through it with OpenID Connect, and an identity provider can provision its users over SCIM (experimental: password sign-in, consent and sign-out pages).
+`docker compose up -d` to run NeoZen as its own IAM service with an admin console. Other apps can sign in through it with OpenID Connect, and a directory can provision its users and groups over SCIM (experimental: password sign-in, consent and sign-out pages).
 
 ```bash
 cd deploy/docker
@@ -39,7 +39,7 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **Authorization**: role-based access control (RBAC), permissions, policy-based authorization
 - **OAuth 2.1 server**: authorization code with PKCE, refresh, client credentials
 - **OpenID Connect 1.0 Provider** (experimental): discovery, JWKS, ID tokens, UserInfo, consent, RP-initiated logout, dynamic client registration, `prompt=login` and `max_age`
-- **SCIM 2.0 server** (experimental): User and Group resources with filters and PATCH, as framework-neutral handlers your app mounts, and a SQL adapter for users
+- **SCIM 2.0 server** (experimental): User and Group resources with filters and PATCH, as framework-neutral handlers your app mounts, and SQL adapters for both
 - **LDAP backend** (experimental): read-only LDAP/Active Directory with bind-based password authentication; no writes, pooling or group lookups
 - **Sessions, groups, invitations, rate limiting, i18n**
 - **Account lockout**: a `LockoutManager` your login handler calls; the factors don't call it

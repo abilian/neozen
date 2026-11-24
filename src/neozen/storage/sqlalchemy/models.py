@@ -26,6 +26,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -452,9 +453,23 @@ class Group(AuditColumns, Base):
 
     Groups allow organizing users and assigning roles collectively.
     Supports nested groups via parent_id.
+
+    `managed_by` names the directory, or the application's rule, that
+    keeps the group; null for administrators. `external_id` is the
+    directory's own id for it.
     """
 
     __tablename__ = "groups"
+    # NULLs aren't compared: the groups of administrators may share a name.
+    __table_args__ = (
+        Index("uq_groups_managed_by_name", "managed_by", "name", unique=True),
+        Index(
+            "uq_groups_managed_by_external_id",
+            "managed_by",
+            "external_id",
+            unique=True,
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
@@ -480,6 +495,8 @@ class Group(AuditColumns, Base):
         ),
         nullable=True,
     )
+    managed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     def __repr__(self) -> str:
         return f"<Group id={self.id} name={self.name}>"

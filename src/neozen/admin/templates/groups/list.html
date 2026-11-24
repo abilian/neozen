@@ -50,7 +50,9 @@
                             </span>
                         </div>
                         <div class="ml-4">
-                            <div class="font-medium text-gray-900">{{ group.name }}</div>
+                            <div class="font-medium text-gray-900">{{ group.name }}
+                                {% if group.managed_by %}<span class="inline-flex items-center rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-medium text-indigo-800">Kept by {{ group.managed_by }}</span>{% endif %}
+                            </div>
                             <div class="text-gray-500 text-sm">{{ group.description[:50] ~ '...' if group.description|length > 50 else group.description or 'No description' }}</div>
                         </div>
                     </div>
@@ -73,9 +75,11 @@
                     <div class="flex justify-end gap-2">
                         <a href="groups/{{ group.id }}"
                            class="text-indigo-600 hover:text-indigo-900">View</a>
+                        {% if not group.managed_by %}
                         <button type="button"
                                 @click="$dispatch('open-confirm-delete', { action: 'groups/{{ group.id }}/delete' })"
                                 class="text-red-600 hover:text-red-900">Delete</button>
+                        {% endif %}
                     </div>
                 </td>
             </tr>

@@ -211,6 +211,9 @@ class GroupMember:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GroupMember:
+        if not isinstance(data["value"], str):
+            msg = "A member's value must be a string"
+            raise SCIMValidationError(msg)
         return cls(
             value=data["value"],
             display=data.get("display"),

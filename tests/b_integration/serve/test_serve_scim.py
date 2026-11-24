@@ -30,8 +30,14 @@ SCIM = "/scim/v2"
 class ScimProvider(Provider):
     """The serve app, with SCIM for a client `idp` and one `other`."""
 
-    def __init__(self, tmp_path: Path) -> None:
-        super().__init__(tmp_path, scim_clients=(IDP,))
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        scim_clients: tuple[str, ...] = (IDP,),
+        db_url: str | None = None,
+    ) -> None:
+        super().__init__(tmp_path, db_url=db_url, scim_clients=scim_clients)
         self.app.on_startup.append(self._create_provisioning_clients)
         self.secrets: dict[str, str] = {}
 
@@ -278,13 +284,13 @@ def test_a_client_not_named_or_without_the_scope_is_refused(
     assert (listed.status_code, created.status_code) == (401, 401)
 
 
-def test_discovery_says_users_and_patch(tmp_path: Path) -> None:
+def test_discovery_says_users_groups_and_patch(tmp_path: Path) -> None:
     with TestClient(ScimProvider(tmp_path).app, base_url=ISSUER) as http:
         config = http.get(f"{SCIM}/ServiceProviderConfig").json()
         types = http.get(f"{SCIM}/ResourceTypes").json()
 
     assert config["patch"]["supported"] is True
-    assert [t["name"] for t in types["Resources"]] == ["User"]
+    assert [t["name"] for t in types["Resources"]] == ["User", "Group"]
 
 
 def test_without_scim_clients_nothing_is_mounted(tmp_path: Path) -> None:

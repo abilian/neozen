@@ -17,6 +17,7 @@ from neozen.core.audit.types import AuditLogEntry, AuditOutcome
 from neozen.core.authz.models import Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.models import GroupRole
+from neozen.core.groups.service import require_keeper
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
@@ -974,7 +975,7 @@ class AdminService:
         Returns:
             The updated group
         """
-        group = await self.get_group(group_id)
+        group = await self._own_group(group_id)
         updates: dict[str, Any] = {}
         if name is not None:
             updates["name"] = name
@@ -992,8 +993,18 @@ class AdminService:
         Args:
             group_id: The group ID
         """
-        group = await self.get_group(group_id)
+        group = await self._own_group(group_id)
         await self.group_repo.delete(group)
+
+    async def _own_group(self, group_id: str) -> Group:
+        """A group administrators keep, so may change here.
+
+        Raises:
+            ManagedGroupError: A directory, or a rule, keeps it.
+        """
+        group = await self.get_group(group_id)
+        require_keeper(group, None)
+        return group
 
     async def get_group_members(self, group_id: str) -> list[tuple[Subject, str]]:
         """Get the members of a group, with their membership role."""
@@ -1027,6 +1038,7 @@ class AdminService:
         if role not in set(GroupRole):
             msg = f"Unknown membership role {role!r}: owner, admin or member"
             raise ValueError(msg)
+        await self._own_group(group_id)
         # Already a member: the new role replaces the old one.
         existing = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
@@ -1053,6 +1065,7 @@ class AdminService:
             group_id: The group ID
             subject_id: The subject ID to remove
         """
+        await self._own_group(group_id)
         memberships = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
         )
@@ -1085,6 +1098,7 @@ class AdminService:
         Returns:
             The group role assignment
         """
+        await self._own_group(group_id)
         role = await self.get_role(role_name)
 
         existing = await self.group_role_assignment_repo.get_many_by(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
@@ -25,10 +27,12 @@ class Group(Protocol):
 
     Attributes:
         id: Unique identifier
-        name: Group name (unique)
+        name: Group name (unique among the groups of its keeper)
         description: Free-form description
         created_at: When the group was created
         created_by: Subject ID of the creator (optional)
+        managed_by: The directory, or the application's rule, that keeps the
+            group; None for administrators
     """
 
     @property
@@ -45,6 +49,9 @@ class Group(Protocol):
 
     @property
     def created_by(self) -> str | None: ...
+
+    @property
+    def managed_by(self) -> str | None: ...
 
 
 class GroupMembership(Protocol):
@@ -74,6 +81,14 @@ class GroupMembership(Protocol):
     def joined_at(self) -> datetime: ...
 
 
+@dataclass(frozen=True)
+class MembersChange:
+    """Who a change of a group's members added to it, and removed from it."""
+
+    came: frozenset[str] = frozenset()
+    left: frozenset[str] = frozenset()
+
+
 class GroupRepository[G: Group](Protocol):
     """Repository protocol for groups, of the store's own model `G`."""
 
@@ -81,7 +96,9 @@ class GroupRepository[G: Group](Protocol):
 
     async def get_by_id(self, group_id: str) -> G | None: ...
 
-    async def get_by_name(self, name: str) -> G | None: ...
+    async def get_by_name(self, name: str, managed_by: str | None = None) -> G | None:
+        """The group of that name kept by `managed_by`, None for administrators."""
+        ...
 
     async def list_all(self) -> list[G]: ...
 
@@ -105,6 +122,30 @@ class GroupMembershipRepository[M: GroupMembership](Protocol):
 
     async def delete(self, obj: M) -> None: ...
 
+    async def change_members(
+        self, group_id: str, *, add: Collection[str], remove: Collection[str]
+    ) -> MembersChange:
+        """Add plain members and remove others, whoever is one already or isn't.
+
+        Two changes of one group at once wait for each other.
+        """
+        ...
+
+    async def set_members(
+        self, group_id: str, subject_ids: Collection[str]
+    ) -> MembersChange:
+        """Make these the group's members, and nobody else.
+
+        Two changes of one group at once wait for each other.
+        """
+        ...
+
+    async def active_groups(
+        self, subject_ids: Collection[str]
+    ) -> dict[str, frozenset[str]]:
+        """The ids of each subject's active groups, for the active subjects."""
+        ...
+
 
 __all__ = [
     "Group",
@@ -112,4 +153,5 @@ __all__ = [
     "GroupMembershipRepository",
     "GroupRepository",
     "GroupRole",
+    "MembersChange",
 ]

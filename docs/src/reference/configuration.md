@@ -104,7 +104,7 @@ The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into con
 | `authorization_code_lifetime` | `10m` | Authorization code validity |
 | `require_pkce` | true | When false, confidential clients may skip PKCE. Public clients always need S256 |
 | `allow_refresh_token_rotation` | true | Issue a new refresh token on each refresh and revoke the old one. Public clients always rotate |
-| `scim_clients` | `[]` | Client ids whose tokens with the `scim` scope may provision users; `neozen serve` mounts `/scim/v2` only when set ([SCIM](../guides/scim.md#in-neozen-serve)) |
+| `scim_clients` | `[]` | Client ids whose tokens with the `scim` scope may provision users and groups; `neozen serve` mounts `/scim/v2` only when set ([SCIM](../guides/scim.md#in-neozen-serve)) |
 | `signing_key_file` | unset | PEM file of the RS256 signing key, created with mode 0600 if missing |
 | `jwt_access_tokens` | false | Issue RFC 9068 JWT access tokens (`typ: at+jwt`) instead of opaque ones; needs `issuer` and `jwt_audience` |
 | `jwt_audience` | unset | `aud` claim of JWT access tokens |

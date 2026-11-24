@@ -4,6 +4,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
+
+### Added
+
+- Groups kept by a directory, or by a rule of the application's: `managed_by` names the keeper, which alone changes the group. `GroupService.create_group(managed_by=..., external_id=...)`; `set_members`, which returns who came and who left; `change_members`; `managed_by=` on `update_group`, `delete_group` and `get_group_by_name`. Everything else, the console included, raises `ManagedGroupError`. `InvitationService(group_repository=...)` refuses invitations to such a group. Their names are unique per keeper. They have plain members, no owner, and can't be given roles yet
+- `GroupService.principals_of(subject_ids)`: the ids each subject acts as, its own and its active groups', for an application's access control lists. A disabled or unknown subject acts as nobody
+- SCIM groups on the SQL storage: `SCIMGroupAdapter(session, directory)` in `neozen.storage.sqlalchemy.scim`, which sees and changes one directory's groups
+- `neozen serve` mounts SCIM `/Groups` next to `/Users`, for the directory `scim`; discovery lists them
+- SCIM PATCH of groups: `SCIMGroupService.patch_group` and `GroupsEndpoint.patch`, with the two ways to remove a member, RFC 7644's path (`members[value eq "…"]`, Okta) and Entra ID's value. Members are added and removed one by one, so two requests at once don't undo each other. `excludedAttributes=members` is heeded on `/Groups`
+- The console names the keeper of a group
+
+### Changed
+
+- New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
+- `neozen.core.groups`: the `Group` protocol has `managed_by`; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
+- `neozen.core.scim.GroupAdapter`: `get` and `list_all` take `members=`, and it has `patch`. An adapter of your own adds them
+- `GroupService.remove_member` and `change_role` raise `GroupNotFoundError` for an unknown group; they raised `NotAMemberError`
+
+### Fixed
+
+- SCIM: a PATCH whose body isn't an object, whose `schemas` is null or whose `path` isn't a string answered 500; it answers 400. A group's member whose `value` isn't a string is refused too (400)
+- `docs/src/guides/groups.md` called `remove_member` without its `actor_id`
+
 ## [0.12.0] - 2026-11-24
 
 **Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `auth_time` to `oauth_authorization_codes`. An authorization code model of your own needs the column too.

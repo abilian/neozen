@@ -34,10 +34,12 @@ PASSWORD = "a long enough password"
 class Provider:
     """The serve app, with a user and a client created at startup."""
 
-    def __init__(self, tmp_path: Path, **oauth_server: Any) -> None:
+    def __init__(
+        self, tmp_path: Path, *, db_url: str | None = None, **oauth_server: Any
+    ) -> None:
         self.app = build_serve_app(
             ServeConfig(
-                db_url=f"sqlite+aiosqlite:///{tmp_path}/neozen.db",
+                db_url=db_url or f"sqlite+aiosqlite:///{tmp_path}/neozen.db",
                 secret_key=SECRET_KEY,
                 cookie_secure=False,
                 session_dir=str(tmp_path / "sessions"),

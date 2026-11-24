@@ -21,19 +21,19 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 
 - **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](guides/authorization.md)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
-- **Groups and invitations**: group membership, and invitations sent by email ([guide](guides/groups.md))
+- **Groups and invitations**: groups kept by administrators, by a directory or by rules of your own, the ids a subject acts as for your access control lists, and invitations sent by email ([guide](guides/groups.md))
 
 ## Identity Provider
 
 - **OAuth 2.1 server**: authorization code with PKCE, refresh token and client credentials grants; revocation and introspection; opaque or JWT access tokens
 - **OpenID Connect 1.0 provider** (experimental): ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration, `prompt=login` and `max_age` ([guide](guides/oidc.md))
-- **SCIM 2.0 server** (experimental): User and Group resources, with filters, PATCH and discovery, as handlers your app mounts, and a SQL adapter for users ([guide](guides/scim.md))
+- **SCIM 2.0 server** (experimental): User and Group resources, with filters, PATCH and discovery, as handlers your app mounts, and SQL adapters for both ([guide](guides/scim.md))
 - **LDAP backend** (experimental): a read-only LDAP or Active Directory subject store, with bind authentication; no pooling or group lookups ([guide](guides/ldap.md))
 
 ## Administration
 
 - **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its settings pages show the configuration in force, read-only: the console's own, the registered OAuth clients, and the applications' settings from `neozen.toml` (social login, OAuth server, email, the names users see)
-- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md)). With `[oauth_server]` enabled, it is an OpenID Connect provider too, and a SCIM server for users with `scim_clients` (both experimental)
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](get-started/self-hosted.md)). With `[oauth_server]` enabled, it is an OpenID Connect provider too, and a SCIM server for users and groups with `scim_clients` (both experimental)
 
 ## Security
 

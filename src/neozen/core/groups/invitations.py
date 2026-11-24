@@ -15,6 +15,8 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
+from neozen.core.groups.models import GroupRepository
+from neozen.core.groups.service import require_keeper
 from neozen.core.utils import ensure_utc
 
 
@@ -166,6 +168,10 @@ class InvitationService[I: Invitation]:
     - Actually creating the user / adding to groups / assigning roles
       after `accept_invitation()` returns details
 
+    With a `group_repository`, an invitation to a group that administrators
+    don't keep is refused. `GroupService.add_member` refuses it anyway when
+    the invitation is accepted.
+
     Example:
         service = InvitationService(
             config=InvitationConfig(
@@ -193,10 +199,13 @@ class InvitationService[I: Invitation]:
         config: InvitationConfig,
         repository: InvitationRepository[I],
         token_hash_key: str,
+        *,
+        group_repository: GroupRepository[Any] | None = None,
     ) -> None:
         self.config = config
         self.repository = repository
         self.token_hash_key = token_hash_key
+        self.group_repository = group_repository
 
     @staticmethod
     def _new_id() -> str:
@@ -215,7 +224,15 @@ class InvitationService[I: Invitation]:
 
         Returns the invitation record and the plain-text token to send
         in the email. Only the hash is stored.
+
+        Raises:
+            ManagedGroupError: A directory, or a rule, keeps one of the groups.
         """
+        if self.group_repository is not None:
+            for group_id in group_ids or []:
+                group = await self.group_repository.get_by_id(group_id)
+                if group is not None:
+                    require_keeper(group, None)
         token, token_hash = generate_token_hash_pair(
             self.token_hash_key,
             prefix=self.config.token_prefix,

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -18,12 +20,19 @@ from neozen.core.groups.invitations import (
     InvitationService,
     InvitationStatus,
 )
-from neozen.core.groups.models import Group, GroupMembership, GroupRole
+from neozen.core.groups.models import (
+    Group,
+    GroupMembership,
+    GroupRole,
+    MembersChange,
+)
 from neozen.core.groups.service import (
     GroupAlreadyExistsError,
+    GroupError,
     GroupNotFoundError,
     GroupService,
     InsufficientPermissionsError,
+    ManagedGroupError,
     NotAMemberError,
 )
 
@@ -39,6 +48,8 @@ class MockGroup:
     description: str
     created_at: datetime
     created_by: str | None
+    managed_by: str | None = None
+    external_id: str | None = None
 
 
 @dataclass
@@ -65,9 +76,11 @@ class MockGroupRepository:
                 return g  # type: ignore[return-value]
         return None
 
-    async def get_by_name(self, name: str) -> Group | None:
+    async def get_by_name(
+        self, name: str, managed_by: str | None = None
+    ) -> Group | None:
         for g in self._groups:
-            if g.name == name:
+            if (g.name, g.managed_by) == (name, managed_by):
                 return g  # type: ignore[return-value]
         return None
 
@@ -86,6 +99,7 @@ class MockGroupRepository:
 class MockMembershipRepository:
     def __init__(self) -> None:
         self._members: list[MockMembership] = []
+        self.active_subjects: set[str] = set()
 
     async def create(self, **data: Any) -> GroupMembership:
         m = MockMembership(**data)
@@ -114,6 +128,42 @@ class MockMembershipRepository:
     async def delete(self, obj: GroupMembership) -> None:
         self._members.remove(obj)  # type: ignore[arg-type]
 
+    async def change_members(
+        self, group_id: str, *, add: Collection[str], remove: Collection[str]
+    ) -> MembersChange:
+        members = {m.subject_id for m in self._members if m.group_id == group_id}
+        return self._change(
+            group_id, set(add) - set(remove) - members, set(remove) & members
+        )
+
+    async def set_members(
+        self, group_id: str, subject_ids: Collection[str]
+    ) -> MembersChange:
+        members = {m.subject_id for m in self._members if m.group_id == group_id}
+        wanted = set(subject_ids)
+        return self._change(group_id, wanted - members, members - wanted)
+
+    def _change(self, group_id: str, came: set[str], left: set[str]) -> MembersChange:
+        self._members = [
+            m
+            for m in self._members
+            if m.group_id != group_id or m.subject_id not in left
+        ]
+        self._members += [
+            MockMembership(f"m-{s}", group_id, s, "member", datetime.now(UTC))
+            for s in came
+        ]
+        return MembersChange(frozenset(came), frozenset(left))
+
+    async def active_groups(
+        self, subject_ids: Collection[str]
+    ) -> dict[str, frozenset[str]]:
+        return {
+            s: frozenset(m.group_id for m in self._members if m.subject_id == s)
+            for s in subject_ids
+            if s in self.active_subjects
+        }
+
 
 @pytest.fixture
 def group_service() -> GroupService:
@@ -133,7 +183,7 @@ class TestGroupCRUD:
     async def test_create_group(self, group_service: GroupService) -> None:
         group = await group_service.create_group("engineering")
         assert group.name == "engineering"
-        assert group.id.startswith("grp_")
+        assert str(UUID(group.id)) == group.id
 
     @pytest.mark.anyio
     async def test_create_group_with_owner(self, group_service: GroupService) -> None:
@@ -306,6 +356,115 @@ class TestMembership:
 
 
 # =============================================================================
+# Groups kept by a directory, or by a rule of the application's
+# =============================================================================
+
+
+@pytest.mark.anyio
+class TestManagedGroups:
+    async def test_the_keeper_changes_its_group(
+        self, group_service: GroupService
+    ) -> None:
+        group = await group_service.create_group(
+            "Sales", managed_by="scim", external_id="x1"
+        )
+
+        first = await group_service.set_members(
+            group.id, ["ann", "bob"], managed_by="scim"
+        )
+        second = await group_service.set_members(
+            group.id, ["bob", "eve"], managed_by="scim"
+        )
+        third = await group_service.change_members(
+            group.id, add=["ann", "bob"], remove=["eve", "zoe"], managed_by="scim"
+        )
+        renamed = await group_service.update_group(
+            group.id, name="Sellers", managed_by="scim"
+        )
+
+        assert first == MembersChange(came=frozenset({"ann", "bob"}))
+        assert second == MembersChange(frozenset({"eve"}), frozenset({"ann"}))
+        assert third == MembersChange(frozenset({"ann"}), frozenset({"eve"}))
+        assert renamed.name == "Sellers"
+        members = await group_service.list_members(group.id)
+        assert {(m.subject_id, m.role) for m in members} == {
+            ("ann", "member"),
+            ("bob", "member"),
+        }
+        await group_service.delete_group(group.id, managed_by="scim")
+        assert await group_service.list_groups() == []
+
+    @pytest.mark.parametrize("keeper", [None, "hr"], ids=["administrators", "another"])
+    async def test_nobody_else_does(
+        self, group_service: GroupService, keeper: str | None
+    ) -> None:
+        group = await group_service.create_group("Sales", managed_by="scim")
+        await group_service.set_members(group.id, ["ann"], managed_by="scim")
+
+        refused: list[Callable[[], Awaitable[Any]]] = [
+            lambda: group_service.update_group(group.id, name="X", managed_by=keeper),
+            lambda: group_service.delete_group(group.id, managed_by=keeper),
+            lambda: group_service.add_member(group.id, "eve", actor_id=None),
+            lambda: group_service.remove_member(group.id, "ann", actor_id=None),
+            # Not even oneself: the next sync would put them back.
+            lambda: group_service.remove_member(group.id, "ann", actor_id="ann"),
+            lambda: group_service.change_role(
+                group.id, "ann", GroupRole.OWNER, actor_id=None
+            ),
+            lambda: group_service.set_members(
+                group.id, [], managed_by=keeper or "administrators"
+            ),
+            lambda: group_service.change_members(
+                group.id, remove=["ann"], managed_by=keeper or "administrators"
+            ),
+        ]
+        for change in refused:
+            with pytest.raises(ManagedGroupError, match="kept by scim"):
+                await change()
+
+        assert (await group_service.get_group(group.id)).name == "Sales"
+        members = await group_service.list_members(group.id)
+        assert [m.subject_id for m in members] == ["ann"]
+
+    async def test_a_directory_doesnt_take_an_administrators_group(
+        self, group_service: GroupService
+    ) -> None:
+        group = await group_service.create_group("Sales", owner_id="ann")
+
+        with pytest.raises(ManagedGroupError, match="kept by administrators"):
+            await group_service.set_members(group.id, ["eve"], managed_by="scim")
+
+    async def test_each_keeper_has_its_names(self, group_service: GroupService) -> None:
+        await group_service.create_group("Sales")
+        kept = await group_service.create_group("Sales", managed_by="scim")
+        await group_service.create_group("Sales", managed_by="hr")
+
+        with pytest.raises(GroupAlreadyExistsError):
+            await group_service.create_group("Sales", managed_by="scim")
+        assert await group_service.get_group_by_name("Sales", managed_by="scim") == kept
+
+    async def test_it_has_no_owner(self, group_service: GroupService) -> None:
+        with pytest.raises(GroupError, match="no owner"):
+            await group_service.create_group("S", owner_id="ann", managed_by="scim")
+
+    async def test_principals(self) -> None:
+        memberships = MockMembershipRepository()
+        memberships.active_subjects = {"ann", "bob"}
+        service = GroupService(MockGroupRepository(), memberships)
+        sales = await service.create_group("Sales", managed_by="scim")
+        await service.set_members(sales.id, ["ann", "gone"], managed_by="scim")
+
+        principals = await service.principals_of(["ann", "bob", "gone", "nobody"])
+
+        assert principals == {
+            "ann": frozenset({"ann", sales.id}),
+            "bob": frozenset({"bob"}),
+            "gone": frozenset(),
+            "nobody": frozenset(),
+        }
+
+
+# =============================================================================
 # Invitation Tests
 # =============================================================================
 
@@ -424,6 +583,26 @@ class TestInvitations:
         assert invitation.email == "user@example.com"
         assert invitation.status == InvitationStatus.PENDING.value
         assert token.startswith("nz_inv_")
+
+    @pytest.mark.anyio
+    async def test_an_invitation_names_no_managed_group(self) -> None:
+        groups = MockGroupRepository()
+        members = GroupService(groups, MockMembershipRepository())
+        ours = await members.create_group("Ours")
+        theirs = await members.create_group("Theirs", managed_by="scim")
+        invitations = InvitationService(
+            InvitationConfig(),
+            MockInvitationRepository(),
+            "secret",
+            group_repository=groups,
+        )
+
+        with pytest.raises(ManagedGroupError):
+            await invitations.create_invitation(
+                "bob@example.com", group_ids=[ours.id, theirs.id]
+            )
+        assert await invitations.list_pending() == []
+        await invitations.create_invitation("bob@example.com", group_ids=[ours.id])
 
     @pytest.mark.anyio
     async def test_email_lowercased(

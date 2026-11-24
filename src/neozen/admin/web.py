@@ -25,6 +25,7 @@ from neozen.admin.auth import (
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 from neozen.core.exceptions import NeoZenException
+from neozen.core.groups.service import GroupError
 from neozen.ext.litestar.rate_limit import get_client_ip
 from neozen.storage import DoesNotExist
 
@@ -95,7 +96,13 @@ async def get_admin_service(request: Request) -> AsyncGenerator[AdminService, No
 # Duplicates arrive as Advanced Alchemy's error from repositories, and as
 # SQLAlchemy's from a commit.
 _CONFLICT_ERRORS = (RepositoryIntegrityError, IntegrityError)
-ADMIN_ERRORS = (DoesNotExist, *_CONFLICT_ERRORS, NeoZenException, ValueError)
+ADMIN_ERRORS = (
+    DoesNotExist,
+    *_CONFLICT_ERRORS,
+    NeoZenException,
+    GroupError,
+    ValueError,
+)
 
 
 def describe_error(error: Exception) -> str:

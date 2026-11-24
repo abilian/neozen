@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+from collections.abc import Collection
 from datetime import UTC, datetime
 
 from neozen.core.groups.models import (
@@ -11,7 +12,9 @@ from neozen.core.groups.models import (
     GroupMembershipRepository,
     GroupRepository,
     GroupRole,
+    MembersChange,
 )
+from neozen.core.utils import generate_id
 
 
 class GroupError(Exception):
@@ -34,6 +37,27 @@ class InsufficientPermissionsError(GroupError):
     """Raised when an actor lacks permissions for an operation."""
 
 
+class ManagedGroupError(GroupError):
+    """Raised when a group is changed by someone else than its keeper."""
+
+    def __init__(self, group: Group) -> None:
+        keeper = group.managed_by or "administrators"
+        super().__init__(f"The group '{group.name}' is kept by {keeper}")
+
+
+def require_keeper(group: Group, managed_by: str | None) -> None:
+    """Refuse a change to a group by anyone but its keeper.
+
+    `managed_by` is who asks: a directory or a rule of the application's,
+    None for administrators.
+
+    Raises:
+        ManagedGroupError: Someone else keeps the group.
+    """
+    if group.managed_by != managed_by:
+        raise ManagedGroupError(group)
+
+
 class GroupService[G: Group, M: GroupMembership]:
     """Service for group management.
 
@@ -42,6 +66,10 @@ class GroupService[G: Group, M: GroupMembership]:
     - Adding/removing members
     - Changing membership roles
     - Permission checks (owner, admin, member)
+
+    A group is kept by administrators, or by the directory or rule of the
+    application's that `managed_by` names. Only its keeper changes it, with
+    `managed_by=`: it has plain members, no owner.
 
     Example:
         service = GroupService(
@@ -78,23 +106,32 @@ class GroupService[G: Group, M: GroupMembership]:
         *,
         description: str = "",
         owner_id: str | None = None,
+        managed_by: str | None = None,
+        external_id: str | None = None,
     ) -> G:
         """Create a new group.
 
-        If `owner_id` is given, the creator is added as the OWNER.
+        If `owner_id` is given, the creator is added as the OWNER. With
+        `managed_by`, the directory or rule of that name keeps the group,
+        which has no owner; `external_id` is the directory's id for it.
         """
-        existing = await self.group_repository.get_by_name(name)
+        if managed_by is not None and owner_id is not None:
+            msg = f"A group kept by {managed_by} has no owner"
+            raise GroupError(msg)
+        existing = await self.group_repository.get_by_name(name, managed_by)
         if existing is not None:
             msg = f"Group '{name}' already exists"
             raise GroupAlreadyExistsError(msg)
 
         now = datetime.now(UTC)
         group = await self.group_repository.create(
-            id=self._new_id("grp"),
+            id=generate_id(),
             name=name,
             description=description,
             created_at=now,
             created_by=owner_id,
+            managed_by=managed_by,
+            external_id=external_id,
         )
 
         if owner_id is not None:
@@ -115,8 +152,10 @@ class GroupService[G: Group, M: GroupMembership]:
             raise GroupNotFoundError(msg)
         return group
 
-    async def get_group_by_name(self, name: str) -> G | None:
-        return await self.group_repository.get_by_name(name)
+    async def get_group_by_name(
+        self, name: str, *, managed_by: str | None = None
+    ) -> G | None:
+        return await self.group_repository.get_by_name(name, managed_by)
 
     async def list_groups(self) -> list[G]:
         return await self.group_repository.list_all()
@@ -127,27 +166,36 @@ class GroupService[G: Group, M: GroupMembership]:
         *,
         name: str | None = None,
         description: str | None = None,
+        external_id: str | None = None,
+        managed_by: str | None = None,
     ) -> G:
-        group = await self.get_group(group_id)
+        group = await self._kept_group(group_id, managed_by)
         updates: dict[str, str] = {}
         if name is not None:
-            existing = await self.group_repository.get_by_name(name)
+            existing = await self.group_repository.get_by_name(name, managed_by)
             if existing is not None and existing.id != group_id:
                 msg = f"Group '{name}' already exists"
                 raise GroupAlreadyExistsError(msg)
             updates["name"] = name
         if description is not None:
             updates["description"] = description
+        if external_id is not None:
+            updates["external_id"] = external_id
         if updates:
             group = await self.group_repository.update_obj(group, **updates)
         return group
 
-    async def delete_group(self, group_id: str) -> None:
-        group = await self.get_group(group_id)
+    async def delete_group(
+        self, group_id: str, *, managed_by: str | None = None
+    ) -> None:
+        group = await self._kept_group(group_id, managed_by)
         # Remove all memberships first
-        memberships = await self.membership_repository.list_for_group(group_id)
-        for m in memberships:
-            await self.membership_repository.delete(m)
+        if managed_by is not None:
+            await self.membership_repository.set_members(group_id, ())
+        else:
+            memberships = await self.membership_repository.list_for_group(group_id)
+            for m in memberships:
+                await self.membership_repository.delete(m)
         await self.group_repository.delete(group)
 
     # ----- Membership operations -----
@@ -165,7 +213,7 @@ class GroupService[G: Group, M: GroupMembership]:
         The actor must be an admin or owner, and only an owner grants
         ownership. `actor_id=None` means the application itself, not a user.
         """
-        await self.get_group(group_id)
+        await self._kept_group(group_id)
 
         if actor_id is not None:
             await self._require_admin(group_id, actor_id)
@@ -196,6 +244,7 @@ class GroupService[G: Group, M: GroupMembership]:
         Only an owner removes another owner. `actor_id=None` means the
         application itself, not a user.
         """
+        await self._kept_group(group_id)
         # A user removing someone else, rather than themselves.
         other_actor = actor_id if actor_id != subject_id else None
         if other_actor is not None:
@@ -233,6 +282,7 @@ class GroupService[G: Group, M: GroupMembership]:
         roles among ADMIN and MEMBER. The last owner keeps the role.
         `actor_id=None` means the application itself, not a user.
         """
+        await self._kept_group(group_id)
         membership = await self.membership_repository.get_membership(
             group_id, subject_id
         )
@@ -258,6 +308,52 @@ class GroupService[G: Group, M: GroupMembership]:
             membership, role=new_role.value
         )
 
+    async def set_members(
+        self, group_id: str, subject_ids: Collection[str], *, managed_by: str
+    ) -> MembersChange:
+        """Make these subjects the members of a group that `managed_by` keeps.
+
+        Returns who came and who left, so that the application can react,
+        to a computed list that empties the group for instance.
+        """
+        await self._kept_group(group_id, managed_by)
+        return await self.membership_repository.set_members(group_id, subject_ids)
+
+    async def change_members(
+        self,
+        group_id: str,
+        *,
+        add: Collection[str] = (),
+        remove: Collection[str] = (),
+        managed_by: str,
+    ) -> MembersChange:
+        """Add and remove members of a group that `managed_by` keeps.
+
+        Someone already a member, or not one, changes nothing. Unlike a
+        `set_members` of what was read before, it keeps what another change
+        does meanwhile.
+        """
+        await self._kept_group(group_id, managed_by)
+        return await self.membership_repository.change_members(
+            group_id, add=add, remove=remove
+        )
+
+    async def principals_of(
+        self, subject_ids: Collection[str]
+    ) -> dict[str, frozenset[str]]:
+        """What each subject acts as: its own id and its active groups'.
+
+        For an application's access control lists. Every id asked for is a
+        key; a disabled subject, or an id that is no subject, acts as nobody.
+        """
+        groups = await self.membership_repository.active_groups(subject_ids)
+        return {
+            subject_id: groups[subject_id] | {subject_id}
+            if subject_id in groups
+            else frozenset()
+            for subject_id in subject_ids
+        }
+
     async def list_members(self, group_id: str) -> list[M]:
         await self.get_group(group_id)
         return await self.membership_repository.list_for_group(group_id)
@@ -278,6 +374,12 @@ class GroupService[G: Group, M: GroupMembership]:
         if membership is None:
             return None
         return GroupRole(membership.role)
+
+    async def _kept_group(self, group_id: str, managed_by: str | None = None) -> G:
+        """The group, if `managed_by` keeps it (None: administrators)."""
+        group = await self.get_group(group_id)
+        require_keeper(group, managed_by)
+        return group
 
     async def _owner_count(self, group_id: str) -> int:
         members = await self.membership_repository.list_for_group(group_id)
@@ -301,5 +403,7 @@ __all__ = [
     "GroupNotFoundError",
     "GroupService",
     "InsufficientPermissionsError",
+    "ManagedGroupError",
     "NotAMemberError",
+    "require_keeper",
 ]

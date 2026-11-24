@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import typing
+from datetime import UTC, datetime
+from itertools import batched
 
 import sqlalchemy
 from advanced_alchemy.base import ModelProtocol
@@ -13,6 +15,8 @@ from sqlalchemy.orm import class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
 from neozen.core.groups.invitations import InvitationStatus
+from neozen.core.groups.models import MembersChange
+from neozen.core.utils import generate_id
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
     BackupCode,
@@ -35,7 +39,12 @@ from neozen.storage.sqlalchemy.models import (
 )
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Collection
+
     from sqlalchemy.engine import CursorResult
+
+# The most ids in one query: databases limit a statement's parameters.
+MAX_IDS = 10_000
 
 
 class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
@@ -238,9 +247,11 @@ class GroupRepository(NeoZenRepository[Group]):
     async def get_by_id(self, group_id: str) -> Group | None:
         return await self.get_one_or_none(id=group_id)
 
-    async def get_by_name(self, name: str) -> Group | None:
-        """The first group of that name (the console allows several)."""
-        found = await self.get_many_by(name=name, limit=1)
+    async def get_by_name(
+        self, name: str, managed_by: str | None = None
+    ) -> Group | None:
+        """The first of that name and keeper (the console allows several)."""
+        found = await self.get_many_by(name=name, managed_by=managed_by, limit=1)
         return found[0] if found else None
 
     async def list_all(self) -> list[Group]:
@@ -262,6 +273,88 @@ class GroupMembershipRepository(NeoZenRepository[GroupMembership]):
 
     async def list_for_subject(self, subject_id: str) -> list[GroupMembership]:
         return await self.get_many_by(subject_id=subject_id)
+
+    async def change_members(
+        self, group_id: str, *, add: Collection[str], remove: Collection[str]
+    ) -> MembersChange:
+        members = await self._locked_members(group_id)
+        removed = frozenset(remove)
+        return await self._change(
+            group_id,
+            MembersChange(
+                came=frozenset(add) - removed - members, left=removed & members
+            ),
+        )
+
+    async def set_members(
+        self, group_id: str, subject_ids: Collection[str]
+    ) -> MembersChange:
+        members = await self._locked_members(group_id)
+        wanted = frozenset(subject_ids)
+        return await self._change(
+            group_id, MembersChange(came=wanted - members, left=members - wanted)
+        )
+
+    async def active_groups(
+        self, subject_ids: Collection[str]
+    ) -> dict[str, frozenset[str]]:
+        found: dict[str, set[str]] = {}
+        for ids in batched(subject_ids, MAX_IDS):
+            statement = (
+                sqlalchemy
+                .select(Subject.id, Group.id)
+                .outerjoin(GroupMembership, GroupMembership.subject_id == Subject.id)
+                .outerjoin(
+                    Group,
+                    sqlalchemy.and_(
+                        Group.id == GroupMembership.group_id, Group.is_active.is_(True)
+                    ),
+                )
+                .where(Subject.id.in_(ids), Subject.is_active.is_(True))
+            )
+            for subject_id, group_id in await self.session.execute(statement):
+                groups = found.setdefault(subject_id, set())
+                if group_id is not None:
+                    groups.add(group_id)
+        return {subject_id: frozenset(groups) for subject_id, groups in found.items()}
+
+    async def _locked_members(self, group_id: str) -> frozenset[str]:
+        """A group's members, until the end of the transaction: the update
+        makes another change of them wait (SQLite has no SELECT FOR UPDATE)."""
+        await self.session.execute(
+            sqlalchemy
+            .update(Group)
+            .where(Group.id == group_id)
+            .values(updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )
+        members = await self.session.scalars(
+            sqlalchemy.select(GroupMembership.subject_id).where(
+                GroupMembership.group_id == group_id
+            )
+        )
+        return frozenset(members)
+
+    async def _change(self, group_id: str, change: MembersChange) -> MembersChange:
+        if change.came:
+            await self.session.execute(
+                sqlalchemy.insert(GroupMembership),
+                [
+                    {"id": generate_id(), "group_id": group_id, "subject_id": subject}
+                    for subject in change.came
+                ],
+            )
+        for ids in batched(change.left, MAX_IDS):
+            await self.session.execute(
+                sqlalchemy
+                .delete(GroupMembership)
+                .where(
+                    GroupMembership.group_id == group_id,
+                    GroupMembership.subject_id.in_(ids),
+                )
+                .execution_options(synchronize_session=False)
+            )
+        return change
 
 
 class InvitationRepository(NeoZenRepository[Invitation]):

@@ -52,7 +52,7 @@ members = await service.list_members(group.id)
 my_groups = await service.list_groups_for_subject("user_456")
 
 # Remove (last owner cannot be removed)
-await service.remove_member(group.id, "user_456")
+await service.remove_member(group.id, "user_456", actor_id="user_123")
 ```
 
 ## Membership Roles
@@ -69,6 +69,39 @@ await service.remove_member(group.id, "user_456")
 - Only owners can grant or revoke ownership
 - The last owner of a group cannot be removed
 - Subjects can always remove themselves
+
+## Groups Kept by a Directory
+
+A group has a keeper. Administrators keep the groups above. A directory keeps those it sends over [SCIM](scim.md#groups), and an application keeps those it computes: everyone of one department, say.
+
+Its keeper is named by `managed_by`, and no one else changes it: the other methods of `GroupService` and the console raise `ManagedGroupError`. Its members have no membership roles and it has no owner.
+
+```python
+group = await service.create_group("Sales", managed_by="rules")
+
+# As often as the rules are computed.
+change = await service.set_members(group.id, subject_ids, managed_by="rules")
+change.came, change.left  # who joined, who left
+```
+
+`set_members` makes the list the group's, and returns the difference, so that the application can react, to a list that empties the group for instance. `change_members(group_id, add=..., remove=..., managed_by=...)` changes some of them, and leaves what another request does meanwhile. Names are unique per keeper.
+
+Pass the group repository to `InvitationService(..., group_repository=...)` to refuse invitations to such a group as soon as they are made; `add_member` refuses them anyway.
+
+## Principals
+
+An application that keeps access control lists of its own (a content repository, a forge) needs the ids a subject acts as: its own, and its groups'.
+
+```python
+principals = await service.principals_of([ann.id, bob.id])
+principals[ann.id]  # frozenset of ids
+```
+
+- **Several at once**, in one query for up to 10,000. Checking a request takes one subject; showing who may open a document takes everyone concerned.
+- **Every id asked for is a key.** A disabled subject, or an id that is no subject, has an empty set: it acts as nobody. Inactive groups don't count.
+- **No roles.** These are the groups as sets of people, whoever keeps them.
+
+The application checks its lists against those ids, and copies no memberships: someone who leaves a group in the directory loses what it opened at the next request. New groups have UUIDs as ids. If your entries refer to rows of your own, make one per group, with the group's id, when the group first receives a right. An entry for a deleted group matches nobody, as ids aren't reused.
 
 ## Invitations
 

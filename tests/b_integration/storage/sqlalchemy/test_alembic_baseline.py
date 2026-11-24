@@ -34,6 +34,7 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    event,
     inspect,
     text,
 )
@@ -51,6 +52,7 @@ from neozen.storage.sqlalchemy.schema import (
     SchemaOutOfDateError,
     current_revision,
     prepare_schema,
+    run_neozen_migrations,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -422,3 +424,66 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     inspector = inspect(_engine(alembic_db_url))
     assert not {"invitations", "email_otp_codes"} & set(inspector.get_table_names())
     assert "created_by" not in {c["name"] for c in inspector.get_columns("groups")}
+
+
+def test_upgrade_keeps_groups_of_the_same_name_and_their_members(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """A database from before directories kept groups; the console lets two
+    groups have one name."""
+    previous = "0_12_oauth_code_auth_time"
+    command.upgrade(alembic_cfg, previous)
+    _add_subjects(alembic_db_url, "alice@example.com")
+    engine = create_engine(alembic_db_url, poolclass=NullPool)
+    if engine.dialect.name == "sqlite":
+        # As NeoZen's own engines and hosts' do.
+        event.listen(
+            engine,
+            "connect",
+            lambda connection, _: connection.execute("PRAGMA foreign_keys = ON"),
+        )
+    with engine.begin() as conn:
+        for group in ("g1", "g2"):
+            conn.execute(
+                text(
+                    "INSERT INTO groups (id, name, description, is_active, "
+                    "created_at, updated_at) VALUES (:id, 'Sales', '', :active, "
+                    "'2026-01-01', '2026-01-01')"
+                ),
+                {"id": group, "active": True},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO group_memberships (id, group_id, subject_id, role, "
+                    "added_at) VALUES (:id, :id, 's0', 'owner', '2026-01-01')"
+                ),
+                {"id": group},
+            )
+
+    # A host's Alembic, on its own connection, which checks foreign keys.
+    with engine.begin() as conn:
+        run_neozen_migrations(conn)
+
+    indexes = {i["name"]: i for i in inspect(engine).get_indexes("groups")}
+    assert indexes["uq_groups_managed_by_name"]["unique"]
+    assert indexes["uq_groups_managed_by_external_id"]["unique"]
+    with engine.connect() as conn:
+        kept = conn.execute(
+            text(
+                "SELECT m.group_id, m.role, g.managed_by FROM group_memberships m "
+                "JOIN groups g ON g.id = m.group_id ORDER BY m.group_id"
+            )
+        ).all()
+    assert [tuple(row) for row in kept] == [
+        ("g1", "owner", None),
+        ("g2", "owner", None),
+    ]
+
+    command.downgrade(alembic_cfg, previous)
+
+    columns = {
+        c["name"] for c in inspect(_engine(alembic_db_url)).get_columns("groups")
+    }
+    assert not {"managed_by", "external_id"} & columns
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM group_memberships")) == 2

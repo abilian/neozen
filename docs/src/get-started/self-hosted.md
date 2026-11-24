@@ -274,5 +274,5 @@ neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-boo
 
 - [Configuration reference](../reference/configuration.md): full config schema (TOML + env vars)
 - [Authorization (RBAC)](../guides/authorization.md): roles and permissions
-- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream IdP (library only; `neozen serve` doesn't mount it)
+- [SCIM 2.0](../guides/scim.md): provisioning users and groups from an upstream identity provider, mounted with `scim_clients`
 - [LDAP backend](../guides/ldap.md): authenticate against a corporate LDAP/Active Directory directory

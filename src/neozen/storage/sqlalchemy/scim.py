@@ -1,4 +1,4 @@
-"""SCIM users on NeoZen's `subjects` table.
+"""SCIM users and groups on NeoZen's tables.
 
 `SCIMSubjectAdapter` is the `neozen.core.scim.SubjectAdapter` of the SQL
 storage: what an identity provider (Entra ID, Okta…) provisions becomes
@@ -18,23 +18,44 @@ a subject.
   become it.
 - The other attributes (names, `externalId`, phone numbers) have no
   column, and aren't kept.
+
+`SCIMGroupAdapter` is the `neozen.core.scim.GroupAdapter`: the groups that
+one directory keeps (`managed_by`), and no others.
+
+- `id` is the group's, a UUID. `displayName` is its name, unique among the
+  directory's. `externalId` is kept.
+- `members` are subjects, by id. A group as a member is refused.
+- DELETE deletes the group. The directory sending it again makes another,
+  with another id.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
+from advanced_alchemy.exceptions import IntegrityError
 from email_validator import EmailNotValidError, validate_email
+from sqlalchemy import select
 
+from neozen.core.groups import GroupService
+from neozen.core.groups.service import GroupAlreadyExistsError
 from neozen.core.scim.errors import (
     SCIMError,
     SCIMNotFoundError,
+    SCIMUniquenessError,
     SCIMValidationError,
 )
-from neozen.core.scim.models import Email, User
+from neozen.core.scim.models import Email, Group as SCIMGroup, GroupMember, User
 from neozen.core.utils import generate_id
 from neozen.storage.base import DoesNotExist
+from neozen.storage.sqlalchemy.models import Group, GroupMembership, Subject
+from neozen.storage.sqlalchemy.repositories import (
+    MAX_IDS,
+    GroupMembershipRepository,
+    GroupRepository,
+)
 from neozen.storage.sqlalchemy.superadmins import (
     LastSuperadminError,
     keep_a_superadmin,
@@ -43,10 +64,13 @@ from neozen.storage.sqlalchemy.superadmins import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from pwdlib import PasswordHash
 
-    from neozen.storage.sqlalchemy.models import Subject
+    from neozen.core.scim.patch import MembersPatch
     from neozen.storage.sqlalchemy.repositories import SubjectRepository
+    from neozen.storage.sqlalchemy.superadmins import AnySession
 
 
 class SCIMSubjectAdapter:
@@ -172,4 +196,162 @@ def _to_scim(subject: Subject) -> User:
     )
 
 
-__all__ = ["SCIMSubjectAdapter"]
+class SCIMGroupAdapter:
+    """SCIM groups as the groups `directory` keeps; see the module's docstring.
+
+    `directory` is a name that whoever mounts SCIM gives, and that the
+    groups keep in `managed_by`. Not a client's id: the directory's clients
+    come and go, and share its groups.
+    """
+
+    def __init__(self, session: AnySession, directory: str) -> None:
+        if not directory:
+            msg = "A directory has a name: its groups are kept under it"
+            raise ValueError(msg)
+        self.session = session
+        self.directory = directory
+        self.groups = GroupRepository(session=session)
+        self.service = GroupService(
+            self.groups, GroupMembershipRepository(session=session)
+        )
+
+    async def create(self, group: SCIMGroup) -> SCIMGroup:
+        self._check_lengths(group)
+        members = await self._subjects(m.value for m in group.members)
+        try:
+            created = await self.service.create_group(
+                group.display_name,
+                managed_by=self.directory,
+                external_id=group.external_id,
+            )
+        except (GroupAlreadyExistsError, IntegrityError) as e:
+            raise _taken(group) from e
+        await self.service.set_members(created.id, members, managed_by=self.directory)
+        return _to_scim_group(created, members)
+
+    async def get(self, group_id: str, *, members: bool = True) -> SCIMGroup | None:
+        group = await self._group(group_id)
+        if group is None:
+            return None
+        return _to_scim_group(
+            group, (await self._members(group_id))[group_id] if members else ()
+        )
+
+    async def get_by_display_name(self, display_name: str) -> SCIMGroup | None:
+        group = await self.service.get_group_by_name(
+            display_name, managed_by=self.directory
+        )
+        return None if group is None else _to_scim_group(group)
+
+    async def update(self, group_id: str, group: SCIMGroup) -> SCIMGroup:
+        members = await self._subjects(m.value for m in group.members)
+        updated = await self._update(group_id, group)
+        await self.service.set_members(group_id, members, managed_by=self.directory)
+        return _to_scim_group(updated, members)
+
+    async def patch(
+        self, group_id: str, group: SCIMGroup, members: MembersPatch
+    ) -> None:
+        # Whoever is added exists; someone removed may be long gone.
+        added = await self._subjects(members.replace or members.add)
+        await self._update(group_id, group)
+        if members.replace is not None:
+            await self.service.set_members(group_id, added, managed_by=self.directory)
+        elif members.add or members.remove:
+            await self.service.change_members(
+                group_id, add=added, remove=members.remove, managed_by=self.directory
+            )
+
+    async def delete(self, group_id: str) -> None:
+        await self._existing(group_id)
+        await self.service.delete_group(group_id, managed_by=self.directory)
+
+    async def list_all(self, *, members: bool = True) -> list[SCIMGroup]:
+        # ponytail: every group of the directory, filtered by the service; SQL
+        # filters if one has more than a request reads comfortably.
+        groups = await self.groups.get_many_by(managed_by=self.directory)
+        found = await self._members() if members else {}
+        return [_to_scim_group(group, found.get(group.id, ())) for group in groups]
+
+    async def _update(self, group_id: str, group: SCIMGroup) -> Group:
+        await self._existing(group_id)
+        self._check_lengths(group)
+        try:
+            return await self.service.update_group(
+                group_id,
+                name=group.display_name,
+                external_id=group.external_id,
+                managed_by=self.directory,
+            )
+        except (GroupAlreadyExistsError, IntegrityError) as e:
+            raise _taken(group) from e
+
+    async def _group(self, group_id: str) -> Group | None:
+        """The group, if it is the directory's: others don't exist for it."""
+        group = await self.groups.get_by_id(group_id)
+        if group is None or group.managed_by != self.directory:
+            return None
+        return group
+
+    async def _existing(self, group_id: str) -> Group:
+        group = await self._group(group_id)
+        if group is None:
+            msg = f"Group {group_id} not found"
+            raise SCIMNotFoundError(msg)
+        return group
+
+    async def _members(self, group_id: str | None = None) -> dict[str, list[str]]:
+        """The members of one group, or of each of the directory's."""
+        statement = (
+            select(GroupMembership.group_id, GroupMembership.subject_id)
+            .join(Group, Group.id == GroupMembership.group_id)
+            .where(Group.managed_by == self.directory)
+            .order_by(GroupMembership.subject_id)
+        )
+        found: dict[str, list[str]] = {}
+        if group_id is not None:
+            statement = statement.where(Group.id == group_id)
+            found[group_id] = []
+        for group, subject in await self.session.execute(statement):
+            found.setdefault(group, []).append(subject)
+        return found
+
+    async def _subjects(self, ids: Iterable[str]) -> list[str]:
+        """These ids, once each, if they are all subjects'."""
+        wanted = sorted(set(ids))
+        known: set[str] = set()
+        for some in batched(wanted, MAX_IDS):
+            statement = select(Subject.id).where(Subject.id.in_(some))
+            known.update(await self.session.scalars(statement))
+        if unknown := [subject for subject in wanted if subject not in known]:
+            msg = f"A member must be a user: {', '.join(unknown[:5])}"
+            raise SCIMValidationError(msg)
+        return wanted
+
+    def _check_lengths(self, group: SCIMGroup) -> None:
+        for attribute, value, column in (
+            ("displayName", group.display_name, Group.name),
+            ("externalId", group.external_id, Group.external_id),
+        ):
+            longest = column.type.length
+            if value is not None and len(value) > longest:
+                msg = f"{attribute} is longer than {longest} characters"
+                raise SCIMValidationError(msg)
+
+
+def _taken(group: SCIMGroup) -> SCIMUniquenessError:
+    return SCIMUniquenessError(
+        f"A group has the name {group.display_name!r}, or the externalId, already"
+    )
+
+
+def _to_scim_group(group: Group, members: Iterable[str] = ()) -> SCIMGroup:
+    return SCIMGroup(
+        id=group.id,
+        display_name=group.name,
+        external_id=group.external_id,
+        members=[GroupMember(value=subject) for subject in members],
+    )
+
+
+__all__ = ["SCIMGroupAdapter", "SCIMSubjectAdapter"]

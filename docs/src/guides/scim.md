@@ -5,7 +5,7 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 [scim]: https://datatracker.ietf.org/doc/html/rfc7644
 
 !!! note "Experimental"
-    NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users endpoints on its own subjects ([below](#in-neozen-serve)).
+    NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users and Groups endpoints on its own tables ([below](#in-neozen-serve)).
 
 ## Quick Start
 
@@ -25,6 +25,22 @@ class PersonAdapter(SCIMSubjectAdapter):
         session.add(Person(id=UUID(created.id), email=created.user_name))
         return created
 ```
+
+`SCIMGroupAdapter`, in the same module, is the group adapter: it keeps the groups of one directory, under the name you give it ([mapping](#groups)).
+
+```python
+from neozen.core.scim import SCIMGroupService
+from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter
+
+# On the request's session: commit when the request succeeds, and roll back
+# when it raises.
+groups = SCIMGroupService(
+    SCIMGroupAdapter(session, directory="entra"),
+    base_url="https://api.example.com/scim/v2",
+)
+```
+
+The name stays with the groups. It is the directory's, not its client's id: the client may be replaced, and two clients of one directory share its groups.
 
 On other storage, write your own:
 
@@ -47,6 +63,20 @@ class MyUserAdapter:
     async def list_all(self): ...
 
 
+class MyGroupAdapter:
+    # Without the members when the request excludes them: they may be many.
+    async def get(self, group_id, *, members=True): ...
+    async def list_all(self, *, members=True): ...
+
+    # The group's attributes, and who to add and remove (a MembersPatch).
+    async def patch(self, group_id, group, members): ...
+
+    async def create(self, group): ...
+    async def get_by_display_name(self, display_name): ...
+    async def update(self, group_id, group): ...
+    async def delete(self, group_id): ...
+
+
 # Wire it up
 user_service = SCIMUserService(
     adapter=MyUserAdapter(),
@@ -54,6 +84,7 @@ user_service = SCIMUserService(
 )
 
 users_endpoint = UsersEndpoint(user_service)
+groups_endpoint = GroupsEndpoint(SCIMGroupService(adapter=MyGroupAdapter()))
 discovery = DiscoveryEndpoints()
 
 # Use in your framework's routes:
@@ -63,6 +94,10 @@ discovery = DiscoveryEndpoints()
 #   PUT /Users/{id} -> users_endpoint.replace(id, json_body)
 #   PATCH /Users/{id} -> users_endpoint.patch(id, json_body)
 #   DELETE /Users/{id} -> users_endpoint.delete(id)
+#   GET /Groups -> groups_endpoint.list(query_params)
+#   GET /Groups/{id} -> groups_endpoint.get(id, query_params)
+#   PATCH /Groups/{id} -> groups_endpoint.patch(id, json_body), then a 204
+#   ... and the others, as for users
 #   GET /ServiceProviderConfig -> discovery.service_provider_config_handler()
 ```
 
@@ -167,9 +202,21 @@ Register the provisioning client with the `scim` scope in its allowed scopes, an
 
 `patch` applies a PatchOp (RFC 7644 §3.5.2) and replaces the user with the result: `add`, `replace` and `remove`, on an attribute (`active`) or a sub-attribute (`name.givenName`), or `add` and `replace` without a path and an object as the value. This is how Entra ID and Okta deactivate a user. Entra ID's capitalized ops and string booleans (`"Replace"`, `"False"`) are accepted. A path with a value filter (`emails[type eq "work"].value`) changes nothing; replace a multi-valued attribute whole instead.
 
+On a group, `members` are added and removed by id, whoever else another request adds or removes meanwhile:
+
+| Operation | What it does |
+|---|---|
+| `add`, path `members` | adds those in the value |
+| `remove`, path `members[value eq "…"]` (Okta, RFC 7644) | removes that one; several with `or` |
+| `remove`, path `members`, with a value (Entra ID) | removes those in the value |
+| `remove`, path `members`, without a value | removes everyone |
+| `replace`, path `members` | makes those in the value the members |
+
+Any other path on members answers 400. A PATCH of a group answers 204, without the members, as Entra ID asks and Okta accepts.
+
 ## In `neozen serve`
 
-With client ids in `[oauth_server] scim_clients`, `neozen serve` mounts SCIM users under `/scim/v2`: `/Users` (list, filter, create, get, replace, patch, delete), `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`. Register the identity provider as a client that gets tokens for itself, with the `scim` scope:
+With client ids in `[oauth_server] scim_clients`, `neozen serve` mounts SCIM under `/scim/v2`: `/Users` and `/Groups` (list, filter, create, get, replace, patch, delete), `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`. Register the identity provider as a client that gets tokens for itself, with the `scim` scope:
 
 ```bash
 neozen client create --name "Entra provisioning" --confidential \
@@ -185,6 +232,8 @@ scim_clients = ["<the client id it printed>"]
 
 The identity provider then asks `/oauth/token` for a token (`grant_type=client_credentials`, `scope=scim`) and calls `https://auth.example.com/scim/v2` with it. A token from another client, or without the `scim` scope, gets a 401.
 
+### Users
+
 How SCIM users map to subjects:
 
 - `id` is the subject's, a UUID.
@@ -195,4 +244,13 @@ How SCIM users map to subjects:
 - An account that administers the installation (`superuser`, `admin`, or a role granting `*:*`) can be deactivated, unless it is the last active superadmin. Its password, its email and its reactivation answer 403: whoever provisions could otherwise become an administrator, or bring one back. Change those in the console. A directory that syncs passwords gets that 403 for administrators at each sync.
 - Names, `externalId` and phone numbers have no column in NeoZen's subjects, and aren't kept.
 
-Groups aren't mounted: SCIM groups are plain member lists, NeoZen's have owners and roles.
+### Groups
+
+A SCIM group is a NeoZen group that the directory keeps. `neozen serve` calls the directory `scim`, for all its `scim_clients`.
+
+- `id` is the group's, a UUID, and `displayName` its name, of 128 characters at most. `displayName` and `externalId` are unique among the directory's groups: administrators may have a group of the same name.
+- `members` are users, by id. A group as a member, or an id that is no user, answers 400.
+- The directory sees and changes its own groups only. The console shows them, with their keeper's name, and changes nothing of them.
+- `DELETE` deletes the group. If the directory sends it again, it is another group, with another id.
+- `excludedAttributes=members` is heeded on reads, as Entra ID sends it.
+- These groups can't be given roles, and permission checks don't read them. An application reads them for its own access control: [Principals](groups.md#principals).

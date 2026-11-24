@@ -138,19 +138,19 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 
 - **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](https://neozen.lab.abilian.com/guides/authorization/)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
-- **Groups and invitations**: group membership, and invitations sent by email ([guide](https://neozen.lab.abilian.com/guides/groups/))
+- **Groups and invitations**: groups kept by administrators, by a directory or by rules of your own, the ids a subject acts as for your access control lists, and invitations sent by email ([guide](https://neozen.lab.abilian.com/guides/groups/))
 
 ## Identity Provider
 
 - **OAuth 2.1 server**: authorization code with PKCE, refresh token and client credentials grants; revocation and introspection; opaque or JWT access tokens
 - **OpenID Connect 1.0 provider** (experimental): ID tokens, JWKS, UserInfo, discovery, consent, RP-initiated logout and dynamic client registration, `prompt=login` and `max_age` ([guide](https://neozen.lab.abilian.com/guides/oidc/))
-- **SCIM 2.0 server** (experimental): User and Group resources, with filters, PATCH and discovery, as handlers your app mounts, and a SQL adapter for users ([guide](https://neozen.lab.abilian.com/guides/scim/))
+- **SCIM 2.0 server** (experimental): User and Group resources, with filters, PATCH and discovery, as handlers your app mounts, and SQL adapters for both ([guide](https://neozen.lab.abilian.com/guides/scim/))
 - **LDAP backend** (experimental): a read-only LDAP or Active Directory subject store, with bind authentication; no pooling or group lookups ([guide](https://neozen.lab.abilian.com/guides/ldap/))
 
 ## Administration
 
 - **Admin console**: a Litestar app to manage subjects, roles, groups and sessions, with bulk import and export, and an audit log of the console's own actions. Its settings pages show the configuration in force, read-only: the console's own, the registered OAuth clients, and the applications' settings from `neozen.toml` (social login, OAuth server, email, the names users see)
-- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)). With `[oauth_server]` enabled, it is an OpenID Connect provider too, and a SCIM server for users with `scim_clients` (both experimental)
+- **`neozen serve`**: the console, the health checks and the database migrations in one self-hosted service ([quickstart](https://neozen.lab.abilian.com/get-started/self-hosted/)). With `[oauth_server]` enabled, it is an OpenID Connect provider too, and a SCIM server for users and groups with `scim_clients` (both experimental)
 
 ## Security
 
@@ -203,7 +203,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Feature | What is missing |
 |---------|-----------------|
 | OpenID Connect provider | `prompt=login` and `max_age` need the time of the sign-in: the adapters read it from NeoZen's session, and an app that signs users in itself gets `login_required` for them. Request objects (`request`, `request_uri`) are refused. Discovery lists a `/userinfo` endpoint the adapters' OIDC routers don't mount (mount `UserInfoEndpoint` yourself; `neozen serve` mounts it) |
-| SCIM 2.0 | Framework-neutral handlers: no framework adapter routes them. `neozen serve` mounts Users only, when `[oauth_server] scim_clients` is set ([mapping](https://neozen.lab.abilian.com/guides/scim/#in-neozen-serve)): `DELETE` deactivates, names aren't kept. PATCH ignores paths with value filters. No bulk, sort or ETags |
+| SCIM 2.0 | Framework-neutral handlers: no framework adapter routes them. `neozen serve` mounts Users and Groups when `[oauth_server] scim_clients` is set ([mapping](https://neozen.lab.abilian.com/guides/scim/#in-neozen-serve)): `DELETE` deactivates a user, names aren't kept; groups have users as members, not groups, and grant no role. Not tried yet with a real directory. PATCH ignores paths with value filters, except on a group's members. No bulk, sort or ETags |
 | `neozen serve` as an OpenID Connect provider | With `[oauth_server] enabled = true`: the OAuth endpoints, discovery, JWKS and UserInfo, RP-initiated logout (`/oauth/end_session`), with password sign-in, consent and sign-out pages. No second factor. Back-channel logout tokens are sent when a user signs out of `neozen serve`, not when the console revokes their sessions, their password changes or they are deactivated. SCIM users with `scim_clients`; `post_logout_redirect_uri` must be one of the client's redirect URIs. Clients are registered with `neozen client create` |
 | Sign in through an OpenID Connect provider (`OIDCProvider`) | Tested against `neozen serve`, not yet against other providers. No logout at the provider (RP-initiated or back-channel), no `prompt` or `max_age` on the request, no encrypted ID tokens, no `private_key_jwt` client authentication. Not configurable in `neozen.toml` |
 | LDAP | Read-only: no writes, no connection pooling, no group lookups |
@@ -764,7 +764,7 @@ neozen serve --host 127.0.0.1 --port 9000 --workers 4 --log-level debug --no-boo
 
 - [Configuration reference](https://neozen.lab.abilian.com/reference/configuration/): full config schema (TOML + env vars)
 - [Authorization (RBAC)](https://neozen.lab.abilian.com/guides/authorization/): roles and permissions
-- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provisioning users and groups from an upstream IdP (library only; `neozen serve` doesn't mount it)
+- [SCIM 2.0](https://neozen.lab.abilian.com/guides/scim/): provisioning users and groups from an upstream identity provider, mounted with `scim_clients`
 - [LDAP backend](https://neozen.lab.abilian.com/guides/ldap/): authenticate against a corporate LDAP/Active Directory directory
 
 ---
@@ -3128,7 +3128,7 @@ members = await service.list_members(group.id)
 my_groups = await service.list_groups_for_subject("user_456")
 
 # Remove (last owner cannot be removed)
-await service.remove_member(group.id, "user_456")
+await service.remove_member(group.id, "user_456", actor_id="user_123")
 ```
 
 ## Membership Roles
@@ -3145,6 +3145,39 @@ await service.remove_member(group.id, "user_456")
 - Only owners can grant or revoke ownership
 - The last owner of a group cannot be removed
 - Subjects can always remove themselves
+
+## Groups Kept by a Directory
+
+A group has a keeper. Administrators keep the groups above. A directory keeps those it sends over [SCIM](https://neozen.lab.abilian.com/guides/scim/#groups), and an application keeps those it computes: everyone of one department, say.
+
+Its keeper is named by `managed_by`, and no one else changes it: the other methods of `GroupService` and the console raise `ManagedGroupError`. Its members have no membership roles and it has no owner.
+
+```python
+group = await service.create_group("Sales", managed_by="rules")
+
+# As often as the rules are computed.
+change = await service.set_members(group.id, subject_ids, managed_by="rules")
+change.came, change.left  # who joined, who left
+```
+
+`set_members` makes the list the group's, and returns the difference, so that the application can react, to a list that empties the group for instance. `change_members(group_id, add=..., remove=..., managed_by=...)` changes some of them, and leaves what another request does meanwhile. Names are unique per keeper.
+
+Pass the group repository to `InvitationService(..., group_repository=...)` to refuse invitations to such a group as soon as they are made; `add_member` refuses them anyway.
+
+## Principals
+
+An application that keeps access control lists of its own (a content repository, a forge) needs the ids a subject acts as: its own, and its groups'.
+
+```python
+principals = await service.principals_of([ann.id, bob.id])
+principals[ann.id]  # frozenset of ids
+```
+
+- **Several at once**, in one query for up to 10,000. Checking a request takes one subject; showing who may open a document takes everyone concerned.
+- **Every id asked for is a key.** A disabled subject, or an id that is no subject, has an empty set: it acts as nobody. Inactive groups don't count.
+- **No roles.** These are the groups as sets of people, whoever keeps them.
+
+The application checks its lists against those ids, and copies no memberships: someone who leaves a group in the directory loses what it opened at the next request. New groups have UUIDs as ids. If your entries refer to rows of your own, make one per group, with the group's id, when the group first receives a right. An entry for a deleted group matches nobody, as ids aren't reused.
 
 ## Invitations
 
@@ -3508,7 +3541,7 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 [scim]: https://datatracker.ietf.org/doc/html/rfc7644
 
 !!! note "Experimental"
-    NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users endpoints on its own subjects ([below](#in-neozen-serve)).
+    NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users and Groups endpoints on its own tables ([below](#in-neozen-serve)).
 
 ## Quick Start
 
@@ -3528,6 +3561,22 @@ class PersonAdapter(SCIMSubjectAdapter):
         session.add(Person(id=UUID(created.id), email=created.user_name))
         return created
 ```
+
+`SCIMGroupAdapter`, in the same module, is the group adapter: it keeps the groups of one directory, under the name you give it ([mapping](#groups)).
+
+```python
+from neozen.core.scim import SCIMGroupService
+from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter
+
+# On the request's session: commit when the request succeeds, and roll back
+# when it raises.
+groups = SCIMGroupService(
+    SCIMGroupAdapter(session, directory="entra"),
+    base_url="https://api.example.com/scim/v2",
+)
+```
+
+The name stays with the groups. It is the directory's, not its client's id: the client may be replaced, and two clients of one directory share its groups.
 
 On other storage, write your own:
 
@@ -3550,6 +3599,20 @@ class MyUserAdapter:
     async def list_all(self): ...
 
 
+class MyGroupAdapter:
+    # Without the members when the request excludes them: they may be many.
+    async def get(self, group_id, *, members=True): ...
+    async def list_all(self, *, members=True): ...
+
+    # The group's attributes, and who to add and remove (a MembersPatch).
+    async def patch(self, group_id, group, members): ...
+
+    async def create(self, group): ...
+    async def get_by_display_name(self, display_name): ...
+    async def update(self, group_id, group): ...
+    async def delete(self, group_id): ...
+
+
 # Wire it up
 user_service = SCIMUserService(
     adapter=MyUserAdapter(),
@@ -3557,6 +3620,7 @@ user_service = SCIMUserService(
 )
 
 users_endpoint = UsersEndpoint(user_service)
+groups_endpoint = GroupsEndpoint(SCIMGroupService(adapter=MyGroupAdapter()))
 discovery = DiscoveryEndpoints()
 
 # Use in your framework's routes:
@@ -3566,6 +3630,10 @@ discovery = DiscoveryEndpoints()
 #   PUT /Users/{id} -> users_endpoint.replace(id, json_body)
 #   PATCH /Users/{id} -> users_endpoint.patch(id, json_body)
 #   DELETE /Users/{id} -> users_endpoint.delete(id)
+#   GET /Groups -> groups_endpoint.list(query_params)
+#   GET /Groups/{id} -> groups_endpoint.get(id, query_params)
+#   PATCH /Groups/{id} -> groups_endpoint.patch(id, json_body), then a 204
+#   ... and the others, as for users
 #   GET /ServiceProviderConfig -> discovery.service_provider_config_handler()
 ```
 
@@ -3670,9 +3738,21 @@ Register the provisioning client with the `scim` scope in its allowed scopes, an
 
 `patch` applies a PatchOp (RFC 7644 §3.5.2) and replaces the user with the result: `add`, `replace` and `remove`, on an attribute (`active`) or a sub-attribute (`name.givenName`), or `add` and `replace` without a path and an object as the value. This is how Entra ID and Okta deactivate a user. Entra ID's capitalized ops and string booleans (`"Replace"`, `"False"`) are accepted. A path with a value filter (`emails[type eq "work"].value`) changes nothing; replace a multi-valued attribute whole instead.
 
+On a group, `members` are added and removed by id, whoever else another request adds or removes meanwhile:
+
+| Operation | What it does |
+|---|---|
+| `add`, path `members` | adds those in the value |
+| `remove`, path `members[value eq "…"]` (Okta, RFC 7644) | removes that one; several with `or` |
+| `remove`, path `members`, with a value (Entra ID) | removes those in the value |
+| `remove`, path `members`, without a value | removes everyone |
+| `replace`, path `members` | makes those in the value the members |
+
+Any other path on members answers 400. A PATCH of a group answers 204, without the members, as Entra ID asks and Okta accepts.
+
 ## In `neozen serve`
 
-With client ids in `[oauth_server] scim_clients`, `neozen serve` mounts SCIM users under `/scim/v2`: `/Users` (list, filter, create, get, replace, patch, delete), `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`. Register the identity provider as a client that gets tokens for itself, with the `scim` scope:
+With client ids in `[oauth_server] scim_clients`, `neozen serve` mounts SCIM under `/scim/v2`: `/Users` and `/Groups` (list, filter, create, get, replace, patch, delete), `/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`. Register the identity provider as a client that gets tokens for itself, with the `scim` scope:
 
 ```bash
 neozen client create --name "Entra provisioning" --confidential \
@@ -3688,6 +3768,8 @@ scim_clients = ["<the client id it printed>"]
 
 The identity provider then asks `/oauth/token` for a token (`grant_type=client_credentials`, `scope=scim`) and calls `https://auth.example.com/scim/v2` with it. A token from another client, or without the `scim` scope, gets a 401.
 
+### Users
+
 How SCIM users map to subjects:
 
 - `id` is the subject's, a UUID.
@@ -3698,7 +3780,16 @@ How SCIM users map to subjects:
 - An account that administers the installation (`superuser`, `admin`, or a role granting `*:*`) can be deactivated, unless it is the last active superadmin. Its password, its email and its reactivation answer 403: whoever provisions could otherwise become an administrator, or bring one back. Change those in the console. A directory that syncs passwords gets that 403 for administrators at each sync.
 - Names, `externalId` and phone numbers have no column in NeoZen's subjects, and aren't kept.
 
-Groups aren't mounted: SCIM groups are plain member lists, NeoZen's have owners and roles.
+### Groups
+
+A SCIM group is a NeoZen group that the directory keeps. `neozen serve` calls the directory `scim`, for all its `scim_clients`.
+
+- `id` is the group's, a UUID, and `displayName` its name, of 128 characters at most. `displayName` and `externalId` are unique among the directory's groups: administrators may have a group of the same name.
+- `members` are users, by id. A group as a member, or an id that is no user, answers 400.
+- The directory sees and changes its own groups only. The console shows them, with their keeper's name, and changes nothing of them.
+- `DELETE` deletes the group. If the directory sends it again, it is another group, with another id.
+- `excludedAttributes=members` is heeded on reads, as Entra ID sends it.
+- These groups can't be given roles, and permission checks don't read them. An application reads them for its own access control: [Principals](https://neozen.lab.abilian.com/guides/groups/#principals).
 
 ---
 
@@ -3957,7 +4048,6 @@ Planned for later 0.x releases:
 - SAML 2.0 service provider
 - Approval workflows
 - Temporal RBAC and just-in-time elevation
-- SCIM endpoints mounted into `neozen serve`
 
 Planned for a future major version: multi-tenancy, and a SAML 2.0 identity provider.
 
@@ -4340,7 +4430,7 @@ The `[oauth_server]` section of `neozen.toml`. `NeoZenFactory` turns it into con
 | `authorization_code_lifetime` | `10m` | Authorization code validity |
 | `require_pkce` | true | When false, confidential clients may skip PKCE. Public clients always need S256 |
 | `allow_refresh_token_rotation` | true | Issue a new refresh token on each refresh and revoke the old one. Public clients always rotate |
-| `scim_clients` | `[]` | Client ids whose tokens with the `scim` scope may provision users; `neozen serve` mounts `/scim/v2` only when set ([SCIM](https://neozen.lab.abilian.com/guides/scim/#in-neozen-serve)) |
+| `scim_clients` | `[]` | Client ids whose tokens with the `scim` scope may provision users and groups; `neozen serve` mounts `/scim/v2` only when set ([SCIM](https://neozen.lab.abilian.com/guides/scim/#in-neozen-serve)) |
 | `signing_key_file` | unset | PEM file of the RS256 signing key, created with mode 0600 if missing |
 | `jwt_access_tokens` | false | Issue RFC 9068 JWT access tokens (`typ: at+jwt`) instead of opaque ones; needs `issuer` and `jwt_audience` |
 | `jwt_audience` | unset | `aud` claim of JWT access tokens |

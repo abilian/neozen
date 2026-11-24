@@ -1,10 +1,10 @@
-"""SCIM 2.0 users in `neozen serve`, for identity providers that provision.
+"""SCIM 2.0 in `neozen serve`, for identity providers that provision.
 
-Mounted under `/scim/v2` when `[oauth_server] scim_clients` names the
+Users and groups, mounted under `/scim/v2` when `[oauth_server] scim_clients` names the
 clients allowed. A request carries one of their access tokens, with the
 `scim` scope, as a bearer token (`may_provision`); the discovery
-endpoints are public (RFC 7644 §4). Users only: SCIM groups don't map to
-NeoZen's groups, which have owners and roles.
+endpoints are public (RFC 7644 §4). The groups are those the directory
+keeps (`DIRECTORY`), for all its clients; administrators' aren't seen.
 """
 
 from __future__ import annotations
@@ -20,15 +20,21 @@ from litestar.params import FromPath
 from pwdlib import PasswordHash
 
 from neozen.core.oauth.services import OAuthTokenService
-from neozen.core.scim import SCIMUserService, may_provision
+from neozen.core.scim import SCIMGroupService, SCIMUserService, may_provision
 from neozen.core.scim.errors import SCIMError, SCIMValidationError
 from neozen.storage.sqlalchemy import SubjectRepository
-from neozen.storage.sqlalchemy.scim import SCIMSubjectAdapter
+from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter, SCIMSubjectAdapter
 from neozen.web.oauth.http import Transaction, in_transaction
-from neozen.web.scim import DiscoveryEndpoints, ServiceProviderConfig, UsersEndpoint
-from neozen.web.scim.discovery import USER_RESOURCE_TYPE, USER_SCHEMA
+from neozen.web.scim import (
+    DiscoveryEndpoints,
+    GroupsEndpoint,
+    ServiceProviderConfig,
+    UsersEndpoint,
+)
 
 SCIM_PATH = "/scim/v2"
+# The keeper of the groups: the directory, whichever of `scim_clients` sends them.
+DIRECTORY = "scim"
 SCIM_MEDIA_TYPE = "application/scim+json"
 
 
@@ -99,6 +105,7 @@ class _SCIM:
 
     provisioning: _Provisioning
     users: UsersEndpoint
+    groups: GroupsEndpoint
     discovery: DiscoveryEndpoints
 
 
@@ -152,6 +159,58 @@ async def delete_user(
     return await scim.provisioning(request, lambda: scim.users.delete(user_id))
 
 
+@get("/Groups")
+async def list_groups(request: Request, scim: NamedDependency[_SCIM]) -> Response:
+    return await scim.provisioning(
+        request, lambda: scim.groups.list(dict(request.query_params))
+    )
+
+
+@post("/Groups")
+async def create_group(request: Request, scim: NamedDependency[_SCIM]) -> Response:
+    async def work() -> Any:
+        return await scim.groups.create(await _json(request))
+
+    return await scim.provisioning(request, work, status=201)
+
+
+@get("/Groups/{group_id:str}")
+async def get_group(
+    request: Request, scim: NamedDependency[_SCIM], group_id: FromPath[str]
+) -> Response:
+    return await scim.provisioning(
+        request, lambda: scim.groups.get(group_id, dict(request.query_params))
+    )
+
+
+@put("/Groups/{group_id:str}")
+async def replace_group(
+    request: Request, scim: NamedDependency[_SCIM], group_id: FromPath[str]
+) -> Response:
+    async def work() -> Any:
+        return await scim.groups.replace(group_id, await _json(request))
+
+    return await scim.provisioning(request, work)
+
+
+@patch("/Groups/{group_id:str}")
+async def patch_group(
+    request: Request, scim: NamedDependency[_SCIM], group_id: FromPath[str]
+) -> Response:
+    async def work() -> Any:
+        return await scim.groups.patch(group_id, await _json(request))
+
+    return await scim.provisioning(request, work)
+
+
+# Its Response sets the status: 204, or an error with a body.
+@delete("/Groups/{group_id:str}", status_code=200)
+async def delete_group(
+    request: Request, scim: NamedDependency[_SCIM], group_id: FromPath[str]
+) -> Response:
+    return await scim.provisioning(request, lambda: scim.groups.delete(group_id))
+
+
 @get("/ServiceProviderConfig")
 async def service_provider_config(scim: NamedDependency[_SCIM]) -> Response:
     return _scim(await scim.discovery.service_provider_config_handler())
@@ -176,18 +235,22 @@ def scim_handlers(
     base_url: str,
 ) -> Router:
     """The SCIM routes, on the provider's repositories and transaction."""
+    resources_url = f"{base_url}{SCIM_PATH}"
     scim = _SCIM(
         provisioning=_Provisioning(token_service, transaction, client_ids),
         users=UsersEndpoint(
             SCIMUserService(
                 SCIMSubjectAdapter(subjects, PasswordHash.recommended()),
-                base_url=f"{base_url}{SCIM_PATH}",
+                base_url=resources_url,
+            )
+        ),
+        groups=GroupsEndpoint(
+            SCIMGroupService(
+                SCIMGroupAdapter(subjects.session, DIRECTORY), base_url=resources_url
             )
         ),
         discovery=DiscoveryEndpoints(
             ServiceProviderConfig(patch_supported=True, change_password_supported=True),
-            resource_types=[USER_RESOURCE_TYPE],
-            schemas=[USER_SCHEMA],
         ),
     )
     return Router(
@@ -199,6 +262,12 @@ def scim_handlers(
             replace_user,
             patch_user,
             delete_user,
+            list_groups,
+            create_group,
+            get_group,
+            replace_group,
+            patch_group,
+            delete_group,
             service_provider_config,
             resource_types,
             schemas,

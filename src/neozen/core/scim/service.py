@@ -8,6 +8,7 @@ own User/Group models to the SCIM resource format.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -27,7 +28,7 @@ from neozen.core.scim.models import (
     User,
     parse_resource,
 )
-from neozen.core.scim.patch import apply_patch
+from neozen.core.scim.patch import MembersPatch, apply_patch, split_members
 
 # The scope a provisioning client's token must carry.
 SCIM_SCOPE = "scim"
@@ -103,19 +104,30 @@ class SubjectAdapter(Protocol):
 
 
 class GroupAdapter(Protocol):
-    """Adapter for bridging an application's Group model to SCIM."""
+    """Adapter for bridging an application's Group model to SCIM.
+
+    With `members=False`, `get` and `list_all` may leave the members out:
+    the request excludes them.
+    """
 
     async def create(self, group: Group) -> Group: ...
 
-    async def get(self, group_id: str) -> Group | None: ...
+    async def get(self, group_id: str, *, members: bool = True) -> Group | None: ...
 
     async def get_by_display_name(self, display_name: str) -> Group | None: ...
 
     async def update(self, group_id: str, group: Group) -> Group: ...
 
+    async def patch(self, group_id: str, group: Group, members: MembersPatch) -> None:
+        """Take `group`'s attributes, but its members, which `members` changes.
+
+        Only whom it names: another request may be changing others.
+        """
+        ...
+
     async def delete(self, group_id: str) -> None: ...
 
-    async def list_all(self) -> list[Group]: ...
+    async def list_all(self, *, members: bool = True) -> list[Group]: ...
 
 
 def _require(value: str | None, attribute: str) -> None:
@@ -309,8 +321,13 @@ class SCIMGroupService:
         _populate_meta(created, resource_type="Group", base_url=self.base_url)
         return created
 
-    async def get_group(self, group_id: str) -> Group:
-        group = await self.adapter.get(group_id)
+    async def get_group(self, group_id: str, *, members: bool = True) -> Group:
+        """A group, without its members if they aren't asked for."""
+        group = (
+            await self.adapter.get(group_id)
+            if members
+            else await self.adapter.get(group_id, members=False)
+        )
         if group is None:
             msg = f"Group {group_id} not found"
             raise SCIMNotFoundError(msg)
@@ -323,18 +340,37 @@ class SCIMGroupService:
             msg = f"Group {group_id} not found"
             raise SCIMNotFoundError(msg)
 
-        _require(group.display_name, "displayName")
-
-        if group.display_name != existing.display_name:
-            other = await self.adapter.get_by_display_name(group.display_name)
-            if other is not None and other.id != group_id:
-                msg = f"Group '{group.display_name}' already exists"
-                raise SCIMUniquenessError(msg)
+        await self._check_name(existing, group)
 
         group.id = group_id
         updated = await self.adapter.update(group_id, group)
         _populate_meta(updated, resource_type="Group", base_url=self.base_url)
         return updated
+
+    async def patch_group(self, group_id: str, payload: Mapping[str, Any]) -> None:
+        """Apply a PatchOp to a group (RFC 7644 §3.5.2).
+
+        It returns nothing: the members may be many, and Entra ID wants a
+        204 without them, which Okta takes too.
+        """
+        existing = await self.get_group(group_id, members=False)
+        members, rest = split_members(payload)
+        group = existing
+        if rest is not None:
+            patched = apply_patch(existing.to_dict(), rest)
+            group = parse_resource(Group.from_dict, patched)
+            await self._check_name(existing, group)
+        await self.adapter.patch(group_id, group, members)
+
+    async def _check_name(self, existing: Group, group: Group) -> None:
+        """A group keeps a name, and takes none of another's."""
+        _require(group.display_name, "displayName")
+        if group.display_name == existing.display_name:
+            return
+        other = await self.adapter.get_by_display_name(group.display_name)
+        if other is not None and other.id != existing.id:
+            msg = f"Group '{group.display_name}' already exists"
+            raise SCIMUniquenessError(msg)
 
     async def delete_group(self, group_id: str) -> None:
         existing = await self.adapter.get(group_id)
@@ -349,8 +385,16 @@ class SCIMGroupService:
         filter_expr: str | None = None,
         start_index: int = 1,
         count: int = 100,
+        members: bool = True,
     ) -> ListResponse:
-        all_groups = await self.adapter.list_all()
+        """List groups, without their members if they aren't asked for."""
+        # A filter may still be about them.
+        read_members = members or "members" in (filter_expr or "").lower()
+        all_groups = (
+            await self.adapter.list_all()
+            if read_members
+            else await self.adapter.list_all(members=False)
+        )
 
         filtered: list[Group]
         if filter_expr:
@@ -360,6 +404,8 @@ class SCIMGroupService:
             filtered = list(all_groups)
 
         page = _page(filtered, start_index, count)
+        if not members:
+            page = [replace(g, members=[]) for g in page]
 
         for g in page:
             _populate_meta(g, resource_type="Group", base_url=self.base_url)
