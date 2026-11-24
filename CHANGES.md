@@ -27,6 +27,7 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 ### Fixed
 
 - SCIM: a PATCH whose body isn't an object, whose `schemas` is null or whose `path` isn't a string answered 500; it answers 400. A group's member whose `value` isn't a string is refused too (400)
+- Upgrading a 0.9 database on SQLite, where the connection checks foreign keys (a host's, with `run_neozen_migrations`, or NeoZen's own at startup on a database without a revision), lost the members of the groups and the roles given to groups, or stopped on `oauth_clients`: two migrations made a table again. They add their columns in place. `neozen db upgrade` wasn't concerned. A database already upgraded isn't repaired: compare its `group_memberships` and `group_role_assignments` with a backup
 - `docs/src/guides/groups.md` called `remove_member` without its `actor_id`
 
 ## [0.12.0] - 2026-11-24

@@ -23,6 +23,10 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+_CREATED_BY = "fk_groups_created_by_subjects"
+_NAMES = {"fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"}
+
+
 def _subject(name: str, *, ondelete: str, nullable: bool) -> sa.Column:
     return sa.Column(
         name,
@@ -37,15 +41,7 @@ def upgrade() -> None:
     inspector = sa.inspect(op.get_bind())
     tables = set(inspector.get_table_names())
     if "created_by" not in {c["name"] for c in inspector.get_columns("groups")}:
-        with op.batch_alter_table("groups") as batch:
-            batch.add_column(sa.Column("created_by", sa.String(64), nullable=True))
-            batch.create_foreign_key(
-                "fk_groups_created_by_subjects",
-                "subjects",
-                ["created_by"],
-                ["id"],
-                ondelete="SET NULL",
-            )
+        _add_created_by()
     if "invitations" not in tables:
         op.create_table(
             "invitations",
@@ -77,10 +73,31 @@ def upgrade() -> None:
         )
 
 
+def _add_created_by() -> None:
+    """In place on SQLite: a batch would make `groups` again and drop the old
+    one, and its memberships and roles with it where foreign keys are checked."""
+    if op.get_bind().dialect.name == "sqlite":
+        op.execute(
+            "ALTER TABLE groups ADD COLUMN created_by VARCHAR(64) "
+            f"CONSTRAINT {_CREATED_BY} REFERENCES subjects (id) ON DELETE SET NULL"
+        )
+        return
+    op.add_column("groups", sa.Column("created_by", sa.String(64), nullable=True))
+    op.create_foreign_key(
+        _CREATED_BY,
+        "groups",
+        "subjects",
+        ["created_by"],
+        ["id"],
+        ondelete="SET NULL",
+    )
+
+
 def downgrade() -> None:
     """Drop them."""
     op.drop_table("email_otp_codes")
     op.drop_table("invitations")
-    with op.batch_alter_table("groups") as batch:
-        batch.drop_constraint("fk_groups_created_by_subjects", type_="foreignkey")
+    # SQLite doesn't give back the name of a foreign key written in a column.
+    with op.batch_alter_table("groups", naming_convention=_NAMES) as batch:
+        batch.drop_constraint(_CREATED_BY, type_="foreignkey")
         batch.drop_column("created_by")

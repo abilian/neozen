@@ -35,7 +35,9 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    func,
     inspect,
+    select,
     text,
 )
 from sqlalchemy.exc import IntegrityError
@@ -248,6 +250,18 @@ def _async_engine(url: str) -> AsyncEngine:
     return neozen_engine(url, poolclass=NullPool)
 
 
+def _checking_foreign_keys(url: str) -> Engine:
+    """As NeoZen's own engines do on SQLite, and hosts' may."""
+    engine = _engine(url)
+    if engine.dialect.name == "sqlite":
+        event.listen(
+            engine,
+            "connect",
+            lambda connection, _: connection.execute("PRAGMA foreign_keys = ON"),
+        )
+    return engine
+
+
 def _revision(url: str) -> str | None:
     with _engine(url).connect() as conn:
         return current_revision(conn)
@@ -434,14 +448,7 @@ def test_upgrade_keeps_groups_of_the_same_name_and_their_members(
     previous = "0_12_oauth_code_auth_time"
     command.upgrade(alembic_cfg, previous)
     _add_subjects(alembic_db_url, "alice@example.com")
-    engine = create_engine(alembic_db_url, poolclass=NullPool)
-    if engine.dialect.name == "sqlite":
-        # As NeoZen's own engines and hosts' do.
-        event.listen(
-            engine,
-            "connect",
-            lambda connection, _: connection.execute("PRAGMA foreign_keys = ON"),
-        )
+    engine = _checking_foreign_keys(alembic_db_url)
     with engine.begin() as conn:
         for group in ("g1", "g2"):
             conn.execute(
@@ -487,3 +494,70 @@ def test_upgrade_keeps_groups_of_the_same_name_and_their_members(
     assert not {"managed_by", "external_id"} & columns
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM group_memberships")) == 2
+
+
+# One row per table that refers to another, with what it refers to.
+_ROWS = {
+    "groups": "(id, name, description, is_active, created_at, updated_at) "
+    "VALUES ('g1', 'Sales', '', TRUE, '2026-01-01', '2026-01-01')",
+    "group_memberships": "(id, group_id, subject_id, role, added_at) "
+    "VALUES ('m1', 'g1', 's0', 'owner', '2026-01-01')",
+    "roles": "(id, name, description, permissions, is_system, created_at, updated_at) "
+    "VALUES ('r1', 'seller', '', '[]', FALSE, '2026-01-01', '2026-01-01')",
+    "group_role_assignments": "(id, group_id, role_id, granted_at) "
+    "VALUES ('a1', 'g1', 'r1', '2026-01-01')",
+    "oauth_clients": "(client_id, client_name, client_type, redirect_uris, "
+    "allowed_scopes, allowed_grant_types, token_endpoint_auth_method, is_active, "
+    "created_at) VALUES ('c1', 'app', 'public', '', '', '', 'none', TRUE, "
+    "'2026-01-01')",
+    "oauth_grants": "(client_id, subject_id, granted_at, scope) "
+    "VALUES ('c1', 's0', '2026-01-01', '')",
+}
+
+
+@pytest.mark.parametrize("by", ["the host's Alembic", "the application's start"])
+def test_a_0_9_database_keeps_its_rows_where_foreign_keys_are_checked(
+    alembic_db_url: str, alembic_cfg: Config, db_url: str, by: str
+) -> None:
+    """On SQLite, making a table again drops the old one: the rows that refer
+    to it go with it, or stop the upgrade."""
+    command.upgrade(alembic_cfg, "head")
+    command.downgrade(alembic_cfg, "0_9_1_rate_limit_locks")
+    _add_subjects(alembic_db_url, "alice@example.com")
+    engine = _checking_foreign_keys(alembic_db_url)
+    with engine.begin() as conn:
+        for table, row in _ROWS.items():
+            conn.execute(text(f"INSERT INTO {table} {row}"))
+
+    if by == "the host's Alembic":
+        with engine.begin() as conn:
+            run_neozen_migrations(conn)
+    else:
+        with engine.begin() as conn:  # made by create_all, and never stamped
+            conn.exec_driver_sql(f"DROP TABLE {VERSION_TABLE}")
+        anyio.run(prepare_schema, _async_engine(db_url))
+
+    assert _revision(alembic_db_url) == SCHEMA_REVISION
+    with engine.connect() as conn:
+        counts = {
+            table: conn.scalar(
+                select(func.count()).select_from(Base.metadata.tables[table])
+            )
+            for table in ["subjects", *_ROWS]
+        }
+        pkce = conn.scalar(text("SELECT require_pkce FROM oauth_clients"))
+    assert counts == dict.fromkeys(["subjects", *_ROWS], 1)
+    assert pkce
+    # The new foreign key does what it says.
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE groups SET created_by = 's0'")
+        conn.exec_driver_sql("DELETE FROM subjects WHERE id = 's0'")
+        assert conn.execute(text("SELECT id, created_by FROM groups")).all() == [
+            ("g1", None)
+        ]
+
+    # And back: the downgrade finds the foreign key, whatever its name.
+    command.downgrade(alembic_cfg, "0_9_1_rate_limit_locks")
+    assert "created_by" not in {
+        c["name"] for c in inspect(_engine(alembic_db_url)).get_columns("groups")
+    }

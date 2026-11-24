@@ -25,25 +25,30 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    """Add the client option columns if they are missing."""
+    """Add the client option columns if they are missing.
+
+    Not in a batch: with this default, SQLite would make the table again and
+    drop the old one, which the tables that refer to it forbid.
+    """
     columns = {
         column["name"]
         for column in sa.inspect(op.get_bind()).get_columns("oauth_clients")
     }
-    with op.batch_alter_table("oauth_clients") as batch:
-        if "require_pkce" not in columns:
-            batch.add_column(
-                sa.Column(
-                    "require_pkce",
-                    sa.Boolean(),
-                    server_default=sa.true(),
-                    nullable=False,
-                )
-            )
-        if "backchannel_logout_uri" not in columns:
-            batch.add_column(
-                sa.Column("backchannel_logout_uri", sa.Text(), nullable=True)
-            )
+    if "require_pkce" not in columns:
+        op.add_column(
+            "oauth_clients",
+            sa.Column(
+                "require_pkce",
+                sa.Boolean(),
+                server_default=sa.true(),
+                nullable=False,
+            ),
+        )
+    if "backchannel_logout_uri" not in columns:
+        op.add_column(
+            "oauth_clients",
+            sa.Column("backchannel_logout_uri", sa.Text(), nullable=True),
+        )
 
 
 def downgrade() -> None:
