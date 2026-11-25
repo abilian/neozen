@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -189,8 +189,16 @@ class TestAdding:
         strict = organization_service(
             session, resources_in=no_resources, policies=[Deny()]
         )
-        with pytest.raises(PermissionDenied):
-            await strict.add_member(agency, "guest", actor_id="ann")
+        await service.add_owner(agency, "bob", actor_id="ann")
+        for denied in (
+            strict.add_member(agency, "guest", actor_id="ann"),
+            strict.add_owner(agency, "guest", actor_id="ann"),
+            strict.remove_owner(agency, "bob", actor_id="ann"),
+            strict.remove_member(agency, "bob", actor_id="ann"),
+        ):
+            with pytest.raises(PermissionDenied):
+                await denied
+        assert await service.owners(agency) == {"ann", "bob"}
 
 
 class TestLeaving:
@@ -653,7 +661,86 @@ async def test_a_grant_doesnt_change_the_organization(
     assert ensure_utc(found.updated_at) == long_ago
 
 
+class TestHeldUntilADate:
+    """What one holds for a time isn't made permanent, by giving it."""
+
+    @pytest.fixture
+    async def temporary(
+        self, service: OrganizationService[Any, Any], agency: str
+    ) -> None:
+        """Eve edits and manages here for an hour, and views for good."""
+        until = datetime.now(UTC) + timedelta(hours=1)
+        for role in ("editor", "manager"):
+            await service.roles.assign_role(
+                "eve", role, scope=organization(agency), expires_at=until
+            )
+        await service.roles.assign_role("eve", "viewer", scope=P1)
+
+    @pytest.mark.usefixtures("temporary")
+    @pytest.mark.parametrize("to", ["eve", "guest"])
+    async def test_it_isnt_given(
+        self, service: OrganizationService[Any, Any], agency: str, to: str
+    ) -> None:
+        within = [P1, organization(agency)]
+        for given in (
+            service.grant(P1, to, "editor", actor_id="eve", within=within),
+            service.grant(organization(agency), to, "manager", actor_id="eve"),
+            service.add_member(agency, to, actor_id="eve", roles=["editor"]),
+        ):
+            with pytest.raises(PermissionDenied):
+                await given
+        # What they hold without an end is theirs to give.
+        await service.grant(P1, to, "viewer", actor_id="eve", within=within)
+
+    @pytest.mark.usefixtures("temporary")
+    async def test_it_may_be_taken_from_others(
+        self, service: OrganizationService[Any, Any], agency: str, session: AsyncSession
+    ) -> None:
+        await service.revoke(organization(agency), "bob", "editor", actor_id="eve")
+        assert await roles_held(session, "bob") == set()
+
+    async def test_an_owner_gives_whatever_they_hold(
+        self, service: OrganizationService[Any, Any], agency: str
+    ) -> None:
+        until = datetime.now(UTC) + timedelta(hours=1)
+        await service.roles.assign_role("ann", "manager", expires_at=until)
+        await service.grant(organization(agency), "guest", "manager", actor_id="ann")
+
+
 class TestAtOnce:
+    @pytest.mark.parametrize("other", ["revoke_in", "remove_member"])
+    async def test_what_both_take_is_gone(
+        self,
+        service: OrganizationService[Any, Any],
+        session: AsyncSession,
+        session_factory: Sessions,
+        application: Application,
+        agency: str,
+        other: str,
+    ) -> None:
+        """The second finds it gone already, which isn't a failure."""
+        people = ("bob", *(f"p{n}" for n in range(20)))
+        session.add_all(
+            Subject(id=p, email=f"{p}@example.com") for p in people if p != "bob"
+        )
+        for person in people:
+            await service.roles.assign_role(person, "viewer", scope=P1)
+        await session.commit()
+
+        async def take(how: str) -> None:
+            async with session_factory() as db:
+                late = organization_service(db, resources_in=application)
+                if how == "remove_member":
+                    await late.remove_member(agency, "bob", actor_id="ann")
+                else:
+                    await late.revoke_in(P1)
+                await db.commit()
+
+        await at_once(partial(take, "revoke_in"), partial(take, other))
+
+        for person in people:
+            assert ("resource", "p1") not in await roles_held(session, person)
+
     @staticmethod
     async def _outcome(
         session_factory: Sessions,

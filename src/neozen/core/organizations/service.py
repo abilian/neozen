@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -40,12 +41,14 @@ from neozen.core.organizations.models import (
     OrganizationRepository,
     ResourcesIn,
 )
+from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
 
 if TYPE_CHECKING:
     from neozen.core.groups.grants import InvitationGrants
 
 DELETE = "organization:delete"
+OWN = "organization:own"
 INVITE = "member:invite"
 REMOVE = "member:remove"
 GRANT = "access:grant"
@@ -169,6 +172,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         ending = [
             (m, await self.held_through(organization_id, m.subject_id)) for m in members
         ]
+        await self.withdraw_in(organization(organization_id))
         for membership, held in ending:
             await self._end(membership, held)
         await self.revoke_in(organization(organization_id))
@@ -223,7 +227,8 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
     ) -> None:
         """End someone's membership: oneself's, or another's.
 
-        With it go their roles in the organization, and on its resources.
+        With it go their roles in the organization, and on its resources, and
+        the organization's pending invitations to their address.
 
         Raises:
             LastOwnerError: They are the last active owner.
@@ -345,7 +350,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         await self._require(
             actor_id, REMOVE if _is_organization(scope) else REVOKE, place
         )
-        await self._require_power_to_give(actor_id, role_name, place)
+        await self._require_power_over(actor_id, role_name, place)
         await self.roles.revoke_role(subject_id, role_name, scope=scope)
 
     async def withdraw_in(self, scope: Scope) -> None:
@@ -389,7 +394,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         if invited.organization_id is not None:
             await self._lock(invited.organization_id)
             its = [organization(invited.organization_id)]
-        if invited.as_member:
+        if invited.as_member or not invited.grants:
             await self._require(actor_id, INVITE, its)
         for grant in invited.grants:
             if _is_organization(grant.scope):
@@ -449,11 +454,25 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             raise PermissionDenied(
                 OWNER_ROLE, actor_id, "organization", organization_id
             )
+        # Owners hold it; a policy may deny it.
+        await self._require(actor_id, OWN, [organization(organization_id)])
 
     async def _require_power_to_give(
         self, actor_id: str | None, role_name: str, scopes: Collection[Scope]
     ) -> None:
-        """Nobody gives more than they hold there, but an organization's owner."""
+        """What one holds until a date isn't theirs to give: it would be given
+        without an end, to oneself for instance."""
+        await self._require_power_over(actor_id, role_name, scopes, lasting=True)
+
+    async def _require_power_over(
+        self,
+        actor_id: str | None,
+        role_name: str,
+        scopes: Collection[Scope],
+        *,
+        lasting: bool = False,
+    ) -> None:
+        """Nobody gives or takes more than they hold there, but an owner."""
         role = await self.roles.get_role(role_name)
         if role.is_system:
             raise SystemRoleError(role_name, "grant")
@@ -464,7 +483,9 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
                 return
         held = [
             Permission.parse(permission)
-            for mine in await self.roles.roles_applying(actor_id, scopes)
+            for mine in await self.roles.roles_applying(
+                actor_id, scopes, lasting=lasting
+            )
             for permission in mine.permissions
         ]
         wanted = map(Permission.parse, role.get_permissions_list())
@@ -536,13 +557,22 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
     async def _end(
         self, membership: M, held: list[RoleAssignmentModelProtocol]
     ) -> None:
-        """The one way for a membership to end."""
+        """The one way for a membership to end.
+
+        Invitations first, then roles, as everywhere: in one order, two of
+        these don't wait for each other.
+        """
+        if self.invitation_grants is not None:
+            await self.invitation_grants.withdraw_from(
+                membership.organization_id, membership.subject_id
+            )
         await self._delete_assignments(held)
         await self.membership_repository.delete(membership)
 
     async def _delete_assignments(self, assignments: list[Any]) -> None:
         for assignment in assignments:
-            await self.roles.role_assignment_repository.delete(assignment)
+            with suppress(DoesNotExist):  # taken meanwhile: it is gone
+                await self.roles.role_assignment_repository.delete(assignment)
 
 
 def _is_organization(scope: Scope) -> bool:

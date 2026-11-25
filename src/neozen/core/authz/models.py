@@ -35,7 +35,7 @@ class Scope:
     Attributes:
         type: The kind of scope; not GLOBAL, since a global role applies in
             every scope already
-        id: The organization's, or the resource's
+        id: The organization's, or the resource's, as text
         resource_type: The kind of resource, as the application names it. A
             role on the project 42 isn't one on the document 42.
     """
@@ -51,6 +51,11 @@ class Scope:
         if self.resource_type is not None and self.type != ScopeType.RESOURCE:
             msg = f"A scope of type {self.type} has no resource_type"
             raise ValueError(msg)
+        # Roles are stored with their ids as text. 42 would be another scope
+        # than "42" here, and the same one in some databases.
+        if not isinstance(self.id, str):
+            msg = f"A scope's id is text, not {type(self.id).__name__}: str(id)"
+            raise TypeError(msg)
 
 
 def organization(organization_id: str) -> Scope:

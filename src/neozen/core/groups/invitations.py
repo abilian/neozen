@@ -127,7 +127,9 @@ class InvitationRepository[I: Invitation](Protocol):
 
     async def create(self, **data: Any) -> I: ...
 
-    async def get_by_id(self, invitation_id: str) -> I | None: ...
+    async def get_by_id(self, invitation_id: str) -> I | None:
+        """The invitation as it is now, if it was read before."""
+        ...
 
     async def get_by_hash(self, token_hash: str) -> I | None: ...
 
@@ -137,6 +139,10 @@ class InvitationRepository[I: Invitation](Protocol):
 
     async def list_pending_for_organization(self, organization_id: str) -> list[I]:
         """Those on the organization's authority."""
+        ...
+
+    async def list_pending_for_subject(self, subject_id: str) -> list[I]:
+        """Those sent to the subject's address."""
         ...
 
     async def update_obj(self, obj: I, **data: Any) -> I: ...
@@ -288,7 +294,8 @@ class InvitationService[I: Invitation]:
 
         Asked again for the same email, organization, membership and scopes,
         the pending one is renewed: another token and expiry, and the roles
-        asked now. The first email's link stops working.
+        asked now. The first email's link stops working. One that the inviter
+        couldn't send, as it gives more than they may, stays as it is.
 
         Args:
             email: Whom it is sent to
@@ -337,12 +344,14 @@ class InvitationService[I: Invitation]:
         organizations, stored_grants = self._organizations()
         await organizations.require_power_to_invite(invited, actor_id=invited_by)
         content["by_application"] = invited_by is None
-        invitation = await self._pending_for(email, invited)
-        if invitation is None:
+        pending = await self._pending_for(email, invited, invited_by)
+        if pending:
+            invitation = await self.repository.update_obj(pending[0], **content)
+        else:
             content |= {"organization_id": organization_id, "as_member": as_member}
             invitation = await self._create(email, content)
-        else:
-            invitation = await self.repository.update_obj(invitation, **content)
+        for other in pending[1:]:
+            await self.repository.settle(other, InvitationStatus.REVOKED.value)
         await stored_grants.replace(invitation.id, invited.grants)
         return invitation, token
 
@@ -367,17 +376,22 @@ class InvitationService[I: Invitation]:
             raise ValueError(msg)
         return self.organizations, self.organizations.invitation_grants
 
-    async def _pending_for(self, email: str, invited: Invited) -> I | None:
-        """The pending invitation to the same thing, whatever its roles."""
-        for invitation in await self.repository.list_pending_for_email(email.lower()):
-            other = await self._invited(invitation)
-            if other and (other.organization_id, other.as_member, other.scopes) == (
-                invited.organization_id,
-                invited.as_member,
-                invited.scopes,
-            ):
-                return invitation
-        return None
+    async def _pending_for(
+        self, email: str, invited: Invited, invited_by: str | None
+    ) -> list[I]:
+        """The pending invitations to the same thing, whatever their roles,
+        that the inviter may take back."""
+        return [
+            invitation
+            for invitation in await self.repository.list_pending_for_email(
+                email.lower()
+            )
+            if invitation.organization_id == invited.organization_id
+            and invitation.as_member == invited.as_member
+            and (other := await self._invited(invitation))
+            and other.scopes == invited.scopes
+            and await self._may_send(other, invited_by)
+        ]
 
     async def _invited(self, invitation: I) -> Invited:
         """What an invitation gives, besides what the application applies."""
@@ -434,7 +448,8 @@ class InvitationService[I: Invitation]:
         ):
             msg = "This invitation gives a membership or roles: use accept()"
             raise InvitationError(msg)
-        return await self._settle_accepted(invitation, accepted_by, Invited())
+        await self._settle_accepted(invitation, accepted_by)
+        return _details(invitation, Invited())
 
     async def accept(
         self, token: str, *, subject_id: str, any_email: bool = False
@@ -479,25 +494,32 @@ class InvitationService[I: Invitation]:
             await self.repository.settle(invitation, InvitationStatus.REVOKED.value)
             msg = "The inviter may no longer give this: the invitation is revoked"
             raise InvitationNotAllowedError(msg)
-        details = await self._settle_accepted(invitation, subject_id, invited)
+        await self._settle_accepted(invitation, subject_id)
+        # Again: what was withdrawn meanwhile isn't given, and nothing is
+        # withdrawn from now on.
+        invited = await self._invited(invitation)
         await organizations.admit(subject_id, invited, invited_by=invitation.invited_by)
-        return details
+        return _details(invitation, invited)
 
     async def _still_allowed(self, invitation: I, invited: Invited) -> bool:
         """Whether the inviter could still send it: someone removed or demoted
         doesn't come back through an invitation sent earlier."""
         if invitation.as_member and invitation.organization_id is None:
             return False  # the organization was deleted
-        if not invited:
-            return True
-        organizations, _ = self._organizations()
+        if not invited and invitation.organization_id is None:
+            return True  # it gives what the application applies
+        _, stored_grants = self._organizations()
+        if not await stored_grants.gives_something(invitation):
+            return False  # the role it gave was deleted
         if invitation.by_application:
-            actor_id = None
-        else:
-            inviter = await self._subject(invitation.invited_by)
-            if inviter is None or not inviter.is_active:
-                return False
-            actor_id = invitation.invited_by
+            return await self._may_send(invited, None)
+        inviter = await self._subject(invitation.invited_by)
+        if inviter is None or not inviter.is_active:
+            return False
+        return await self._may_send(invited, invitation.invited_by)
+
+    async def _may_send(self, invited: Invited, actor_id: str | None) -> bool:
+        organizations, _ = self._organizations()
         try:
             await organizations.require_power_to_invite(invited, actor_id=actor_id)
         except (AuthorizationError, OrganizationError):
@@ -515,9 +537,7 @@ class InvitationService[I: Invitation]:
         except DoesNotExist:
             return None
 
-    async def _settle_accepted(
-        self, invitation: I, accepted_by: str, invited: Invited
-    ) -> InvitationDetails:
+    async def _settle_accepted(self, invitation: I, accepted_by: str) -> None:
         # Of an accept and a concurrent accept, revoke or decline, one wins.
         if not await self.repository.settle(
             invitation, InvitationStatus.ACCEPTED.value
@@ -526,19 +546,6 @@ class InvitationService[I: Invitation]:
             raise InvitationAlreadyUsedError(msg)
         await self.repository.update_obj(
             invitation, accepted_at=datetime.now(UTC), accepted_by=accepted_by
-        )
-
-        return InvitationDetails(
-            invitation_id=invitation.id,
-            email=invitation.email,
-            group_ids=json.loads(invitation.group_ids_json or "[]"),
-            role_names=json.loads(invitation.role_names_json or "[]"),
-            invited_by=invitation.invited_by,
-            message=invitation.message,
-            expires_at=invitation.expires_at,
-            organization_id=invited.organization_id,
-            as_member=invited.as_member,
-            grants=invited.grants,
         )
 
     async def decline_invitation(self, token: str) -> None:
@@ -562,6 +569,7 @@ class InvitationService[I: Invitation]:
                 comes from a form may be another organization's**
 
         Raises:
+            InvitationError: It was renewed meanwhile: its link is another one.
             InvitationNotFoundError: There is no such invitation.
             PermissionDenied: The actor may not send it. One that gives neither
                 a membership nor grants is the application's.
@@ -573,11 +581,16 @@ class InvitationService[I: Invitation]:
         if actor_id is not None:
             organizations, _ = self._organizations()
             invited = await self._invited(invitation)
-            if not invited:
+            if not invited and invitation.organization_id is None:
                 raise PermissionDenied(INVITE, actor_id)
             await organizations.require_power_to_invite(invited, actor_id=actor_id)
-        # Settled already (accepted, say): nothing to do.
-        await self.repository.settle(invitation, InvitationStatus.REVOKED.value)
+        if await self.repository.settle(invitation, InvitationStatus.REVOKED.value):
+            return
+        # Settled already (accepted, say): nothing to do. But not renewed.
+        now = await self.repository.get_by_id(invitation_id)
+        if now is not None and now.status == InvitationStatus.PENDING.value:
+            msg = "The invitation was renewed meanwhile: revoke it again"
+            raise InvitationError(msg)
 
     async def list_pending_for_email(self, email: str) -> list[I]:
         return _unexpired(await self.repository.list_pending_for_email(email.lower()))
@@ -594,6 +607,21 @@ class InvitationService[I: Invitation]:
         """The roles an invitation gives, and where."""
         _, stored_grants = self._organizations()
         return await stored_grants.of(invitation.id)
+
+
+def _details(invitation: Invitation, invited: Invited) -> InvitationDetails:
+    return InvitationDetails(
+        invitation_id=invitation.id,
+        email=invitation.email,
+        group_ids=json.loads(invitation.group_ids_json or "[]"),
+        role_names=json.loads(invitation.role_names_json or "[]"),
+        invited_by=invitation.invited_by,
+        message=invitation.message,
+        expires_at=invitation.expires_at,
+        organization_id=invited.organization_id,
+        as_member=invited.as_member,
+        grants=invited.grants,
+    )
 
 
 def _unexpired[I: Invitation](invitations: list[I]) -> list[I]:

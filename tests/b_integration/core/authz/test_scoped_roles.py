@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from functools import partial
 from typing import Any
 
@@ -399,3 +399,78 @@ async def test_another_refusal_of_the_database_is_raised(session: AsyncSession) 
 
     # The transaction goes on: the savepoint alone was undone.
     await roles.assign_role(ANN, "viewer", scope=PROJECT)
+
+
+@pytest.mark.parametrize("scope", [None, PROJECT], ids=["everywhere", "a project"])
+async def test_a_rollback_undoes_an_assignment(
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    scope: Scope | None,
+) -> None:
+    """Even the first write of its transaction: on SQLite, its savepoint would
+    otherwise be the transaction, and commit."""
+    await RoleService(
+        RoleRepository(session=session), RoleAssignmentRepository(session=session)
+    ).create_role("viewer", ["project:read"])
+    await session.commit()
+
+    async with session_factory() as db:
+        roles = RoleService(
+            RoleRepository(session=db), RoleAssignmentRepository(session=db)
+        )
+        await roles.assign_role(ANN, "viewer", scope=scope)
+        await db.rollback()
+
+    assert list(await session.scalars(select(RoleAssignment))) == []
+
+
+async def test_the_repository_renews_an_expired_one(session: AsyncSession) -> None:
+    """What it isn't given is the model's default, not the expired one's."""
+    repository = RoleAssignmentRepository(session=session)
+    roles = RoleService(RoleRepository(session=session), repository)
+    role = await roles.create_role("viewer", ["project:read"])
+    expired = datetime.now(UTC) - timedelta(days=1)
+    await roles.assign_role(ANN, "viewer", granted_by=ANN, expires_at=expired)
+
+    again = await repository.create(id="again", subject_id=ANN, role_id=role.id)
+
+    assert (again.granted_by, again.expires_at) == (None, None)
+    assert [r.name for r in await roles.get_subject_roles(ANN)] == ["viewer"]
+
+
+@pytest.mark.parametrize("hours", [-9, 9])
+async def test_an_expiry_in_another_time_zone(
+    roles: RoleService, session: AsyncSession, hours: int
+) -> None:
+    there = datetime.now(timezone(timedelta(hours=hours)))
+    await roles.assign_role(
+        ANN, "viewer", scope=PROJECT, expires_at=there - timedelta(hours=1)
+    )
+    await roles.assign_role(
+        ANN, "editor", scope=PROJECT, expires_at=there + timedelta(hours=1)
+    )
+    await session.commit()
+    session.expire_all()
+
+    held = await roles.roles_applying(ANN, [PROJECT])
+    assert [role.name for role in held] == ["editor"]
+    assert await roles.roles_applying(ANN, [PROJECT], lasting=True) == []
+
+
+async def test_an_id_without_its_type_isnt_everywhere(
+    roles: RoleService, authorization: AuthorizationService
+) -> None:
+    with pytest.raises(ValueError, match="scope_type"):
+        await roles.assign_role(ANN, "viewer", scope_id="agency")
+    assert not await _may(authorization)
+
+
+async def test_one_stored_before_that_was_refused_can_be_taken(
+    roles: RoleService, authorization: AuthorizationService
+) -> None:
+    viewer = await roles.get_role("viewer")
+    await roles.role_assignment_repository.create(
+        id="before", subject_id=ANN, role_id=viewer.id, scope_id="agency"
+    )
+    await roles.revoke_role(ANN, "viewer", scope_id="agency")
+    assert not await _may(authorization)

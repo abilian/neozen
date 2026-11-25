@@ -135,7 +135,6 @@ def test_the_page_shows_who_is_who(app: Litestar) -> None:
 
         async def more(service: AdminService) -> None:
             eve = await service.create_subject(email="eve@example.com")
-            await service.create_subject(email="nobody@example.com")
             await service.organization_service.add_member(
                 agency, eve.id, actor_id=None, roles=["viewer"]
             )
@@ -157,11 +156,6 @@ def test_the_page_shows_who_is_who(app: Litestar) -> None:
     assert "bob@example.com" in guests
     assert "viewer" in guests
     assert "zoe@example.com" not in listed + guests
-    # The form offers whoever isn't a member yet, guests included.
-    form = members.split("</form>", 1)[0]
-    assert "nobody@example.com" in form
-    assert "bob@example.com" in form
-    assert "ann@example.com" not in form
     assert "no active owner" not in page
 
 
@@ -169,7 +163,10 @@ def test_members_come_and_go(app: Litestar) -> None:
     with superadmin_client(app) as client:
         agency, ann, bob = _run(client, app, _agency)
 
-        client.post(f"/organizations/{agency}/members/add", data={"subject_id": bob})
+        # Their email, as the page can't list every account.
+        client.post(
+            f"/organizations/{agency}/members/add", data={"email": "Bob@example.com "}
+        )
         assert _run(client, app, lambda s: _members(s, agency)) == {ann, bob}
 
         client.post(f"/organizations/{agency}/members/{bob}/remove")
@@ -178,11 +175,12 @@ def test_members_come_and_go(app: Litestar) -> None:
         assert _run(client, app, lambda s: _roles_held(s, bob)) == [0]
 
         unknown = client.post(
-            f"/organizations/{agency}/members/add", data={"subject_id": "nobody"}
+            f"/organizations/{agency}/members/add",
+            data={"email": "nobody@example.com"},
         )
         assert "not found" in unknown.text
         nobody = client.post(f"/organizations/{agency}/members/add", data={})
-        assert "User is required" in nobody.text
+        assert "An email is required" in nobody.text
 
         async def audited(service: AdminService) -> list[str]:
             logs = await service.list_audit_logs(subject_id=bob)
@@ -250,6 +248,32 @@ def test_a_plain_admin_takes_no_role_they_couldnt_give(app: Litestar) -> None:
     assert (removing.status_code, deleting.status_code) == (403, 403)
 
 
+def test_nor_on_its_resources(db_url: str) -> None:
+    app = create_admin_app(
+        AdminConfig(db_url=db_url, secret_key=SECRET_KEY, resources_in=_projects_of)
+    )
+    with admin_client(app) as client:
+        _, _, bob = _run(client, app, _agency)
+
+        async def an_editor(service: AdminService) -> str:
+            created = await service.create_organization(name="Other", slug="other")
+            await service.organization_service.add_member(
+                created.id, bob, actor_id=None
+            )
+            await service.role_service.create_role("editor", ["project:write"])
+            await service.role_service.assign_role(
+                bob, "editor", scope=resource("project", "1")
+            )
+            return created.id
+
+        other = _run(client, app, an_editor)
+        removing = client.post(f"/organizations/{other}/members/{bob}/remove")
+        deleting = client.post(f"/organizations/{other}/delete")
+
+        assert (removing.status_code, deleting.status_code) == (403, 403)
+        assert _run(client, app, lambda s: _roles_held(s, bob)) == [2]
+
+
 def test_a_plain_admin_adds_and_removes_who_holds_nothing(app: Litestar) -> None:
     with admin_client(app) as client:
         agency, ann, _ = _run(client, app, _agency)
@@ -258,7 +282,9 @@ def test_a_plain_admin_adds_and_removes_who_holds_nothing(app: Litestar) -> None
             return (await service.create_subject(email="eve@example.com")).id
 
         eve_id = _run(client, app, eve)
-        client.post(f"/organizations/{agency}/members/add", data={"subject_id": eve_id})
+        client.post(
+            f"/organizations/{agency}/members/add", data={"email": "eve@example.com"}
+        )
         assert _run(client, app, lambda s: _members(s, agency)) == {ann, eve_id}
         client.post(f"/organizations/{agency}/members/{eve_id}/remove")
         assert _run(client, app, lambda s: _members(s, agency)) == {ann}

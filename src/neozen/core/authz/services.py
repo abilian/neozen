@@ -358,10 +358,15 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             RoleNotFound: If the role does not exist
             SystemRoleError: A system role in an organization, or an
                 organization's owner, which `OrganizationService` makes
-            ValueError: A team or resource scope without its scope_id, or
-                both a scope and a scope_type
+            ValueError: A team or resource scope without its scope_id, a
+                scope_id without its scope_type, or both a scope and a
+                scope_type
         """
         place = _place(scope, scope_type, scope_id)
+        if place.scope_type == ScopeType.GLOBAL and place.scope_id is not None:
+            # `revoke_role` takes one: it may be stored from before this check.
+            msg = "A scope_id needs its scope_type: a global role applies everywhere"
+            raise ValueError(msg)
         if role_name == OWNER_ROLE:
             raise SystemRoleError(role_name, "assign")
         role = await self.get_role(role_name)
@@ -371,7 +376,8 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         grant = {
             "granted_by": granted_by,
             "granted_at": datetime.now(UTC),
-            "expires_at": expires_at,
+            # SQLite stores no time zone.
+            "expires_at": None if expires_at is None else ensure_utc(expires_at),
         }
         if held:  # one assignment per role and scope: a new grant renews it
             return await self.role_assignment_repository.update_obj(held[0], **grant)
@@ -433,12 +439,19 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         return [a for a in found if _resource_type(a) == place.resource_type]
 
     async def roles_applying(
-        self, subject_id: str, scopes: Collection[Scope]
+        self, subject_id: str, scopes: Collection[Scope], *, lasting: bool = False
     ) -> list[Role]:
-        """The subject's global roles, and those in any of the scopes."""
-        return await self._roles(
-            in_force(await self._in_scopes(subject_id, frozenset(scopes)))
-        )
+        """The subject's global roles, and those in any of the scopes.
+
+        Args:
+            subject_id: The subject
+            scopes: The scopes
+            lasting: Leave out those held until a date
+        """
+        found = in_force(await self._in_scopes(subject_id, frozenset(scopes)))
+        if lasting:
+            found = [a for a in found if a.expires_at is None]
+        return await self._roles(found)
 
     async def _in_scopes(self, subject_id: str, scopes: Collection[Scope]) -> list[A]:
         repository = self.role_assignment_repository
@@ -686,7 +699,7 @@ class AuthorizationService:
                 subject_id,
                 "project:read",
                 scopes=[
-                    resource("project", project.id),
+                    resource("project", str(project.id)),
                     organization(project.organization_id),
                 ],
             )

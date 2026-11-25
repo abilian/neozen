@@ -9,8 +9,8 @@ from litestar.params import FromPath
 from neozen.admin.auth import (
     current_admin,
     get_current_admin,
-    require_power_over_group,
     require_power_over_member,
+    require_power_over_organization,
     require_power_to_grant,
 )
 from neozen.admin.services import AdminService
@@ -103,7 +103,6 @@ async def organization_detail(
                 "guests": [p for p in people if not p.is_member],
                 "owner_role": OWNER_ROLE,
                 "without_owner": org_id in await service.organizations_without_owner(),
-                "all_users": await service.list_subjects(limit=100),
             },
         )
     except ADMIN_ERRORS:
@@ -134,15 +133,12 @@ async def update_organization(
 async def delete_organization(
     request: Request, service: NamedDependency[AdminService], org_id: FromPath[str]
 ) -> Response:
-    """Delete an organization, with its groups and the roles in it: only if
-    the admin may delete each of them."""
-    admin = get_current_admin(request)
-    for group in await service.list_groups(organization_id=org_id):
-        await require_power_over_group(service, admin, group.id)
-    people = await service.organization_people(org_id)
-    for role_name in {role for person in people for role in person.roles}:
-        await require_power_to_grant(service, admin, role_name)
+    """Delete an organization, with its groups, the roles in it, and its
+    members' on its resources: only if the admin may take each of them."""
     try:
+        await require_power_over_organization(
+            service, get_current_admin(request), org_id
+        )
         await service.delete_organization(org_id)
         await commit_audited(request, service)
         flash(request, "Organization deleted successfully.", "success")
@@ -157,16 +153,16 @@ async def add_organization_member(
 ) -> Response:
     """Make someone a member, without a role."""
     form_data = await request.form()
-    subject_id = form_data.get("subject_id", "").strip()
+    email = form_data.get("email", "").strip()
 
-    if not subject_id:
-        flash(request, "User is required.", "error")
+    if not email:
+        flash(request, "An email is required.", "error")
         return redirect(request, f"/organizations/{org_id}")
 
     try:
-        await service.get_subject(subject_id)
-        await service.organization_service.add_member(org_id, subject_id, actor_id=None)
-        await commit_audited(request, service, subject_id=subject_id)
+        subject = await service.subject_repo.get_one_by(email=email)
+        await service.organization_service.add_member(org_id, subject.id, actor_id=None)
+        await commit_audited(request, service, subject_id=subject.id)
         flash(request, "Member added successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error adding member: {describe_error(e)}", "error")
@@ -222,7 +218,8 @@ async def remove_organization_owner(
     subject_id: FromPath[str],
 ) -> Response:
     """Make an owner a member like others."""
-    await require_power_to_grant(service, current_admin(request), OWNER_ROLE)
+    admin = current_admin(request)
+    await require_power_to_grant(service, admin, OWNER_ROLE, to_take=True)
     try:
         await service.organization_service.remove_owner(
             org_id, subject_id, actor_id=None

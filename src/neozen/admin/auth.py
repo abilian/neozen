@@ -312,12 +312,18 @@ def require_superadmin_for_role(admin: AdminUser | None, role_name: str) -> None
 
 
 async def require_power_to_grant(
-    service: AdminService, admin: AdminUser | None, role_name: str
+    service: AdminService,
+    admin: AdminUser | None,
+    role_name: str,
+    *,
+    to_take: bool = False,
 ) -> None:
     """Refuse a plain admin a role granting more than they hold themselves.
 
     Whatever it is called: a custom role with ``*:*`` is ``superuser`` in
-    all but name. An unknown role is left to the caller, which reports it.
+    all but name. What they hold until a date is theirs to take, not to grant:
+    the console grants without an end, to themselves for instance. An unknown
+    role is left to the caller, which reports it.
     """
     require_superadmin_for_role(admin, role_name)
     if admin is None or admin.is_superadmin:
@@ -328,8 +334,8 @@ async def require_power_to_grant(
         return
     held = [
         Permission.parse(permission)
-        for mine in await service.role_service.get_subject_roles(
-            admin.id, scope_type=ScopeType.GLOBAL
+        for mine in await service.role_service.roles_applying(
+            admin.id, (), lasting=not to_take
         )
         for permission in mine.permissions
     ]
@@ -345,16 +351,34 @@ async def require_power_over_member(
     """Refuse a plain admin to end a membership whose roles they couldn't
     grant: they go with it."""
     for role_name in await service.roles_through(org_id, subject_id):
-        await require_power_to_grant(service, admin, role_name)
+        await require_power_to_grant(service, admin, role_name, to_take=True)
+
+
+async def require_power_over_organization(
+    service: AdminService, admin: AdminUser | None, org_id: str
+) -> None:
+    """Refuse a plain admin to delete an organization, if they couldn't take
+    all that goes with it: its groups' roles, those in it, and its members'."""
+    for group in await service.list_groups(organization_id=org_id):
+        await require_power_over_group(service, admin, group.id, to_take=True)
+    for person in await service.organization_people(org_id):
+        for role_name in person.roles:
+            await require_power_to_grant(service, admin, role_name, to_take=True)
+        if person.is_member:
+            await require_power_over_member(service, admin, org_id, person.subject.id)
 
 
 async def require_power_over_group(
-    service: AdminService, admin: AdminUser | None, group_id: str
+    service: AdminService,
+    admin: AdminUser | None,
+    group_id: str,
+    *,
+    to_take: bool = False,
 ) -> None:
     """Refuse a plain admin a change to a group whose roles they couldn't
     grant: its members hold them, so adding one grants them."""
     for role in await service.get_group_roles(group_id):
-        await require_power_to_grant(service, admin, role.name)
+        await require_power_to_grant(service, admin, role.name, to_take=to_take)
 
 
 __all__ = [
@@ -378,6 +402,7 @@ __all__ = [
     "require_power_over",
     "require_power_over_group",
     "require_power_over_member",
+    "require_power_over_organization",
     "require_power_to_grant",
     "require_superadmin",
     "require_superadmin_for_role",

@@ -6,7 +6,7 @@ Three facts are kept apart:
 
 - **A membership** says who belongs. It gives nothing by itself.
 - **A role** says who may do what: in the organization, or on one of your resources ([scopes](authorization.md#scopes)). Someone may hold one without belonging, as a guest does.
-- **What belongs to an organization** is in your own tables. NeoZen knows a resource by its type and its id, nothing else.
+- **What belongs to an organization** is in your own tables. NeoZen knows a resource by its type and its id, nothing else. Ids are text: `str(project.id)` if yours are numbers or UUIDs.
 
 An account is global: one person has one, and belongs to as many organizations as needed.
 
@@ -23,6 +23,7 @@ async def resources_in(
     organization_id: str, held: Collection[Scope]
 ) -> Collection[Scope]:
     """Which of these resources belong to the organization?"""
+    # `int(scope.id)` if your ids are numbers: the database compares them.
     ids = [scope.id for scope in held if scope.resource_type == "project"]
     async with session_factory() as db:
         its = await db.scalars(
@@ -30,7 +31,7 @@ async def resources_in(
                 Project.id.in_(ids), Project.organization_id == organization_id
             )
         )
-        return [resource("project", project_id) for project_id in its]
+        return [resource("project", str(project_id)) for project_id in its]
 
 
 # On the request's session: commit when the request succeeds.
@@ -74,14 +75,14 @@ await organizations.remove_member(agency.id, bob.id, actor_id=bob.id)  # Bob lea
 | Remove a member | `member:remove` in the organization; to remove an owner, to be one; nothing to leave |
 | Give or take a role in the organization | `member:invite` or `member:remove` there, and to hold every permission of the role there |
 | Give or take a role on a resource | `access:grant` or `access:revoke` on it or in its organization, and to hold every permission of the role there |
-| Make or unmake an owner | to be an owner |
+| Make or unmake an owner | to be an owner (your policies are asked about `organization:own`) |
 | Delete the organization | `organization:delete` |
 
-An owner needn't hold a role's permissions to give it, and may give any role but the built-in ones: accept only those you mean for organizations, not whatever name a form sends. Built-in roles (`superuser`, `admin`, `user`) are given nowhere but globally.
+What someone holds until a date, they may take from others, and not give: they could make it permanent for themselves. An owner needn't hold a role's permissions to give it, and may give any role but the built-in ones: accept only those you mean for organizations, not whatever name a form sends. Built-in roles (`superuser`, `admin`, `user`) are given nowhere but globally.
 
 **An organization keeps an active owner**: the last one can't leave, be removed, or be unmade. Deleting or disabling an account isn't refused, and may leave an organization without one. The [admin console](admin-console.md) lists those, and an administrator appoints an owner there.
 
-**Leaving takes the access with it.** When a membership ends, whatever ends it, the roles the person holds in the organization go, and on its resources, those given before they joined included. If `resources_in` fails, nothing is removed.
+**Leaving takes the access with it.** When a membership ends, whatever ends it, the roles the person holds in the organization go, and on its resources, those given before they joined included. So whoever may both add and remove members may take a guest's roles. The organization's pending invitations to their address go too. If `resources_in` fails, nothing is removed.
 
 ## Checking
 
@@ -91,7 +92,10 @@ project = await session.get_one(Project, project_id)
 await organizations.authorization.require_permission(
     ann.id,
     "project:write",
-    scopes=[resource("project", project.id), organization(project.organization_id)],
+    scopes=[
+        resource("project", str(project.id)),
+        organization(project.organization_id),
+    ],
 )
 ```
 
@@ -105,14 +109,11 @@ To list what someone may reach, use [`scopes_granting`](authorization.md#listing
 ## Roles on Resources, and Guests
 
 ```python
-within = [resource("project", project.id), organization(project.organization_id)]
+scope = resource("project", str(project.id))
+within = [scope, organization(project.organization_id)]
 
-await organizations.grant(
-    resource("project", project.id), client.id, "viewer", actor_id=bob.id, within=within
-)
-await organizations.revoke(
-    resource("project", project.id), client.id, "viewer", actor_id=bob.id, within=within
-)
+await organizations.grant(scope, client.id, "viewer", actor_id=bob.id, within=within)
+await organizations.revoke(scope, client.id, "viewer", actor_id=bob.id, within=within)
 ```
 
 `within` is the scopes a check on the resource takes, again from its row. `access:grant` is apart from `member:invite`: an editor may share one project with a client, and add no member.
@@ -120,14 +121,14 @@ await organizations.revoke(
 **When you delete a resource**, call `revoke_in`: it takes every role given on it, guests' included. An id used again would otherwise inherit them.
 
 ```python
-await organizations.revoke_in(resource("project", project.id))
+await organizations.revoke_in(resource("project", str(project.id)))
 await session.delete(project)
 ```
 
 **When a resource moves to another organization**, the roles given on it stay, and leaving the first one no longer takes them away. Show who holds one before the move, and revoke what shouldn't stay. Withdraw what is pending, as the inviter's organization no longer holds it:
 
 ```python
-await organizations.withdraw_in(resource("project", project.id))
+await organizations.withdraw_in(resource("project", str(project.id)))
 ```
 
 ## Invitations
@@ -153,7 +154,7 @@ invitation, token = await invitations.create_invitation(
     "marketing@client.example",
     invited_by=bob.id,
     organization_id=project.organization_id,
-    grants=[Grant("viewer", resource("project", project.id))],
+    grants=[Grant("viewer", resource("project", str(project.id)))],
 )
 
 # Later, when the link is opened.
@@ -161,10 +162,10 @@ await invitations.accept(token, subject_id=subject.id)
 ```
 
 - **The inviter must be allowed** to give it all, when they invite and when it is accepted. Otherwise `accept` revokes the invitation and raises `InvitationNotAllowedError`: someone removed or demoted doesn't come back through an invitation sent earlier. **Commit then too**: if a failed request rolls back, the invitation is pending again. An expired one likewise.
-- **The email must match**, and be verified. Opening the link proves the address, so an application that makes the account from it marks the address verified first. `any_email=True` accepts another. A disabled account accepts none.
+- **The email must match**, and be verified. Opening the link proves the address, so an application that makes the account from it marks the address verified first. `any_email=True` accepts another, and then leaving doesn't find the pending invitations sent there. A disabled account accepts none.
 - **An owner can't be invited**: invite a member, then `add_owner`.
-- **Asked again for the same thing**, the pending invitation is renewed: another link and expiry, and the roles asked now. Asked for something else, it is another invitation.
-- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
+- **Asked again for the same thing**, the pending invitation is renewed: another link and expiry, and the roles asked now. Asked for something else, or by someone who couldn't send the pending one, it is another invitation.
+- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it, and raises `InvitationError` if it was renewed meanwhile. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
 
 `invited_by=None` is your application itself, which is always allowed.
 
@@ -173,7 +174,7 @@ await invitations.accept(token, subject_id=subject.id)
 NeoZen's `organizations` table isn't required. You may keep yours and:
 
 - link it to `organizations` by an `organization_id`, for its billing columns and settings, and use everything above;
-- or scope roles to its ids (`organization(tenant.id)`), and use [scopes](authorization.md#scopes) without `OrganizationService`. Members, the last owner and invitations are then yours.
+- or scope roles to its ids (`organization(str(tenant.id))`), and use [scopes](authorization.md#scopes) without `OrganizationService`. Members, the last owner and invitations are then yours.
 
 Filtering your queries stays with you either way: NeoZen says who may do what, and never looks at the rows.
 

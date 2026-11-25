@@ -29,7 +29,7 @@ def generate_id() -> str:
 
 
 def ensure_utc(dt: datetime) -> datetime:
-    """Ensure datetime has UTC timezone.
+    """The same time, in UTC.
 
     Handles offset-naive datetimes from databases by assuming UTC.
 
@@ -41,7 +41,7 @@ def ensure_utc(dt: datetime) -> datetime:
     """
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
-    return dt
+    return dt.astimezone(UTC)
 
 
 __all__ = ["ensure_utc", "generate_id"]

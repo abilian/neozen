@@ -537,3 +537,19 @@ class TestConstants:
         assert "id" in EXPORT_COLUMNS
         assert "email" in EXPORT_COLUMNS
         assert "created_at" in EXPORT_COLUMNS
+
+
+@pytest.mark.anyio
+async def test_an_import_isnt_committed(
+    admin_service: AdminService,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Its first write is a row's, in a savepoint, which on SQLite could be the
+    transaction."""
+    result = await import_subjects(admin_service, [{"email": "a@example.com"}])
+    await session.rollback()
+
+    assert result.created == 1
+    async with session_factory() as other:
+        assert await AdminService(other).list_subjects() == []

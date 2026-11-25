@@ -245,6 +245,43 @@ class TestPlainAdmin:
             )
         assert "assigned successfully" in response.text
 
+    def test_what_they_hold_until_a_date_is_theirs_to_take_not_to_grant(
+        self, app: Litestar
+    ) -> None:
+        """They could make it permanent for themselves."""
+        holder = admin_client(app)
+        with holder as client:
+            self._custom_role(app, client, "user:read")
+
+            async def until_friday(service: AdminService) -> str:
+                await service.role_service.assign_role(
+                    holder.subject_id,
+                    "admin",
+                    expires_at=datetime.now(UTC) + timedelta(hours=1),
+                )
+                bob = await service.create_subject(email="bob@example.com")
+                await service.assign_role_to_subject(bob.id, "custom")
+                group = await service.create_group(name="g")
+                await service.assign_role_to_group(group.id, "custom")
+                await service.add_group_member(group.id, bob.id)
+                return f"{bob.id} {group.id}"
+
+            bob, group = _run(client, app, until_friday).split()
+            me = holder.subject_id
+            given = [
+                client.post(f"/users/{me}/roles/add", data={"role_name": "admin"}),
+                client.post(f"/users/{me}/roles/add", data={"role_name": "custom"}),
+                client.post(f"/groups/{group}/members/add", data={"subject_id": me}),
+                client.post(f"/groups/{group}/roles/add", data={"role_name": "custom"}),
+            ]
+            taken = [
+                client.post(f"/users/{bob}/roles/custom/remove"),
+                client.post(f"/groups/{group}/members/{bob}/remove"),
+                client.post(f"/groups/{group}/roles/custom/remove"),
+            ]
+        assert [answer.status_code for answer in given] == [403] * 4
+        assert all("removed" in answer.text for answer in taken)
+
     def test_cannot_touch_a_superuser_in_all_but_name(self, app: Litestar) -> None:
         with admin_client(app) as client:
             self._custom_role(app, client, "*:*")

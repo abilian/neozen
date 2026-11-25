@@ -40,7 +40,7 @@ app = Litestar(route_handlers=[..., admin])
 
 ## Organizations
 
-The console adds and removes members of an [organization](organizations.md), and appoints owners. Ending a membership takes the roles its holder has on the organization's resources, which only your application knows: give it `AdminConfig(resources_in=...)`, the same as your `OrganizationService`'s. Without it, the console refuses to end the membership of someone who holds roles on resources, as `neozen serve` does.
+The console adds (by their email) and removes members of an [organization](organizations.md), and appoints owners. Ending a membership takes the roles its holder has on the organization's resources, which only your application knows: give it `AdminConfig(resources_in=...)`, the same as your `OrganizationService`'s. Without it, the console refuses to end the membership of someone who holds roles on resources, as `neozen serve` does.
 
 ## Behind a proxy
 

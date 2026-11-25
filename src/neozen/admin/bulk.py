@@ -33,6 +33,7 @@ from neozen.admin.services import AdminService
 from neozen.core.crypto import is_password_hash
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Subject
+from neozen.storage.sqlalchemy.repositories import savepoint
 from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
 
 # =============================================================================
@@ -416,7 +417,7 @@ async def _row_outcome(
 
     try:
         # A savepoint per row: a failed one leaves the session usable.
-        async with service.session.begin_nested():
+        async with savepoint(service.session):
             subject_id = await _write(service, existing, fields, roles, granted_by)
     except (RepositoryError, SQLAlchemyError, LastSuperadminError) as e:
         verb = "update" if existing else "create"

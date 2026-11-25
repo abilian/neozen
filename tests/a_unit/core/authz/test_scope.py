@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
@@ -38,3 +39,15 @@ def test_an_organization_has_an_id() -> None:
 def test_what_isnt_a_scope(arguments: Any) -> None:
     with pytest.raises(ValueError, match=r"GLOBAL|resource_type"):
         Scope(*arguments)
+
+
+@pytest.mark.parametrize("not_text", [42, uuid4(), None, b"42"], ids=repr)
+def test_ids_are_text(not_text: Any) -> None:
+    """42 and "42" are one scope in some databases, and two in Python."""
+    for scope in (
+        lambda: resource("project", not_text),
+        lambda: organization(not_text),
+        lambda: Scope(ScopeType.TEAM, not_text),
+    ):
+        with pytest.raises((TypeError, ValueError)):
+            scope()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import typing
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from itertools import batched
 
@@ -42,16 +43,47 @@ from neozen.storage.sqlalchemy.models import (
 )
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import AsyncGenerator, Collection
 
     from sqlalchemy.engine import CursorResult
+    from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
 
     from neozen.core.authz.models import Scope
 
+    type _Session = AsyncSession | async_scoped_session[AsyncSession]
+
 # The most ids in one query: databases limit a statement's parameters.
 MAX_IDS = 10_000
+# A row read before is read again: another transaction may have changed it.
+_AS_NOW = {"populate_existing": True}
 # What makes a role assignment the same one.
 _HELD_ONCE = ("subject_id", "role_id", "scope_type", "scope_id", "resource_type")
+
+
+@asynccontextmanager
+async def savepoint(session: _Session) -> AsyncGenerator[None]:
+    """Undo what fails in it, and nothing else of the transaction.
+
+    On SQLite, Python's driver begins a transaction before a write, and not
+    before a savepoint, which would then be the transaction: releasing it
+    commits.
+    """
+    await _begin_on_sqlite(session)
+    async with session.begin_nested():
+        yield
+
+
+async def _begin_on_sqlite(session: _Session) -> None:
+    """Begin a transaction on SQLite, where others then wait to write: with a
+    write that changes nothing, as it has no SELECT FOR UPDATE."""
+    if session.get_bind(RoleAssignment).dialect.name == "sqlite":
+        await session.execute(
+            sqlalchemy
+            .update(RoleAssignment)
+            .where(sqlalchemy.false())
+            .values(id=RoleAssignment.id)
+            .execution_options(synchronize_session=False)
+        )
 
 
 class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
@@ -211,8 +243,16 @@ class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
     async def create(self, **data: typing.Any) -> RoleAssignment:
         """Assign a role, held once in a scope: if another transaction has just
         assigned it, this assignment renews that one."""
+        # What the model would default, for the terms to be this one's.
+        data = {
+            "scope_type": ScopeType.GLOBAL,
+            "granted_by": None,
+            "granted_at": datetime.now(UTC),
+            "expires_at": None,
+            **data,
+        }
         try:
-            async with self.session.begin_nested():
+            async with savepoint(self.session):
                 return await super().create(**data)
         except IntegrityError:
             place: dict[str, typing.Any] = {name: data.get(name) for name in _HELD_ONCE}
@@ -404,22 +444,33 @@ class InvitationRepository(NeoZenRepository[Invitation]):
     model_type = Invitation
 
     async def get_by_id(self, invitation_id: str) -> Invitation | None:
-        return await self.get_one_or_none(id=invitation_id)
+        return await self.get_one_or_none(id=invitation_id, execution_options=_AS_NOW)
 
     async def get_by_hash(self, token_hash: str) -> Invitation | None:
-        return await self.get_one_or_none(token_hash=token_hash)
+        return await self.get_one_or_none(
+            token_hash=token_hash, execution_options=_AS_NOW
+        )
 
     async def list_pending_for_email(self, email: str) -> list[Invitation]:
-        return await self.get_many_by(email=email, status=InvitationStatus.PENDING)
+        return await self._pending(email=email)
 
     async def list_pending(self) -> list[Invitation]:
-        return await self.get_many_by(status=InvitationStatus.PENDING)
+        return await self._pending()
 
     async def list_pending_for_organization(
         self, organization_id: str
     ) -> list[Invitation]:
+        return await self._pending(organization_id=organization_id)
+
+    async def list_pending_for_subject(self, subject_id: str) -> list[Invitation]:
+        email = await self.session.scalar(
+            sqlalchemy.select(Subject.email).where(Subject.id == subject_id)
+        )
+        return [] if email is None else await self._pending(email=email)
+
+    async def _pending(self, **filters: typing.Any) -> list[Invitation]:
         return await self.get_many_by(
-            organization_id=organization_id, status=InvitationStatus.PENDING
+            status=InvitationStatus.PENDING, execution_options=_AS_NOW, **filters
         )
 
     async def settle(self, obj: Invitation, status: str) -> bool:
@@ -449,18 +500,31 @@ class InvitationGrantRepository(NeoZenRepository[InvitationGrant]):
     model_type = InvitationGrant
 
     async def pending_in(self, scope: Scope) -> list[InvitationGrant]:
-        statement = (
+        its = (
+            InvitationGrant.scope_type == scope.type.value,
+            InvitationGrant.scope_id == scope.id,
+            InvitationGrant.resource_type == scope.resource_type,
+        )
+        await _begin_on_sqlite(self.session)
+        # In one order, for two of these not to wait for each other.
+        locked = await self.session.scalars(
             sqlalchemy
-            .select(InvitationGrant)
-            .join(Invitation, Invitation.id == InvitationGrant.invitation_id)
+            .select(Invitation.id)
             .where(
                 Invitation.status == InvitationStatus.PENDING,
-                InvitationGrant.scope_type == scope.type.value,
-                InvitationGrant.scope_id == scope.id,
-                InvitationGrant.resource_type == scope.resource_type,
+                Invitation.id.in_(
+                    sqlalchemy.select(InvitationGrant.invitation_id).where(*its)
+                ),
             )
+            .order_by(Invitation.id)
+            .with_for_update()
         )
-        return list(await self.session.scalars(statement))
+        # The grants apart: one that was accepted or renewed meanwhile has others.
+        pending = set(locked)
+        grants = await self.session.scalars(
+            sqlalchemy.select(InvitationGrant).where(*its)
+        )
+        return [grant for grant in grants if grant.invitation_id in pending]
 
 
 class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
@@ -541,4 +605,5 @@ __all__ = [
     "SubjectRepository",
     "WebAuthnChallengeRepository",
     "WebAuthnCredentialRepository",
+    "savepoint",
 ]

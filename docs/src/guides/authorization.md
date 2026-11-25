@@ -96,11 +96,11 @@ assignment = RoleAssignment(
 from neozen.core.authz import organization, resource
 
 await roles.assign_role(ann.id, "editor", scope=organization(agency.id))
-await roles.assign_role(bob.id, "viewer", scope=resource("project", project.id))
+await roles.assign_role(bob.id, "viewer", scope=resource("project", str(project.id)))
 ```
 
 - **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use its ids.
-- **A resource** is the application's: NeoZen knows its type, a name you choose, and its id. A role on the project 42 is none on the document 42.
+- **A resource** is the application's: NeoZen knows its type, a name you choose, and its id, as text: `str(project.id)` if yours are numbers or UUIDs. A role on the project 42 is none on the document 42.
 - A role is held once in a scope: assigning it again renews it, with the new expiry.
 - The built-in roles `superuser`, `admin` and `user` are refused in an organization.
 
@@ -110,7 +110,10 @@ A check says which scopes apply: global roles count, and those in any of them.
 allowed = await authorization.has_permission(
     subject_id,
     "project:read",
-    scopes=[resource("project", project.id), organization(project.organization_id)],
+    scopes=[
+        resource("project", str(project.id)),
+        organization(project.organization_id),
+    ],
 )
 ```
 
@@ -138,11 +141,13 @@ if not granted.everywhere:
     )
 ```
 
+The ids are text: if yours are numbers, `[int(i) for i in granted.resources]`.
+
 Policies aren't applied, as they look at one resource at a time: if yours deny, check each row you show.
 
 ### Teams, and Resources Without a Type
 
-`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. They keep working. A role on a resource without a type counts where the check gives none, and nowhere else. `TEAM` is nothing but an id of yours: for new code, use an organization.
+`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. They keep working. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else. `TEAM` is nothing but an id of yours: for new code, use an organization.
 
 ## Using the Role Service
 

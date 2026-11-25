@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from contextlib import suppress
 from typing import Any, Protocol
 
-from neozen.core.authz.models import Scope, ScopeType
+from neozen.core.authz.models import Scope, ScopeType, organization
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.invitations import (
     Invitation,
@@ -14,7 +15,7 @@ from neozen.core.groups.invitations import (
     InvitationStatus,
 )
 from neozen.core.organizations.models import Grant
-from neozen.core.repository import RepositoryProtocol
+from neozen.core.repository import DoesNotExist, RepositoryProtocol
 from neozen.core.utils import generate_id
 
 
@@ -44,7 +45,11 @@ class InvitationGrantRepository[G: InvitationGrant](RepositoryProtocol[G], Proto
     """Grants, of the store's own model `G`."""
 
     async def pending_in(self, scope: Scope) -> list[G]:
-        """The grants in a scope, of invitations that are pending."""
+        """The grants in a scope, of invitations that are pending.
+
+        These can't be accepted before the end of the transaction: their rows
+        are locked first, then the grants are read.
+        """
         ...
 
 
@@ -62,14 +67,19 @@ class InvitationGrants:
         self.roles = roles
 
     async def of(self, invitation_id: str) -> frozenset[Grant]:
-        """What an invitation grants."""
-        return frozenset([
+        """What an invitation grants: not a role that was deleted since."""
+        rows = await self.repository.get_many_by(invitation_id=invitation_id)
+        if not rows:
+            return frozenset()
+        names = {role.id: role.name for role in await self.roles.list_roles()}
+        return frozenset(
             Grant(
-                (await self.roles.get_role_by_id(row.role_id)).name,
+                names[row.role_id],
                 Scope(ScopeType(row.scope_type), row.scope_id, row.resource_type),
             )
-            for row in await self.repository.get_many_by(invitation_id=invitation_id)
-        ])
+            for row in rows
+            if row.role_id in names
+        )
 
     async def replace(self, invitation_id: str, grants: Collection[Grant]) -> None:
         """Make an invitation grant these, and nothing else."""
@@ -91,13 +101,7 @@ class InvitationGrants:
         One that gives nothing more is revoked. So is every invitation on the
         authority of an organization, when the scope is the organization.
         """
-        rows = await self.repository.pending_in(scope)
-        for row in rows:
-            await self.repository.delete(row)
-        for invitation_id in {row.invitation_id for row in rows}:
-            invitation = await self.invitations.get_by_id(invitation_id)
-            if invitation is not None and not await self._gives_something(invitation):
-                await self.invitations.settle(invitation, InvitationStatus.REVOKED)
+        await self._take_off(await self.repository.pending_in(scope))
         if scope.type != ScopeType.ORGANIZATION:
             return
         for invitation in await self.invitations.list_pending_for_organization(
@@ -105,12 +109,39 @@ class InvitationGrants:
         ):
             await self.invitations.settle(invitation, InvitationStatus.REVOKED)
 
-    async def _gives_something(self, invitation: Invitation) -> bool:
+    async def withdraw_from(self, organization_id: str, subject_id: str) -> None:
+        """Take an organization's invitations from someone who leaves it: they
+        don't come back through another one."""
+        theirs = {
+            invitation.id: invitation
+            for invitation in await self.invitations.list_pending_for_subject(
+                subject_id
+            )
+        }
+        if not theirs:
+            return
+        pending = await self.repository.pending_in(organization(organization_id))
+        await self._take_off([row for row in pending if row.invitation_id in theirs])
+        for invitation in theirs.values():
+            if invitation.organization_id == organization_id:
+                await self.invitations.settle(invitation, InvitationStatus.REVOKED)
+
+    async def _take_off(self, rows: Iterable[InvitationGrant]) -> None:
+        rows = list(rows)
+        for row in rows:
+            with suppress(DoesNotExist):  # taken off meanwhile: it is gone
+                await self.repository.delete(row)
+        for invitation_id in {row.invitation_id for row in rows}:
+            invitation = await self.invitations.get_by_id(invitation_id)
+            if invitation is not None and not await self.gives_something(invitation):
+                await self.invitations.settle(invitation, InvitationStatus.REVOKED)
+
+    async def gives_something(self, invitation: Invitation) -> bool:
         return (
             invitation.as_member
             or bool(json.loads(invitation.group_ids_json or "[]"))
             or bool(json.loads(invitation.role_names_json or "[]"))
-            or await self.repository.exists(invitation_id=invitation.id)
+            or bool(await self.of(invitation.id))
         )
 
 

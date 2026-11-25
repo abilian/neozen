@@ -7,9 +7,10 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
 
+import anyio
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, func, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from neozen.core.authz import (
     OWNER_ROLE,
@@ -533,6 +534,65 @@ class TestAskedAgain:
         invitation = await invitations.get_invitation_by_token(token)
         assert await invitations.grants_of(invitation) == {VIEW_P1}
 
+    async def test_by_who_couldnt_send_it_it_stays(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        session: AsyncSession,
+    ) -> None:
+        """Renewing takes back, and Bob gives no more than `viewer` here."""
+        anns = await invite(Grant("manager", P1))
+        await invite(VIEW_P1, invited_by="bob")
+        assert await _pending(session) == 2
+
+        details = await invitations.accept(anns, subject_id="guest")
+        assert details.grants == {Grant("manager", P1)}
+
+    async def test_by_who_could_send_several_one_is_left(
+        self, invitations: InvitationService[Any], invite: Invite, session: AsyncSession
+    ) -> None:
+        links = [
+            await invite(Grant("manager", P1)),
+            await invite(VIEW_P1, invited_by="bob"),
+        ]
+        last = await invite(Grant("editor", P1))
+
+        assert await _pending(session) == 1
+        for link in links:
+            with pytest.raises(InvitationError):
+                await invitations.accept(link, subject_id="guest")
+        details = await invitations.accept(last, subject_id="guest")
+        assert details.grants == {Grant("editor", P1)}
+
+    async def test_the_address_s_other_invitations_arent_read(
+        self,
+        invite: Invite,
+        ids: dict[str, str],
+        async_engine: AsyncEngine,
+    ) -> None:
+        """Those of other organizations, to find the one to renew."""
+
+        async def queries(**options: Any) -> int:
+            count = 0
+
+            def one(*_: Any) -> None:
+                nonlocal count
+                count += 1
+
+            event.listen(async_engine.sync_engine, "before_cursor_execute", one)
+            await invite(VIEW_P1, **options)
+            event.remove(async_engine.sync_engine, "before_cursor_execute", one)
+            return count
+
+        await queries()
+        before = await queries()
+        for n in range(5):
+            scope = resource("document", str(n))
+            await invite(
+                Grant("viewer", scope), organization_id=ids["other"], invited_by="eve"
+            )
+        assert await queries() == before
+
 
 class TestTakingBack:
     async def test_whoever_may_send_it_may(
@@ -568,6 +628,153 @@ class TestTakingBack:
             await invitations.revoke_invitation(one.id, actor_id="ann")
         await invitations.revoke_invitation(one.id)
         assert await invitations.list_pending() == []
+
+    async def test_renewed_meanwhile_it_says_so(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        session_factory: Sessions,
+    ) -> None:
+        """The new link works: the revocation didn't do what was asked."""
+        await invite(VIEW_P1)
+        [sent] = await invitations.list_pending_for_organization(agency)
+        await session.commit()
+
+        async with session_factory() as db:
+            organizations = organization_service(db, resources_in=no_resources)
+            late = _invitations(db, organizations)
+            check = organizations.require_power_to_invite
+
+            async def meanwhile(*args: Any, **kwargs: Any) -> None:
+                await invite(VIEW_P1)
+                await session.commit()
+                await check(*args, **kwargs)
+
+            organizations.require_power_to_invite = meanwhile  # type: ignore[method-assign]
+            with pytest.raises(InvitationError, match="renewed"):
+                await late.revoke_invitation(sent.id, actor_id="ann")
+            await db.rollback()
+
+            organizations.require_power_to_invite = check  # type: ignore[method-assign]
+            await late.revoke_invitation(sent.id, actor_id="ann")
+            await db.commit()
+        assert await invitations.list_pending_for_organization(agency) == []
+
+    async def test_one_that_is_settled_says_nothing(
+        self, invitations: InvitationService[Any], invite: Invite, session: AsyncSession
+    ) -> None:
+        token = await invite(VIEW_P1)
+        accepted = await invitations.accept(token, subject_id="guest")
+        await invitations.revoke_invitation(accepted.invitation_id, actor_id="ann")
+        assert await _status(session) == ["accepted"]
+
+    async def test_accepted_meanwhile_it_says_nothing(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        session_factory: Sessions,
+    ) -> None:
+        token = await invite(VIEW_P1)
+        [sent] = await invitations.list_pending_for_organization(agency)
+        await session.commit()
+
+        async with session_factory() as db:
+            organizations = organization_service(db, resources_in=no_resources)
+            late = _invitations(db, organizations)
+            read = await late.repository.get_by_id(sent.id)
+            await invitations.accept(token, subject_id="guest")
+            await session.commit()
+            await late.revoke_invitation(sent.id)
+            assert read
+            await db.commit()
+        assert await roles_held(session, "guest") == {("resource", "p1")}
+
+
+class TestLeavingWithOneMore:
+    """A removed member doesn't come back through another invitation."""
+
+    async def _member(
+        self, invitations: InvitationService[Any], invite: Invite
+    ) -> None:
+        await invitations.accept(await invite(as_member=True), subject_id="guest")
+
+    @pytest.mark.parametrize("by", ["ann", "guest"])
+    @pytest.mark.parametrize(
+        ("grants", "what"),
+        [
+            ([], {"as_member": True}),
+            ([VIEW_P2], {"as_member": True}),
+            ([VIEW_P1], {}),
+            ([], {"as_member": True, "email": GUEST.upper()}),
+        ],
+        ids=["a member", "a member with a role", "a guest", "in capitals"],
+    )
+    async def test_it_goes(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        by: str,
+        grants: list[Grant],
+        what: dict[str, Any],
+    ) -> None:
+        await self._member(invitations, invite)
+        another = await invite(*grants, **what)
+        await session.commit()
+
+        await service.remove_member(agency, "guest", actor_id=by)
+        await session.commit()
+
+        with pytest.raises(InvitationAlreadyUsedError, match="revoked"):
+            await invitations.accept(another, subject_id="guest")
+        assert "guest" not in await members_of(service, agency)
+        assert await roles_held(session, "guest") == set()
+
+    async def test_one_by_the_application_of_several_organizations(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        ids: dict[str, str],
+        session: AsyncSession,
+    ) -> None:
+        await self._member(invitations, invite)
+        both = [
+            Grant("viewer", organization(ids[name])) for name in ("agency", "other")
+        ]
+        another = await invite(*both, organization_id=None, invited_by=None)
+
+        await service.remove_member(agency, "guest", actor_id="ann")
+        details = await invitations.accept(another, subject_id="guest")
+
+        assert details.grants == {both[1]}
+
+    async def test_others_stay(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        ids: dict[str, str],
+        session: AsyncSession,
+    ) -> None:
+        await self._member(invitations, invite)
+        await invite(as_member=True, email="eve@example.com")
+        await invite(as_member=True, organization_id=ids["other"], invited_by="eve")
+        await invitations.create_invitation(GUEST, role_names=["user"])
+        await session.commit()
+
+        await service.remove_member(agency, "guest", actor_id="ann")
+        await session.commit()
+
+        assert await _pending(session) == 3
 
 
 class TestWithdrawing:
@@ -695,6 +902,83 @@ class TestWithdrawing:
         assert await roles_held(session, "guest") == set()
         assert "guest" in await members_of(service, agency)
 
+    @pytest.mark.parametrize("what", ["accept", "invite again", "revoke", "list"])
+    async def test_nor_blocks_what_gave_it(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        what: str,
+    ) -> None:
+        """Where the database doesn't check foreign keys, as a host's SQLite."""
+        token = await invite(VIEW_P1, Grant("editor", P2), as_member=True)
+        await session.commit()
+        await _forget_foreign_keys(session)
+        await service.roles.delete_role("viewer")
+        await session.commit()
+        [sent] = await invitations.list_pending_for_organization(agency)
+
+        if what == "accept":
+            await invitations.accept(token, subject_id="guest")
+            assert await roles_held(session, "guest") == {("resource", "p2")}
+        elif what == "invite again":
+            await invite(as_member=True)
+        elif what == "revoke":
+            await invitations.revoke_invitation(sent.id, actor_id="ann")
+            assert await _pending(session) == 0
+        else:
+            assert await invitations.grants_of(sent) == {Grant("editor", P2)}
+
+    @pytest.mark.parametrize("checked", [True, False], ids=["checked", "unchecked"])
+    async def test_one_it_empties_is_nothing(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        checked: bool,
+    ) -> None:
+        token = await invite(VIEW_P1)
+        await session.commit()
+        if not checked:
+            await _forget_foreign_keys(session)
+        await service.roles.delete_role("viewer")
+        await session.commit()
+        [sent] = await invitations.list_pending_for_organization(agency)
+
+        # The owner may take it back, and who may not invite may not.
+        with pytest.raises(PermissionDenied):
+            await invitations.revoke_invitation(sent.id, actor_id="bob")
+        with pytest.raises(InvitationNotAllowedError):
+            await invitations.accept(token, subject_id="guest")
+        assert await _status(session) == ["revoked"]
+
+    async def test_one_it_empties_is_the_owners_to_revoke(
+        self,
+        invitations: InvitationService[Any],
+        service: OrganizationService[Any, Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+    ) -> None:
+        await invite(VIEW_P1)
+        await service.roles.delete_role("viewer")
+        await session.commit()
+        [sent] = await invitations.list_pending_for_organization(agency)
+
+        await invitations.revoke_invitation(sent.id, actor_id="ann")
+
+        assert await _pending(session) == 0
+
+
+async def _forget_foreign_keys(session: AsyncSession) -> None:
+    if session.get_bind().dialect.name != "sqlite":
+        pytest.skip("the database always checks them")
+    await session.execute(text("PRAGMA foreign_keys=OFF"))
+
 
 class TestAtOnce:
     @staticmethod
@@ -792,6 +1076,104 @@ class TestAtOnce:
         held = await roles_held(session, "guest")
         assert held == ({("resource", "p1")} if outcomes == ["done"] * 2 else set())
         assert set(outcomes) <= {"done", "InvitationNotAllowedError"}
+
+    @pytest.mark.parametrize("what", ["revoke_in", "withdraw_in"])
+    async def test_what_is_withdrawn_before_the_lock_isnt_given(
+        self,
+        invite: Invite,
+        session: AsyncSession,
+        session_factory: Sessions,
+        what: str,
+    ) -> None:
+        """A project is deleted, after the grants were first read."""
+        token = await invite(VIEW_P1, VIEW_P2)
+        await session.commit()
+
+        async with session_factory() as accepting:
+            organizations = organization_service(accepting, resources_in=no_resources)
+            late = _invitations(accepting, organizations)
+            check = organizations.require_power_to_invite
+
+            async def meanwhile(*args: Any, **kwargs: Any) -> None:
+                async with session_factory() as db:
+                    deleting = organization_service(db, resources_in=no_resources)
+                    await getattr(deleting, what)(P1)
+                    await db.commit()
+                await check(*args, **kwargs)
+
+            organizations.require_power_to_invite = meanwhile  # type: ignore[method-assign]
+            details = await late.accept(token, subject_id="guest")
+            await accepting.commit()
+
+        assert details.grants == {VIEW_P2}
+        assert await roles_held(session, "guest") == {("resource", "p2")}
+
+    async def test_accepted_while_a_resource_is_deleted(
+        self, invite: Invite, session: AsyncSession, session_factory: Sessions
+    ) -> None:
+        """Whoever is first, nobody holds a role on it."""
+        token = await invite(VIEW_P1, VIEW_P2)
+        await session.commit()
+        outcomes: list[str] = []
+        delete, accept = (
+            partial(self._try, session_factory, outcomes, work)
+            for work in (
+                lambda _, o: o.revoke_in(P1),
+                lambda i, _: i.accept(token, subject_id="guest"),
+            )
+        )
+
+        await at_once(delete, accept)
+
+        assert outcomes == ["done", "done"]
+        assert await roles_held(session, "guest") == {("resource", "p2")}
+
+    async def test_accepted_while_the_deletion_isnt_committed(
+        self, invite: Invite, session: AsyncSession, session_factory: Sessions
+    ) -> None:
+        if session.get_bind().dialect.name == "sqlite":
+            pytest.skip("one writer at a time: the other waits")
+        token = await invite(VIEW_P1, VIEW_P2)
+        await session.commit()
+        outcomes: list[str] = []
+
+        async with session_factory() as deleting:
+            await organization_service(deleting, resources_in=no_resources).revoke_in(
+                P1
+            )
+
+            async def commit_later() -> None:
+                await anyio.sleep(0.3)
+                await deleting.commit()
+
+            await at_once(
+                commit_later,
+                partial(
+                    self._try,
+                    session_factory,
+                    outcomes,
+                    lambda i, _: i.accept(token, subject_id="guest"),
+                ),
+            )
+
+        assert outcomes == ["done"]
+        assert await roles_held(session, "guest") == {("resource", "p2")}
+
+    async def test_withdrawn_twice(
+        self, invite: Invite, session: AsyncSession, session_factory: Sessions
+    ) -> None:
+        for n in range(10):
+            await invite(VIEW_P1, email=f"new{n}@example.com")
+        await session.commit()
+        outcomes: list[str] = []
+        withdraw = partial(
+            self._try, session_factory, outcomes, lambda _, o: o.withdraw_in(P1)
+        )
+
+        await at_once(withdraw, withdraw, withdraw)
+
+        assert outcomes == ["done"] * 3
+        assert await _pending(session) == 0
 
     async def test_an_old_link_isnt_accepted_once_renewed(
         self, invite: Invite, session: AsyncSession, session_factory: Sessions

@@ -247,7 +247,7 @@ async def remove_user_role(
     """Remove a role from a user."""
     admin = get_current_admin(request)
     # Whoever couldn't grant the role can't take it away either.
-    await require_power_to_grant(service, admin, role_name)
+    await require_power_to_grant(service, admin, role_name, to_take=True)
     await require_power_over(service, admin, user_id)
     try:
         await service.remove_role_from_subject(user_id, role_name)
