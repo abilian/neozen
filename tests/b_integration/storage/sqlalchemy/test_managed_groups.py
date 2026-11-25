@@ -8,15 +8,24 @@ from typing import Any
 import pytest
 from advanced_alchemy.exceptions import IntegrityError
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from neozen.core.groups import GroupService, MembersChange
+from neozen.core.groups.service import GroupNotFoundError
+from neozen.core.scim.errors import SCIMUniquenessError
+from neozen.core.scim.models import Group as SCIMGroup
 from neozen.storage.sqlalchemy import SubjectRepository
 from neozen.storage.sqlalchemy.models import GroupMembership
 from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
 )
+from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter
 from tests.concurrency import at_once
 
 pytestmark = pytest.mark.anyio
@@ -195,3 +204,81 @@ async def test_unique_for_one_keeper_in_the_database(
 
         with pytest.raises(IntegrityError):
             await repository.create(id="g5", managed_by=KEEPER, **second)
+
+
+@pytest.mark.parametrize("how", ["change_members", "set_members", "delete_group"])
+async def test_deleted_before_the_lock(
+    session_factory: Sessions, async_engine: AsyncEngine, how: str
+) -> None:
+    """It isn't found, rather than members of no group (SQLite, where nothing
+    checks the foreign keys) or a failure (PostgreSQL)."""
+    await _subjects(session_factory, "ann")
+    group_id = await _group(session_factory)
+    # A host's engine, which doesn't ask SQLite to check them.
+    engine = create_async_engine(async_engine.url)
+
+    async with async_sessionmaker(engine)() as session:
+        groups = _groups(session)
+        find = groups.group_repository.get_by_id
+
+        async def then_gone(group_id: str) -> Any:
+            found = await find(group_id)
+            async with session_factory() as other:
+                await _groups(other).delete_group(group_id, managed_by=KEEPER)
+                await other.commit()
+            return found
+
+        groups.group_repository.get_by_id = then_gone  # type: ignore[method-assign]
+        arguments: dict[str, Any] = {
+            "change_members": {"add": ["ann"]},
+            "set_members": {"subject_ids": ["ann"]},
+            "delete_group": {},
+        }[how]
+        with pytest.raises(GroupNotFoundError):
+            await getattr(groups, how)(group_id, managed_by=KEEPER, **arguments)
+    await engine.dispose()
+
+    async with session_factory() as session:
+        rows = select(func.count()).select_from(GroupMembership)
+        assert await session.scalar(rows) == 0
+
+
+async def test_an_empty_external_id_removes_it(session_factory: Sessions) -> None:
+    async with session_factory() as session:
+        groups = _groups(session)
+        options: dict[str, Any] = {"managed_by": KEEPER}
+        one = await groups.create_group("One", external_id="x1", **options)
+        await groups.update_group(one.id, name="First", **options)
+        assert one.external_id == "x1"
+        await groups.update_group(one.id, external_id="", **options)
+        assert one.external_id is None
+        for name in ("Two", "Three"):  # and none is taken
+            await groups.create_group(name, external_id="", **options)
+
+
+async def test_a_failing_database_isnt_a_name_taken(
+    session_factory: Sessions, async_engine: AsyncEngine
+) -> None:
+    """The directory would be told that the group exists already."""
+    if async_engine.dialect.name != "sqlite":
+        pytest.skip("a lock that times out")
+    group_id = await _group(session_factory)
+    impatient = create_async_engine(
+        async_engine.url.update_query_dict({"timeout": "0.1"})
+    )
+
+    async with (
+        async_engine.connect() as holder,
+        async_sessionmaker(impatient)() as session,
+    ):
+        await holder.exec_driver_sql("BEGIN IMMEDIATE")
+        adapter = SCIMGroupAdapter(session, KEEPER)
+        for failing in (
+            adapter.create(SCIMGroup(display_name="New")),
+            adapter.update(group_id, SCIMGroup(display_name="Other")),
+        ):
+            with pytest.raises(Exception, match=r"locked|statement") as failed:
+                await failing
+            assert not isinstance(failed.value, SCIMUniquenessError)
+            await session.rollback()
+    await impatient.dispose()

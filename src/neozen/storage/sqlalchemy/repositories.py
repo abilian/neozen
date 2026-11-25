@@ -402,13 +402,18 @@ class GroupMembershipRepository(NeoZenRepository[GroupMembership]):
     async def _locked_members(self, group_id: str) -> frozenset[str]:
         """A group's members, until the end of the transaction: the update
         makes another change of them wait (SQLite has no SELECT FOR UPDATE)."""
-        await self.session.execute(
-            sqlalchemy
-            .update(Group)
-            .where(Group.id == group_id)
-            .values(updated_at=datetime.now(UTC))
-            .execution_options(synchronize_session=False)
+        locked = typing.cast(
+            "CursorResult[typing.Any]",
+            await self.session.execute(
+                sqlalchemy
+                .update(Group)
+                .where(Group.id == group_id)
+                .values(updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False)
+            ),
         )
+        if locked.rowcount != 1:
+            raise DoesNotExist
         members = await self.session.scalars(
             sqlalchemy.select(GroupMembership.subject_id).where(
                 GroupMembership.group_id == group_id

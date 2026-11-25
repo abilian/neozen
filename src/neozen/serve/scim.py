@@ -94,9 +94,15 @@ class _Provisioning:
             )
         except SCIMError as e:
             return _scim(e.to_response(), e.status)
+        except RecursionError:
+            too_deep = SCIMValidationError("The body is nested too deeply")
+            return _scim(too_deep.to_response(), too_deep.status)
         if body is None:
             return Response(None, status_code=204)
-        return _scim(body, status)
+        answer = _scim(body, status)
+        if status == 201:  # RFC 7644 §3.3
+            answer.headers["Location"] = body["meta"]["location"]
+        return answer
 
 
 @dataclass(frozen=True)

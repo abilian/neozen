@@ -33,11 +33,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from itertools import batched
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from advanced_alchemy.exceptions import IntegrityError
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import select
+from sqlalchemy import CursorResult, exc, select, update
 
 from neozen.core.groups import GroupService
 from neozen.core.groups.service import GroupAlreadyExistsError
@@ -47,8 +47,15 @@ from neozen.core.scim.errors import (
     SCIMUniquenessError,
     SCIMValidationError,
 )
-from neozen.core.scim.models import Email, Group as SCIMGroup, GroupMember, User
-from neozen.core.utils import generate_id
+from neozen.core.scim.models import (
+    Email,
+    Group as SCIMGroup,
+    GroupMember,
+    Meta,
+    User,
+    is_storable,
+)
+from neozen.core.utils import ensure_utc, generate_id
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import Group, GroupMembership, Subject
 from neozen.storage.sqlalchemy.repositories import (
@@ -64,7 +71,7 @@ from neozen.storage.sqlalchemy.superadmins import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from pwdlib import PasswordHash
 
@@ -165,6 +172,8 @@ class SCIMSubjectAdapter:
         }
 
     async def _subject(self, user_id: str) -> Subject | None:
+        if not is_storable(user_id):
+            return None
         try:
             return await self.subjects.get_one_by(id=user_id)
         except DoesNotExist:
@@ -193,6 +202,15 @@ def _to_scim(subject: Subject) -> User:
         user_name=subject.email,
         active=subject.is_active,
         emails=[Email(value=subject.email, primary=True)],
+        meta=_meta("User", subject),
+    )
+
+
+def _meta(resource_type: str, row: Subject | Group) -> Meta:
+    return Meta(
+        resource_type,
+        created=ensure_utc(row.created_at),
+        last_modified=ensure_utc(row.updated_at),
     )
 
 
@@ -216,7 +234,7 @@ class SCIMGroupAdapter:
         )
 
     async def create(self, group: SCIMGroup) -> SCIMGroup:
-        self._check_lengths(group)
+        _check_lengths(group.display_name, group.external_id)
         members = await self._subjects(m.value for m in group.members)
         try:
             created = await self.service.create_group(
@@ -225,7 +243,7 @@ class SCIMGroupAdapter:
                 external_id=group.external_id,
             )
         except (GroupAlreadyExistsError, IntegrityError) as e:
-            raise _taken(group) from e
+            _raise_taken(e)
         await self.service.set_members(created.id, members, managed_by=self.directory)
         return _to_scim_group(created, members)
 
@@ -245,16 +263,23 @@ class SCIMGroupAdapter:
 
     async def update(self, group_id: str, group: SCIMGroup) -> SCIMGroup:
         members = await self._subjects(m.value for m in group.members)
-        updated = await self._update(group_id, group)
+        await self._lock(group_id)
+        changes = {"display_name": group.display_name}
+        if group.external_id is not None:  # Okta's PUT leaves it out
+            changes["external_id"] = group.external_id
+        updated = await self._update(group_id, changes)
         await self.service.set_members(group_id, members, managed_by=self.directory)
+        await self.session.refresh(updated)  # the members' change dates it
         return _to_scim_group(updated, members)
 
     async def patch(
-        self, group_id: str, group: SCIMGroup, members: MembersPatch
+        self, group_id: str, changes: Mapping[str, Any], members: MembersPatch
     ) -> None:
         # Whoever is added exists; someone removed may be long gone.
         added = await self._subjects(members.replace or members.add)
-        await self._update(group_id, group)
+        await self._lock(group_id)
+        if changes:
+            await self._update(group_id, changes)
         if members.replace is not None:
             await self.service.set_members(group_id, added, managed_by=self.directory)
         elif members.add or members.remove:
@@ -263,7 +288,7 @@ class SCIMGroupAdapter:
             )
 
     async def delete(self, group_id: str) -> None:
-        await self._existing(group_id)
+        await self._lock(group_id)
         await self.service.delete_group(group_id, managed_by=self.directory)
 
     async def list_all(self, *, members: bool = True) -> list[SCIMGroup]:
@@ -273,32 +298,43 @@ class SCIMGroupAdapter:
         found = await self._members() if members else {}
         return [_to_scim_group(group, found.get(group.id, ())) for group in groups]
 
-    async def _update(self, group_id: str, group: SCIMGroup) -> Group:
-        await self._existing(group_id)
-        self._check_lengths(group)
+    async def _update(self, group_id: str, changes: Mapping[str, Any]) -> Group:
+        """The group, with these attributes; `update_group` removes an empty
+        external id."""
+        name = changes.get("display_name")
+        external_id = changes.get("external_id")
+        _check_lengths(name, external_id)
         try:
             return await self.service.update_group(
                 group_id,
-                name=group.display_name,
-                external_id=group.external_id,
+                name=name,
+                external_id=(external_id or "") if "external_id" in changes else None,
                 managed_by=self.directory,
             )
         except (GroupAlreadyExistsError, IntegrityError) as e:
-            raise _taken(group) from e
+            _raise_taken(e)
 
     async def _group(self, group_id: str) -> Group | None:
         """The group, if it is the directory's: others don't exist for it."""
+        if not is_storable(group_id):
+            return None
         group = await self.groups.get_by_id(group_id)
         if group is None or group.managed_by != self.directory:
             return None
         return group
 
-    async def _existing(self, group_id: str) -> Group:
-        group = await self._group(group_id)
-        if group is None:
+    async def _lock(self, group_id: str) -> None:
+        """Make other changes of the group wait, its deletion included."""
+        statement = (
+            update(Group)
+            .where(Group.id == group_id, Group.managed_by == self.directory)
+            .values(updated_at=Group.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+        locked = cast("CursorResult[Any]", await self.session.execute(statement))
+        if locked.rowcount != 1:
             msg = f"Group {group_id} not found"
             raise SCIMNotFoundError(msg)
-        return group
 
     async def _members(self, group_id: str | None = None) -> dict[str, list[str]]:
         """The members of one group, or of each of the directory's."""
@@ -328,21 +364,27 @@ class SCIMGroupAdapter:
             raise SCIMValidationError(msg)
         return wanted
 
-    def _check_lengths(self, group: SCIMGroup) -> None:
-        for attribute, value, column in (
-            ("displayName", group.display_name, Group.name),
-            ("externalId", group.external_id, Group.external_id),
-        ):
-            longest = column.type.length
-            if value is not None and len(value) > longest:
-                msg = f"{attribute} is longer than {longest} characters"
-                raise SCIMValidationError(msg)
+
+def _check_lengths(name: str | None, external_id: str | None) -> None:
+    for attribute, value, column in (
+        ("displayName", name, Group.name),
+        ("externalId", external_id, Group.external_id),
+    ):
+        longest = column.type.length
+        if value is not None and len(value) > longest:
+            msg = f"{attribute} is longer than {longest} characters"
+            raise SCIMValidationError(msg)
 
 
-def _taken(group: SCIMGroup) -> SCIMUniquenessError:
-    return SCIMUniquenessError(
-        f"A group has the name {group.display_name!r}, or the externalId, already"
-    )
+def _raise_taken(error: GroupAlreadyExistsError | IntegrityError) -> NoReturn:
+    """The name or the externalId is another's, unless the database failed
+    otherwise: the repository raises `IntegrityError` for all its failures."""
+    if isinstance(error, IntegrityError) and not isinstance(
+        error.__cause__, exc.IntegrityError
+    ):
+        raise error
+    msg = "A group has the name, or the externalId, already"
+    raise SCIMUniquenessError(msg) from error
 
 
 def _to_scim_group(group: Group, members: Iterable[str] = ()) -> SCIMGroup:
@@ -351,6 +393,7 @@ def _to_scim_group(group: Group, members: Iterable[str] = ()) -> SCIMGroup:
         display_name=group.name,
         external_id=group.external_id,
         members=[GroupMember(value=subject) for subject in members],
+        meta=_meta("Group", group),
     )
 
 

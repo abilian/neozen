@@ -12,7 +12,7 @@ A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=
 
 ### Added
 
-- Groups kept by a directory, or by a rule of the application's: `managed_by` names the keeper, which alone changes the group. `GroupService.create_group(managed_by=..., external_id=...)`; `set_members`, which returns who came and who left; `change_members`; `managed_by=` on `update_group`, `delete_group` and `get_group_by_name`. Everything else, the console included, raises `ManagedGroupError`. `InvitationService(group_repository=...)` refuses invitations to such a group. Their names are unique per keeper. They have plain members, no owner, and can't be given roles yet
+- Groups kept by a directory, or by a rule of the application's: `managed_by` names the keeper, which alone changes the group. `GroupService.create_group(managed_by=..., external_id=...)`; `set_members`, which returns who came and who left; `change_members`; `managed_by=` on `update_group`, `delete_group` and `get_group_by_name`; an empty `external_id` on `update_group` removes it. Everything else, the console included, raises `ManagedGroupError`. `InvitationService(group_repository=...)` refuses invitations to such a group. Their names are unique per keeper. They have plain members, no owner, and can't be given roles yet
 - `GroupService.principals_of(subject_ids)`: the ids each subject acts as, its own and its active groups', for an application's access control lists. A disabled or unknown subject acts as nobody
 - SCIM groups on the SQL storage: `SCIMGroupAdapter(session, directory)` in `neozen.storage.sqlalchemy.scim`, which sees and changes one directory's groups
 - `neozen serve` mounts SCIM `/Groups` next to `/Users`, for the directory `scim`; discovery lists them
@@ -37,7 +37,7 @@ A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=
 - A subject has one assignment of a role in a scope, expired or not (SQLite and PostgreSQL). `assign_role` renews an expired one; an application that stores `RoleAssignment` rows itself does the same, or gets an `IntegrityError`
 - A role named `organization:owner` can't be created, and `ensure_builtin_roles` raises `SystemRoleError` if one of yours has the name: rename it first
 - New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
-- `neozen.core.groups`: the `Group` protocol has `managed_by`; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
+- `neozen.core.groups`: the `Group` protocol has `managed_by` and `external_id`, which `GroupService.create_group` always gives; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
 - The console: what a plain admin holds until a date, they may take from others and no longer grant, as the console grants without an end
 - `neozen.core.scim.GroupAdapter`: `get` and `list_all` take `members=`, and it has `patch`. An adapter of your own adds them
 - `InvitationService.list_pending`, `list_pending_for_email` and `list_pending_for_organization` leave the expired ones out. They are marked so when their link is opened, as before; the repositories still list them
@@ -46,9 +46,10 @@ A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=
 
 ### Fixed
 
-- SCIM: a PATCH whose body isn't an object, whose `schemas` is null or whose `path` isn't a string answered 500; it answers 400. A group's member whose `value` isn't a string is refused too (400)
 - **Security**: `assign_role` with a `scope_id` and no `scope_type`, and `neozen role assign --scope-id` without `--scope-type`, gave the role everywhere. They are refused
 - `neozen serve` and the console wrote a session file for each request without a cookie, signed in or not, and removed them at startup only
+- SCIM: what is malformed answers 400 instead of 500: a PATCH whose body isn't an object, whose `schemas` isn't a list or whose `path` isn't a string; a string attribute (`externalId`, a member's `value`, `password`) that isn't one, or that no database stores; a multi-valued attribute that isn't a list; a filter through a string attribute, or on a number of thousands of digits; a body nested too deeply
+- SCIM: in a PATCH, an attribute named in another case was ignored (RFC 7643 §2.1: it doesn't count); filters on `id` and `externalId` ignored the case, which counts; a null multi-valued attribute or `active` was refused, instead of being none. `neozen serve` answers a creation with its `Location`, and `SCIMSubjectAdapter` gives `meta.created` and `meta.lastModified`, which were the time of the request
 - Console and `import_subjects`: on SQLite, the rows of an import were committed one by one, even in a transaction rolled back after
 - On SQLite, an expiry given to `assign_role` in another time zone than UTC was stored as if it were UTC
 - Two calls of `assign_role` at once, for the same role and scope, could store it twice: the second now renews the first (SQLite and PostgreSQL)

@@ -118,10 +118,13 @@ class GroupAdapter(Protocol):
 
     async def update(self, group_id: str, group: Group) -> Group: ...
 
-    async def patch(self, group_id: str, group: Group, members: MembersPatch) -> None:
-        """Take `group`'s attributes, but its members, which `members` changes.
+    async def patch(
+        self, group_id: str, changes: Mapping[str, Any], members: MembersPatch
+    ) -> None:
+        """Change these attributes (`display_name`, `external_id`), and these
+        members, only: another request may be changing others.
 
-        Only whom it names: another request may be changing others.
+        An `external_id` of None removes it.
         """
         ...
 
@@ -162,7 +165,7 @@ def _populate_meta(
         resource.meta = Meta(
             resource_type=resource_type,
             created=resource.meta.created or created or now,
-            last_modified=now,
+            last_modified=resource.meta.last_modified or now,
             location=location or resource.meta.location,
             version=resource.meta.version,
         )
@@ -355,12 +358,17 @@ class SCIMGroupService:
         """
         existing = await self.get_group(group_id, members=False)
         members, rest = split_members(payload)
-        group = existing
+        changes: dict[str, Any] = {}
         if rest is not None:
             patched = apply_patch(existing.to_dict(), rest)
             group = parse_resource(Group.from_dict, patched)
             await self._check_name(existing, group)
-        await self.adapter.patch(group_id, group, members)
+            changes = {
+                name: getattr(group, name)
+                for name in ("display_name", "external_id")
+                if getattr(group, name) != getattr(existing, name)
+            }
+        await self.adapter.patch(group_id, changes, members)
 
     async def _check_name(self, existing: Group, group: Group) -> None:
         """A group keeps a name, and takes none of another's."""

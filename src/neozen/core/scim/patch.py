@@ -26,7 +26,13 @@ from neozen.core.scim.filter_parser import (
     SimpleExpression,
     parse_filter,
 )
-from neozen.core.scim.models import GroupMember, SchemaUri, parse_resource
+from neozen.core.scim.models import (
+    GroupMember,
+    SchemaUri,
+    attribute_name,
+    is_storable,
+    parse_resource,
+)
 
 _OPS = ("add", "replace", "remove")
 # Sent as strings by Entra ID ("False").
@@ -113,8 +119,8 @@ def split_members(
 
 
 def _attribute(path: str) -> str:
-    """The attribute a path is about, whatever its case (RFC 7643 §2.1)."""
-    return _bare(path).partition("[")[0].partition(".")[0].strip().lower()
+    """The attribute a path is about."""
+    return attribute_name(_bare(path).partition("[")[0].partition(".")[0].strip())
 
 
 def _change_members(
@@ -158,6 +164,7 @@ def _named(condition: FilterExpression, path: str) -> set[str]:
         and condition.op == FilterOp.EQ
         and condition.attribute.lower() == "value"
         and isinstance(condition.value, str)
+        and is_storable(condition.value)
     ):
         return {condition.value}
     raise _invalid_path(path)
@@ -178,7 +185,9 @@ def _operations(payload: object) -> list[dict[str, Any]]:
     if not isinstance(payload, Mapping):
         msg = "Request body must be a JSON object"
         raise SCIMValidationError(msg)
-    if SchemaUri.PATCH_OP.value not in (payload.get("schemas") or []):
+    payload = _named_as_written(payload)
+    schemas = payload.get("schemas")
+    if not isinstance(schemas, list) or SchemaUri.PATCH_OP.value not in schemas:
         msg = f"A PATCH request has the schema {SchemaUri.PATCH_OP.value}"
         raise SCIMValidationError(msg)
     operations = payload.get("Operations")
@@ -192,6 +201,7 @@ def _operation(operation: Any) -> dict[str, Any]:
     if not isinstance(operation, Mapping):
         msg = "Each operation is an object"
         raise SCIMValidationError(msg)
+    operation = _named_as_written(operation)
     op = str(operation.get("op", "")).lower()
     if op not in _OPS:
         msg = f"Unknown PATCH op {operation.get('op')!r}"
@@ -201,6 +211,10 @@ def _operation(operation: Any) -> dict[str, Any]:
         msg = "path must be a string"
         raise SCIMValidationError(msg)
     return {**operation, "op": op}
+
+
+def _named_as_written(data: Mapping[str, Any]) -> dict[str, Any]:
+    return {attribute_name(name): value for name, value in data.items()}
 
 
 def _apply(resource: dict[str, Any], operation: Mapping[str, Any]) -> None:
@@ -257,13 +271,15 @@ def _names(path: str) -> list[str] | None:
     """`name.givenName` as its attribute names; None for a filtered path."""
     if "[" in path:
         return None
-    return _bare(path).split(".")
+    return [attribute_name(name) for name in _bare(path).split(".")]
 
 
 def _bare(path: str) -> str:
     """A path without the core schema's URI, which may prefix it."""
     for schema in (SchemaUri.USER, SchemaUri.GROUP):
-        path = path.removeprefix(f"{schema.value}:")
+        prefix = f"{schema.value}:"
+        if path.lower().startswith(prefix.lower()):
+            return path[len(prefix) :]
     return path
 
 

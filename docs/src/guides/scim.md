@@ -68,8 +68,9 @@ class MyGroupAdapter:
     async def get(self, group_id, *, members=True): ...
     async def list_all(self, *, members=True): ...
 
-    # The group's attributes, and who to add and remove (a MembersPatch).
-    async def patch(self, group_id, group, members): ...
+    # The attributes to change ({"display_name": ..., "external_id": ...}, or
+    # some of them), and who to add and remove (a MembersPatch).
+    async def patch(self, group_id, changes, members): ...
 
     async def create(self, group): ...
     async def get_by_display_name(self, display_name): ...
@@ -90,7 +91,8 @@ discovery = DiscoveryEndpoints()
 # Use in your framework's routes:
 #   GET /Users -> users_endpoint.list(query_params)
 #   GET /Users/{id} -> users_endpoint.get(id)
-#   POST /Users -> users_endpoint.create(json_body)
+#   POST /Users -> users_endpoint.create(json_body), then a 201, with the
+#     body's meta.location as its Location
 #   PUT /Users/{id} -> users_endpoint.replace(id, json_body)
 #   PATCH /Users/{id} -> users_endpoint.patch(id, json_body)
 #   DELETE /Users/{id} -> users_endpoint.delete(id)
@@ -128,7 +130,7 @@ NeoZen includes a SCIM filter parser that supports:
 
 | Operator | Meaning | Example |
 |----------|---------|---------|
-| `eq` | equals (case-insensitive for strings) | `userName eq "alice"` |
+| `eq` | equals (case-insensitive for strings, but `id` and `externalId`) | `userName eq "alice"` |
 | `ne` | not equals | `active ne false` |
 | `co` | contains | `userName co "ali"` |
 | `sw` | starts with | `userName sw "ali"` |
@@ -200,9 +202,9 @@ Register the provisioning client with the `scim` scope in its allowed scopes, an
 
 ## PATCH
 
-`patch` applies a PatchOp (RFC 7644 §3.5.2) and replaces the user with the result: `add`, `replace` and `remove`, on an attribute (`active`) or a sub-attribute (`name.givenName`), or `add` and `replace` without a path and an object as the value. This is how Entra ID and Okta deactivate a user. Entra ID's capitalized ops and string booleans (`"Replace"`, `"False"`) are accepted. A path with a value filter (`emails[type eq "work"].value`) changes nothing; replace a multi-valued attribute whole instead.
+`patch` applies a PatchOp (RFC 7644 §3.5.2) and replaces the user with the result: `add`, `replace` and `remove`, on an attribute (`active`) or a sub-attribute (`name.givenName`), or `add` and `replace` without a path and an object as the value. This is how Entra ID and Okta deactivate a user. Entra ID's capitalized ops and string booleans (`"Replace"`, `"False"`) are accepted. The case of attribute names doesn't count. A path with a value filter (`emails[type eq "work"].value`) changes nothing; replace a multi-valued attribute whole instead.
 
-On a group, `members` are added and removed by id, whoever else another request adds or removes meanwhile:
+On a group, only what the PATCH names changes. `members` are added and removed by id, whoever else another request adds or removes meanwhile:
 
 | Operation | What it does |
 |---|---|
@@ -248,7 +250,7 @@ How SCIM users map to subjects:
 
 A SCIM group is a NeoZen group that the directory keeps. `neozen serve` calls the directory `scim`, for all its `scim_clients`.
 
-- `id` is the group's, a UUID, and `displayName` its name, of 128 characters at most. `displayName` and `externalId` are unique among the directory's groups: administrators may have a group of the same name.
+- `id` is the group's, a UUID, and `displayName` its name, of 128 characters at most. `displayName` and `externalId` are unique among the directory's groups: administrators may have a group of the same name. A PUT without an `externalId` leaves it; a PATCH removes it.
 - `members` are users, by id. A group as a member, or an id that is no user, answers 400.
 - The directory sees and changes its own groups only. The console shows them, with their keeper's name, and changes nothing of them.
 - `DELETE` deletes the group. If the directory sends it again, it is another group, with another id.

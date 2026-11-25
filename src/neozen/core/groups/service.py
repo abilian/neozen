@@ -14,6 +14,7 @@ from neozen.core.groups.models import (
     GroupRole,
     MembersChange,
 )
+from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
 
 
@@ -43,6 +44,10 @@ class ManagedGroupError(GroupError):
     def __init__(self, group: Group) -> None:
         keeper = group.managed_by or "administrators"
         super().__init__(f"The group '{group.name}' is kept by {keeper}")
+
+
+def _not_found(group_id: str) -> str:
+    return f"Group not found: {group_id}"
 
 
 def require_keeper(group: Group, managed_by: str | None) -> None:
@@ -131,7 +136,7 @@ class GroupService[G: Group, M: GroupMembership]:
             created_at=now,
             created_by=owner_id,
             managed_by=managed_by,
-            external_id=external_id,
+            external_id=external_id or None,
         )
 
         if owner_id is not None:
@@ -148,8 +153,7 @@ class GroupService[G: Group, M: GroupMembership]:
     async def get_group(self, group_id: str) -> G:
         group = await self.group_repository.get_by_id(group_id)
         if group is None:
-            msg = f"Group not found: {group_id}"
-            raise GroupNotFoundError(msg)
+            raise GroupNotFoundError(_not_found(group_id))
         return group
 
     async def get_group_by_name(
@@ -169,8 +173,9 @@ class GroupService[G: Group, M: GroupMembership]:
         external_id: str | None = None,
         managed_by: str | None = None,
     ) -> G:
+        """Change what is given; an empty `external_id` removes it."""
         group = await self._kept_group(group_id, managed_by)
-        updates: dict[str, str] = {}
+        updates: dict[str, str | None] = {}
         if name is not None:
             existing = await self.group_repository.get_by_name(name, managed_by)
             if existing is not None and existing.id != group_id:
@@ -180,7 +185,7 @@ class GroupService[G: Group, M: GroupMembership]:
         if description is not None:
             updates["description"] = description
         if external_id is not None:
-            updates["external_id"] = external_id
+            updates["external_id"] = external_id or None
         if updates:
             group = await self.group_repository.update_obj(group, **updates)
         return group
@@ -191,7 +196,7 @@ class GroupService[G: Group, M: GroupMembership]:
         group = await self._kept_group(group_id, managed_by)
         # Remove all memberships first
         if managed_by is not None:
-            await self.membership_repository.set_members(group_id, ())
+            await self.set_members(group_id, (), managed_by=managed_by)
         else:
             memberships = await self.membership_repository.list_for_group(group_id)
             for m in memberships:
@@ -317,7 +322,10 @@ class GroupService[G: Group, M: GroupMembership]:
         to a computed list that empties the group for instance.
         """
         await self._kept_group(group_id, managed_by)
-        return await self.membership_repository.set_members(group_id, subject_ids)
+        try:
+            return await self.membership_repository.set_members(group_id, subject_ids)
+        except DoesNotExist as e:
+            raise GroupNotFoundError(_not_found(group_id)) from e
 
     async def change_members(
         self,
@@ -334,9 +342,12 @@ class GroupService[G: Group, M: GroupMembership]:
         does meanwhile.
         """
         await self._kept_group(group_id, managed_by)
-        return await self.membership_repository.change_members(
-            group_id, add=add, remove=remove
-        )
+        try:
+            return await self.membership_repository.change_members(
+                group_id, add=add, remove=remove
+            )
+        except DoesNotExist as e:
+            raise GroupNotFoundError(_not_found(group_id)) from e
 
     async def principals_of(
         self, subject_ids: Collection[str]

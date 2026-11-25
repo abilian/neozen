@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import typing
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -59,12 +59,50 @@ def _boolean(value: object) -> bool:
     raise ValueError(msg)
 
 
+def is_storable(text: str) -> bool:
+    """Whether databases store it: no NUL, and no half of a surrogate pair."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return "\0" not in text
+
+
 def _string(data: dict[str, Any], attribute: str) -> str:
     """A required string attribute, "" if absent (the service refuses that)."""
     value = data.get(attribute, "")
-    if not isinstance(value, str):
+    if not isinstance(value, str) or not is_storable(value):
         msg = f"{attribute} must be a string"
         raise SCIMValidationError(msg)
+    return value
+
+
+def _optional_string(data: dict[str, Any], attribute: str) -> str | None:
+    """Null and empty are unassigned (RFC 7643 §2.5)."""
+    return None if data.get(attribute) is None else _string(data, attribute) or None
+
+
+def _list(data: dict[str, Any], attribute: str) -> list[Any]:
+    """A multi-valued attribute; null is unassigned (RFC 7643 §2.5)."""
+    value = data.get(attribute)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        msg = f"{attribute} must be a list"
+        raise SCIMValidationError(msg)
+    return value
+
+
+def attribute_name(name: str) -> str:
+    """An attribute's name as RFC 7643 writes it, whatever its case (§2.1)."""
+    return _ATTRIBUTES.get(name.lower(), name)
+
+
+def _with_names(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {attribute_name(n): _with_names(v) for n, v in value.items()}
+    if isinstance(value, list):
+        return [_with_names(v) for v in value]
     return value
 
 
@@ -79,7 +117,7 @@ def parse_resource[R](from_dict: Callable[[dict[str, Any]], R], payload: object)
         msg = "Request body must be a JSON object"
         raise SCIMValidationError(msg)
     try:
-        return from_dict(typing.cast("dict[str, Any]", payload))  # a JSON object
+        return from_dict(typing.cast("dict[str, Any]", _with_names(payload)))
     except KeyError as e:
         msg = f"Missing required field: {e}"
         raise SCIMValidationError(msg) from e
@@ -211,7 +249,7 @@ class GroupMember:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GroupMember:
-        if not isinstance(data["value"], str):
+        if not isinstance(data["value"], str) or not is_storable(data["value"]):
             msg = "A member's value must be a string"
             raise SCIMValidationError(msg)
         return cls(
@@ -286,7 +324,7 @@ class User(SCIMResource):
     def from_dict(cls, data: dict[str, Any]) -> User:
         return cls(
             id=data.get("id"),
-            external_id=data.get("externalId"),
+            external_id=_optional_string(data, "externalId"),
             user_name=_string(data, "userName"),
             name=Name.from_dict(data["name"]) if data.get("name") else None,
             display_name=data.get("displayName"),
@@ -297,11 +335,11 @@ class User(SCIMResource):
             preferred_language=data.get("preferredLanguage"),
             locale=data.get("locale"),
             timezone=data.get("timezone"),
-            active=_boolean(data["active"]) if "active" in data else None,
-            password=data.get("password"),
-            emails=[Email.from_dict(e) for e in data.get("emails", [])],
+            active=None if data.get("active") is None else _boolean(data["active"]),
+            password=_optional_string(data, "password"),
+            emails=[Email.from_dict(e) for e in _list(data, "emails")],
             phone_numbers=[
-                PhoneNumber.from_dict(p) for p in data.get("phoneNumbers", [])
+                PhoneNumber.from_dict(p) for p in _list(data, "phoneNumbers")
             ],
         )
 
@@ -341,9 +379,9 @@ class Group(SCIMResource):
     def from_dict(cls, data: dict[str, Any]) -> Group:
         return cls(
             id=data.get("id"),
-            external_id=data.get("externalId"),
+            external_id=_optional_string(data, "externalId"),
             display_name=_string(data, "displayName"),
-            members=[GroupMember.from_dict(m) for m in data.get("members", [])],
+            members=[GroupMember.from_dict(m) for m in _list(data, "members")],
         )
 
 
@@ -366,6 +404,25 @@ class ListResponse:
         }
 
 
+def _camel_case(field_name: str) -> str:
+    first, *others = field_name.split("_")
+    return first + "".join(other.title() for other in others)
+
+
+# The names of the attributes served, and of a PATCH's (RFC 7644 §3.5.2).
+_ATTRIBUTES = {
+    name.lower(): name
+    for name in (
+        *(
+            "$ref" if f.name == "ref" else _camel_case(f.name)
+            for model in (User, Group, Name, Email, PhoneNumber, GroupMember, Meta)
+            for f in fields(model)
+        ),
+        *("schemas", "Operations", "op", "path"),
+    )
+}
+
+
 __all__ = [
     "Email",
     "Group",
@@ -377,4 +434,6 @@ __all__ = [
     "SCIMResource",
     "SchemaUri",
     "User",
+    "attribute_name",
+    "is_storable",
 ]

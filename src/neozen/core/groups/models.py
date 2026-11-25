@@ -33,6 +33,7 @@ class Group(Protocol):
         created_by: Subject ID of the creator (optional)
         managed_by: The directory, or the application's rule, that keeps the
             group; None for administrators
+        external_id: The directory's own id for it
     """
 
     @property
@@ -52,6 +53,9 @@ class Group(Protocol):
 
     @property
     def managed_by(self) -> str | None: ...
+
+    @property
+    def external_id(self) -> str | None: ...
 
 
 class GroupMembership(Protocol):
@@ -128,6 +132,9 @@ class GroupMembershipRepository[M: GroupMembership](Protocol):
         """Add plain members and remove others, whoever is one already or isn't.
 
         Two changes of one group at once wait for each other.
+
+        Raises:
+            DoesNotExist: The group was deleted.
         """
         ...
 
@@ -137,6 +144,9 @@ class GroupMembershipRepository[M: GroupMembership](Protocol):
         """Make these the group's members, and nobody else.
 
         Two changes of one group at once wait for each other.
+
+        Raises:
+            DoesNotExist: The group was deleted.
         """
         ...
 

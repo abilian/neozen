@@ -58,14 +58,21 @@ class FilterExpression:
         return False
 
 
-def _eval_string_op(op: FilterOp, actual: Any, expected: Any) -> bool:
+# The attributes whose case counts (RFC 7643 §3.1); the others' doesn't.
+_CASE_EXACT = {"id", "externalid"}
+
+
+def _eval_string_op(
+    op: FilterOp, actual: Any, expected: Any, *, case_exact: bool
+) -> bool:
     """Evaluate string-style comparison operators."""
     if op == FilterOp.EQ:
-        return _eq(actual, expected)
+        return _eq(actual, expected, case_exact=case_exact)
     if op == FilterOp.NE:
-        return not _eq(actual, expected)
-    # Case-insensitive, as `eq`: the attributes NeoZen serves aren't caseExact.
-    actual_text, expected_text = str(actual).lower(), str(expected).lower()
+        return not _eq(actual, expected, case_exact=case_exact)
+    actual_text, expected_text = str(actual), str(expected)
+    if not case_exact:
+        actual_text, expected_text = actual_text.lower(), expected_text.lower()
     if op == FilterOp.CO:
         return expected_text in actual_text
     if op == FilterOp.SW:
@@ -142,7 +149,8 @@ class SimpleExpression(FilterExpression):
 
     def _compare(self, actual: Any) -> bool:
         if self.op in _STRING_OP_SET:
-            return _eval_string_op(self.op, actual, self.value)
+            case_exact = self.attribute.lower() in _CASE_EXACT
+            return _eval_string_op(self.op, actual, self.value, case_exact=case_exact)
         if self.op in _COMPARISON_OP_SET:
             return _eval_comparison_op(self.op, actual, self.value)
         return False
@@ -227,6 +235,8 @@ def _get_one(item: Any, name: str) -> Any:
             if k.lower() == lower:
                 return v
         return None
+    if not dataclasses.is_dataclass(item):  # `displayName.x`
+        return None
     # Object: only its data fields, in snake_case (SCIM uses camelCase). A
     # filter on `password` would be an oracle, one on `to_dict` a crash.
     fields = {f.name for f in dataclasses.fields(item)} - _NEVER_FILTERABLE
@@ -244,9 +254,9 @@ def _camel_to_snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-def _eq(actual: Any, expected: Any) -> bool:
-    """SCIM equality: case-insensitive for strings."""
-    if isinstance(actual, str) and isinstance(expected, str):
+def _eq(actual: Any, expected: Any, *, case_exact: bool) -> bool:
+    """SCIM equality: case-insensitive for strings, but a few attributes'."""
+    if isinstance(actual, str) and isinstance(expected, str) and not case_exact:
         return actual.lower() == expected.lower()
     return actual == expected
 
@@ -426,9 +436,11 @@ class _Parser:
             # Strip quotes and unescape
             return token.value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
         if token.type == "number":
-            if "." in token.value:
-                return float(token.value)
-            return int(token.value)
+            try:
+                return float(token.value) if "." in token.value else int(token.value)
+            except ValueError as e:  # thousands of digits
+                msg = f"Invalid number at position {token.pos}"
+                raise SCIMFilterError(msg) from e
         if token.type == "bool":
             return token.value == "true"
         if token.type == "null":

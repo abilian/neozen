@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.admin.services import AdminService
 from neozen.core.groups import GroupService, ManagedGroupError
-from neozen.core.scim.models import SchemaUri
+from neozen.core.scim import SCIMGroupService
+from neozen.core.scim.errors import SCIMNotFoundError
+from neozen.core.scim.models import Group, SchemaUri
 from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
@@ -346,17 +349,30 @@ def test_names_and_external_ids_are_taken_once(directory: Directory) -> None:
         pytest.param({"displayName": "x" * 129}, id="long name"),
         pytest.param({"displayName": "x", "externalId": "x" * 256}, id="long id"),
         pytest.param({"displayName": 7}, id="not a string"),
+        pytest.param({"displayName": "x\ud800"}, id="half a pair"),
+        pytest.param({"displayName": "x\0"}, id="a NUL"),
+        pytest.param({"displayName": "x", "externalId": 7}, id="a number as id"),
+        pytest.param({"displayName": "x", "externalId": ["x"]}, id="a list as id"),
+        pytest.param({"displayName": "x", "externalId": "\ud800"}, id="half an id"),
+        pytest.param({"displayName": "x", "members": {}}, id="members, an object"),
+        pytest.param(
+            {"displayName": "x", "members": [{"value": "\0"}]}, id="a NUL as member"
+        ),
+        pytest.param(
+            {"displayName": "x", "members": [{"value": "\ud800"}]}, id="half a member"
+        ),
     ],
 )
 def test_a_group_that_cant_be_kept_is_refused(
     directory: Directory, body: dict[str, Any]
 ) -> None:
     sales = directory.group("Sales")
-    body = {"schemas": [SchemaUri.GROUP.value], **body}
+    # As ASCII: the client couldn't send half a surrogate pair otherwise.
+    content = json.dumps({"schemas": [SchemaUri.GROUP.value], **body})
 
     answers = [
-        directory.http.post(GROUPS, json=body, headers=directory.auth),
-        directory.put(sales, body),
+        directory.http.request(method, path, content=content, headers=directory.auth)
+        for method, path in (("POST", GROUPS), ("PUT", f"{GROUPS}/{sales}"))
     ]
 
     assert [a.status_code for a in answers] == [400, 400]
@@ -386,12 +402,221 @@ def test_a_patch_that_isnt_one_is_refused(directory: Directory) -> None:
 
     answers = [
         directory.http.patch(f"{GROUPS}/{sales}", json=body, headers=directory.auth)
-        for body in ([], {"Operations": []}, {"schemas": None})
+        for body in (
+            [],
+            {"Operations": []},
+            {"schemas": None},
+            {"schemas": 5, "Operations": [{"op": "remove", "path": "members"}]},
+            {"schemas": SchemaUri.PATCH_OP.value, "Operations": [{"op": "remove"}]},
+        )
     ]
-    unknown = directory.patch("nothing", {"op": "remove", "path": "members"})
+    unknown = [
+        directory.patch(group_id, {"op": "remove", "path": "members"})
+        for group_id in ("nothing", "%00", "%ED%A0%80")
+    ]
 
-    assert [a.status_code for a in answers] == [400] * 3
-    assert unknown.status_code == 404
+    assert [a.status_code for a in answers] == [400] * 5
+    assert [a.status_code for a in unknown] == [404] * 3
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH"])
+@pytest.mark.parametrize("body", [b"[" * 100_000, b"\xff\xfe", b"", b"1" * 5000])
+def test_a_body_that_cant_be_read_is_refused(
+    directory: Directory, method: str, body: bytes
+) -> None:
+    path = GROUPS if method == "POST" else f"{GROUPS}/{directory.group('Sales')}"
+    answer = directory.http.request(method, path, content=body, headers=directory.auth)
+    assert answer.status_code == 400, answer.text
+
+
+def test_a_value_nested_too_deeply_is_refused(directory: Directory) -> None:
+    sales = directory.group("Sales")
+    deep: dict[str, Any] = {}
+    for _ in range(400):
+        deep = {"a": deep}
+    answer = directory.patch(sales, {"op": "replace", "value": deep})
+    assert answer.status_code in {204, 400}, answer.text
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {"filter": 'displayName.x eq "y"'},
+        {"filter": "externalId.y pr"},
+        {"filter": 'members.value.x eq "y"'},
+        {"filter": "displayName eq " + "1" * 5000},
+        {"startIndex": "1" * 5000},
+        {"startIndex": "1" * 4000, "count": "1" * 4000},
+    ],
+    ids=lambda asked: str(asked)[:40],
+)
+def test_no_question_breaks_it(directory: Directory, asked: dict[str, str]) -> None:
+    ann = directory.user("ann@example.com")
+    directory.group("Sales", ann, externalId="x1")
+    for path in (GROUPS, f"{SCIM}/Users"):
+        answer = directory.http.get(path, params=asked, headers=directory.auth)
+        assert answer.status_code in {200, 400}, answer.text
+
+
+def test_an_external_id_can_be_removed(directory: Directory) -> None:
+    removals: list[dict[str, Any]] = [
+        {"op": "remove", "path": "externalId"},
+        {"op": "replace", "path": "externalId", "value": None},
+        {"op": "replace", "path": "externalId", "value": ""},
+        {"op": "Replace", "value": {"externalId": ""}},
+        {"op": "remove", "path": "EXTERNALID"},
+    ]
+    for number, removal in enumerate(removals):
+        group = directory.group(f"Group {number}", externalId="x1")
+        assert directory.patch(group, removal).status_code == 204
+        assert "externalId" not in directory.get(f"{GROUPS}/{group}")
+    # An empty one is none, so not taken.
+    for name in ("No id", "None either"):
+        directory.group(name, externalId="")
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        {"op": "replace", "path": "DisplayName", "value": "Sellers"},
+        {"op": "replace", "path": "displayname", "value": "Sellers"},
+        {"Op": "replace", "Path": "displayName", "Value": "Sellers"},
+        {"op": "replace", "value": {"DISPLAYNAME": "Sellers"}},
+        {
+            "op": "replace",
+            "path": f"{SchemaUri.GROUP.value.upper()}:displayName",
+            "value": "Sellers",
+        },
+    ],
+    ids=["path", "lower", "operation", "value", "schema"],
+)
+def test_the_case_of_attributes_doesnt_count(
+    directory: Directory, operation: dict[str, Any]
+) -> None:
+    sales = directory.group("Sales")
+    assert directory.patch(sales, operation).status_code == 204
+    assert directory.get(f"{GROUPS}/{sales}")["displayName"] == "Sellers"
+
+
+def test_nor_in_a_resource(directory: Directory) -> None:
+    ann = directory.user("ann@example.com")
+    created = directory.http.post(
+        GROUPS,
+        json={"DisplayName": "Sales", "EXTERNALID": "x", "Members": [{"Value": ann}]},
+        headers=directory.auth,
+    )
+    group = directory.get(f"{GROUPS}/{created.json()['id']}")
+    assert (group["displayName"], group["externalId"]) == ("Sales", "x")
+    assert group["members"] == [{"value": ann}]
+
+
+def test_the_case_of_ids_counts(directory: Directory) -> None:
+    for name, external_id in (("One", "aB=="), ("Other", "Ab==")):
+        directory.group(name, externalId=external_id)
+    found = directory.get(GROUPS, filter='externalId eq "aB=="')["Resources"]
+    assert [group["displayName"] for group in found] == ["One"]
+
+
+def test_null_members_are_none(directory: Directory) -> None:
+    ann = directory.user("ann@example.com")
+    created = directory.http.post(
+        GROUPS, json=_group("Sales") | {"members": None}, headers=directory.auth
+    )
+    assert created.status_code == 201, created.text
+    sales = directory.group("Others", ann)
+    assert directory.put(sales, _group("Others") | {"members": None}).is_success
+    assert directory.members(sales) == []
+
+
+def test_where_it_is_and_since_when(directory: Directory) -> None:
+    created = directory.create("Sales")
+    user = directory.http.post(
+        f"{SCIM}/Users", json=_user("ann@example.com"), headers=directory.auth
+    )
+    for answer in (created, user):
+        location = answer.headers["location"]
+        assert location == answer.json()["meta"]["location"]
+        read = [directory.get(location)["meta"] for _ in range(2)]
+        assert read[0] == read[1]
+    sales = created.json()["id"]
+    before = directory.get(f"{GROUPS}/{sales}")["meta"]
+    directory.patch(sales, _add(user.json()["id"]))
+    after = directory.get(f"{GROUPS}/{sales}")["meta"]
+    assert after["created"] == before["created"]
+    assert after["lastModified"] > before["lastModified"]
+
+
+def _renaming(*operations: dict[str, Any]) -> dict[str, Any]:
+    return {"schemas": [SchemaUri.PATCH_OP.value], "Operations": list(operations)}
+
+
+@pytest.mark.parametrize(
+    "also",
+    [None, {"op": "replace", "path": "externalId", "value": "x3"}],
+    ids=["members", "members and externalId"],
+)
+def test_members_dont_undo_a_rename(
+    directory: Directory, also: dict[str, Any] | None
+) -> None:
+    """Another request renames the group, after this one has read it."""
+    ann = directory.user("ann@example.com")
+    sales = directory.group("Sales", externalId="x1")
+    sessions = directory.provider.app.state.session_factory
+
+    class Slow(SCIMGroupAdapter):
+        async def patch(self, *args: Any) -> None:
+            async with sessions() as other:
+                await SCIMGroupService(SCIMGroupAdapter(other, "scim")).patch_group(
+                    sales,
+                    _renaming(
+                        {"op": "replace", "path": "displayName", "value": "Sellers"},
+                        {"op": "replace", "path": "externalId", "value": "x2"},
+                    ),
+                )
+                await other.commit()
+            await super().patch(*args)
+
+    async def slowly(session: AsyncSession) -> None:
+        await SCIMGroupService(Slow(session, "scim")).patch_group(
+            sales, _renaming(_add(ann), *([also] if also else []))
+        )
+
+    directory.run(slowly)
+
+    group = directory.get(f"{GROUPS}/{sales}")
+    assert group["displayName"] == "Sellers"
+    assert group["externalId"] == ("x3" if also else "x2")
+    assert group["members"] == [{"value": ann}]
+
+
+@pytest.mark.parametrize("what", ["members", "name", "replace", "delete"])
+def test_deleted_meanwhile_it_isnt_found(directory: Directory, what: str) -> None:
+    ann = directory.user("ann@example.com")
+    sales = directory.group("Sales")
+    sessions = directory.provider.app.state.session_factory
+
+    class Slow(SCIMGroupAdapter):
+        async def _lock(self, group_id: str) -> None:
+            async with sessions() as other:
+                await SCIMGroupService(SCIMGroupAdapter(other, "scim")).delete_group(
+                    group_id
+                )
+                await other.commit()
+            await super()._lock(group_id)
+
+    async def slowly(session: AsyncSession) -> None:
+        groups = SCIMGroupService(Slow(session, "scim"))
+        rename = {"op": "replace", "path": "displayName", "value": "Sellers"}
+        work = {
+            "members": lambda: groups.patch_group(sales, _renaming(_add(ann))),
+            "name": lambda: groups.patch_group(sales, _renaming(rename)),
+            "replace": lambda: groups.update_group(sales, Group(display_name="S")),
+            "delete": lambda: groups.delete_group(sales),
+        }[what]
+        with pytest.raises(SCIMNotFoundError):
+            await work()
+
+    directory.run(slowly)
 
 
 def test_a_client_not_named_is_refused(tmp_path: Path) -> None:
