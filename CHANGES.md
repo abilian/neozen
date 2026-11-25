@@ -48,6 +48,7 @@ A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=
 
 - SCIM: a PATCH whose body isn't an object, whose `schemas` is null or whose `path` isn't a string answered 500; it answers 400. A group's member whose `value` isn't a string is refused too (400)
 - **Security**: `assign_role` with a `scope_id` and no `scope_type`, and `neozen role assign --scope-id` without `--scope-type`, gave the role everywhere. They are refused
+- `neozen serve` and the console wrote a session file for each request without a cookie, signed in or not, and removed them at startup only
 - Console and `import_subjects`: on SQLite, the rows of an import were committed one by one, even in a transaction rolled back after
 - On SQLite, an expiry given to `assign_role` in another time zone than UTC was stored as if it were UTC
 - Two calls of `assign_role` at once, for the same role and scope, could store it twice: the second now renews the first (SQLite and PostgreSQL)

@@ -155,8 +155,9 @@ async def login(request: Request, service: NamedDependency[AdminService]) -> Res
 @post("/logout", sync_to_thread=False, exclude_from_auth=True)
 def logout(request: Request) -> Response:
     """Log out the current admin user."""
-    clear_current_admin(request)
-    flash(request, "You have been logged out.", "info")
+    if request.session:
+        clear_current_admin(request)
+        flash(request, "You have been logged out.", "info")
     return redirect(request, "/login")
 
 

@@ -267,6 +267,34 @@ class TestSessionLifecycle:
             response = client.get("/users", follow_redirects=False)
         assert response.status_code == 303
 
+    def test_a_visitor_leaves_nothing(self, db_url: str, tmp_path: Path) -> None:
+        """Each request without a cookie left a file until the next restart."""
+        sessions = tmp_path / "sessions"
+        app = create_admin_app(
+            AdminConfig(db_url=db_url, secret_key=SECRET_KEY, session_dir=sessions)
+        )
+        with TestClient(app=app, base_url=BASE_URL) as client:
+            _create_subject(db_url, "a@example.com", "secret", "admin")
+            for path in ("/login", "/users", "/healthz", "/nowhere"):
+                client.get(path, follow_redirects=False)
+                client.cookies.clear()
+            send_csrf_token(client)
+            client.post("/logout", follow_redirects=False)
+            assert list(sessions.iterdir()) == []
+            assert "neozen_admin_session" not in client.cookies
+
+            # One for who signs in, gone when they sign out.
+            _login(client, "a@example.com", "secret")
+            assert client.get("/users").status_code == 200
+            assert len(list(sessions.iterdir())) == 1
+            page = client.post("/logout")
+            assert "You have been logged out" in page.text
+            assert list(sessions.iterdir()) == []
+            assert client.cookies["neozen_admin_session"] == "null"
+            # And again with it.
+            assert "set-cookie" not in client.get("/login").headers
+            assert list(sessions.iterdir()) == []
+
     def test_deactivated_admin_loses_access_at_once(self, db_url: str) -> None:
         app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
         with TestClient(app=app, base_url=BASE_URL) as client:

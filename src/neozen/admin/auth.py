@@ -18,6 +18,7 @@ from litestar.middleware.session.server_side import (
     ServerSideSessionConfig,
 )
 from litestar.status_codes import HTTP_303_SEE_OTHER
+from litestar.types import Empty
 
 from neozen.admin.services import AdminService
 from neozen.core.authz.models import Permission, ScopeType, first_not_held
@@ -110,12 +111,15 @@ _NEW_SESSION_ID = "neozen_admin_new_session_id"
 
 
 class RotatingSessionBackend(ServerSideSessionBackend):
-    """Server-side sessions that get a fresh ID at login.
+    """Server-side sessions that get a fresh ID at login, and none if empty.
 
     Litestar keeps the ID from the incoming cookie for the life of a
     session, so an ID planted before login would stay valid after it
     (session fixation). `set_current_admin` flags the request, and the
     response then carries a new ID; the old entry is dropped.
+
+    Litestar also stores an empty session, so each request without a cookie,
+    signed in or not, would leave an entry.
     """
 
     def get_session_id(self, connection: ASGIConnection) -> str:
@@ -133,6 +137,10 @@ class RotatingSessionBackend(ServerSideSessionBackend):
             store = self.config.get_store_from_app(connection.scope["app"])
             await self.delete(super().get_session_id(connection), store=store)
             state[_NEW_SESSION_ID] = self.generate_session_id()
+        if not scope_session:
+            if connection.cookies.get(self.config.key) in {None, "null"}:
+                return
+            scope_session = Empty  # its entry is dropped, its cookie "null"
         await super().store_in_message(scope_session, message, connection)
 
 
