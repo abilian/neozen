@@ -15,6 +15,7 @@ from neozen.core.groups.invitations import (
     Invitation,
     InvitationAlreadyUsedError,
     InvitationConfig,
+    InvitationError,
     InvitationExpiredError,
     InvitationNotFoundError,
     InvitationService,
@@ -558,6 +559,55 @@ async def test_an_accept_racing_a_revoke_fails() -> None:
 
     with pytest.raises(InvitationAlreadyUsedError):
         await service.accept_invitation(token, accepted_by="bob")
+
+
+class RenewedOnceRead(MockInvitationRepository):
+    """Another request renews the invitation just after this one reads it."""
+
+    def __init__(self, times: int) -> None:
+        super().__init__()
+        self.times = times
+
+    async def get_by_id(self, invitation_id: str) -> Invitation | None:
+        stored = await super().get_by_id(invitation_id)
+        read = copy.copy(stored)
+        if self.times and stored is not None:
+            self.times -= 1
+            await self.update_obj(stored, token_hash=f"renewed {self.times}")
+        return read
+
+    async def settle(self, obj: Invitation, status: str) -> bool:
+        stored = next(i for i in self._items if i.id == obj.id)
+        return stored.token_hash == obj.token_hash and await super().settle(obj, status)
+
+
+def _renewed_once_read(times: int) -> InvitationService:
+    return InvitationService(
+        config=InvitationConfig(),
+        repository=RenewedOnceRead(times),
+        token_hash_key="test-secret",
+    )
+
+
+@pytest.mark.anyio
+async def test_a_revoke_racing_a_renewal_revokes_the_renewed_one() -> None:
+    service = _renewed_once_read(times=1)
+    invitation, _ = await service.create_invitation("bob@example.com")
+
+    await service.revoke_invitation(invitation.id)
+
+    assert await service.list_pending() == []
+
+
+@pytest.mark.anyio
+async def test_a_revoke_of_one_renewed_each_time_says_so() -> None:
+    """Its new link works: the revocation didn't do what was asked."""
+    service = _renewed_once_read(times=2)
+    invitation, _ = await service.create_invitation("bob@example.com")
+
+    with pytest.raises(InvitationError, match="renewed"):
+        await service.revoke_invitation(invitation.id)
+    assert len(await service.list_pending()) == 1
 
 
 @pytest.fixture

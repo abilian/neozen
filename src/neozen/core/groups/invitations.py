@@ -571,7 +571,7 @@ class InvitationService[I: Invitation]:
     async def revoke_invitation(
         self, invitation_id: str, *, actor_id: Actor = APPLICATION
     ) -> None:
-        """Revoke a pending invitation by its ID.
+        """Revoke a pending invitation by its ID, renewed meanwhile or not.
 
         Args:
             invitation_id: The invitation
@@ -580,7 +580,7 @@ class InvitationService[I: Invitation]:
                 a form may be another organization's**
 
         Raises:
-            InvitationError: It was renewed meanwhile: its link is another one.
+            InvitationError: It is renewed each time it is read.
             InvitationNotFoundError: There is no such invitation.
             PermissionDenied: The actor may not send it. One that gives neither
                 a membership nor grants is the application's.
@@ -590,19 +590,26 @@ class InvitationService[I: Invitation]:
         if invitation is None:
             msg = "Invitation not found"
             raise InvitationNotFoundError(msg)
-        if actor is not None:
-            organizations, _ = self._organizations()
-            invited = await self._invited(invitation)
-            if not invited and invitation.organization_id is None:
-                raise PermissionDenied(INVITE, actor)
-            await organizations.require_power_to_invite(invited, actor_id=actor)
-        if await self.repository.settle(invitation, InvitationStatus.REVOKED.value):
-            return
-        # Settled already (accepted, say): nothing to do. But not renewed.
-        now = await self.repository.get_by_id(invitation_id)
-        if now is not None and now.status == InvitationStatus.PENDING.value:
-            msg = "The invitation was renewed meanwhile: revoke it again"
-            raise InvitationError(msg)
+        # Twice: it may have been renewed between the read and the lock that
+        # the check takes, and give other roles, to be checked too.
+        for _ in range(2):
+            if actor is not None:
+                await self._require_power_to_revoke(invitation, actor)
+            if await self.repository.settle(invitation, InvitationStatus.REVOKED.value):
+                return
+            now = await self.repository.get_by_id(invitation_id)
+            if now is None or now.status != InvitationStatus.PENDING.value:
+                return  # settled already (accepted, say): nothing to do
+            invitation = now
+        msg = "The invitation was renewed meanwhile: revoke it again"
+        raise InvitationError(msg)
+
+    async def _require_power_to_revoke(self, invitation: I, actor: str) -> None:
+        organizations, _ = self._organizations()
+        invited = await self._invited(invitation)
+        if not invited and invitation.organization_id is None:
+            raise PermissionDenied(INVITE, actor)
+        await organizations.require_power_to_invite(invited, actor_id=actor)
 
     async def list_pending_for_email(self, email: str) -> list[I]:
         return _unexpired(await self.repository.list_pending_for_email(email.lower()))

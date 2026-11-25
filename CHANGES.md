@@ -34,7 +34,7 @@ Invitations:
 - Invitations to an organization: `InvitationService.create_invitation(..., organization_id=..., as_member=..., grants=[Grant("viewer", scope)])` invites a member, or a guest with a role on a resource, and `accept(token, subject_id=...)` adds the membership and the roles, unless the account is disabled. `invitation_service(session, config, key, organizations)` on the SQL storage
 - The inviter, `invited_by`, must be allowed to give it all when they invite, and still when it is accepted; otherwise the invitation is revoked. It is `APPLICATION` for the application itself, and must be said. The subject's email must be the invitation's, and verified (`any_email=True` to accept another)
 - Asked again for the same email, organization, membership and scopes, the pending invitation is renewed, unless it gives more than the inviter may. `withdraw_in(scope)` on `OrganizationService` takes what is pending in a scope off the invitations, and so do `revoke_in` and the organization's deletion
-- `InvitationService.revoke_invitation(actor_id=...)`: refused unless the actor may send the invitation. Without it, as before, nothing is checked; `None` raises `TypeError`. It raises `InvitationError` for an invitation renewed meanwhile, whose new link would work
+- `InvitationService.revoke_invitation(actor_id=...)`: refused unless the actor may send the invitation. Without it, as before, nothing is checked; `None` raises `TypeError`. One that is renewed meanwhile is revoked as renewed, if the actor may send that one; `InvitationError` if it is renewed again and again
 - `InvitationError` and its kinds are exported by `neozen.core.groups`
 
 Groups and SCIM:

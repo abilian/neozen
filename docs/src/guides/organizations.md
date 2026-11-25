@@ -165,7 +165,7 @@ await invitations.accept(token, subject_id=subject.id)
 - **The email must match**, and be verified. Opening the link proves the address, so an application that makes the account from it marks the address verified first. `any_email=True` accepts another, and then leaving doesn't find the pending invitations sent there. A disabled account accepts none.
 - **An owner can't be invited**: invite a member, then `add_owner`.
 - **Asked again for the same thing**, the pending invitation is renewed: another link and expiry, and the roles asked now. Asked for something else, or by someone who couldn't send the pending one, it is another invitation.
-- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it, and raises `InvitationError` if it was renewed meanwhile. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
+- `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it. If it is being renewed meanwhile, the renewed one is taken back, if they may send that one. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
 
 `invited_by=APPLICATION` is your application itself, which is always allowed.
 

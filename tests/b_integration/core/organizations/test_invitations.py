@@ -41,7 +41,10 @@ from neozen.core.organizations import (
 )
 from neozen.storage.sqlalchemy import invitation_service, organization_service
 from neozen.storage.sqlalchemy.models import Invitation, InvitationGrant, Subject
-from neozen.storage.sqlalchemy.repositories import InvitationRepository
+from neozen.storage.sqlalchemy.repositories import (
+    InvitationRepository,
+    OrganizationRepository,
+)
 from tests.concurrency import at_once
 
 from .conftest import P1, P2, Sessions, members_of, roles_held
@@ -86,6 +89,45 @@ def invite(invitations: InvitationService[Any], agency: str) -> Invite:
         return token
 
     return invite
+
+
+class _Reads(InvitationRepository):
+    after: Callable[[], Awaitable[None]]
+
+    async def get_by_id(self, invitation_id: str) -> Invitation | None:
+        found = await super().get_by_id(invitation_id)
+        await self.after()
+        return found
+
+
+class _Locks(OrganizationRepository):
+    before: Callable[[], Awaitable[None]]
+
+    async def lock(self, organization_id: str) -> bool:
+        await self.before()
+        return await super().lock(organization_id)
+
+
+def _meanwhile(
+    session: AsyncSession, when: str, happens: Callable[[], Awaitable[None]]
+) -> InvitationService[Any]:
+    """Something happens, once: after the invitation is read, or after its
+    grants are too, and before the lock."""
+    left = [happens]
+
+    async def once() -> None:
+        if left:
+            await left.pop()()
+
+    organizations = organization_service(session, resources_in=no_resources)
+    service = _invitations(session, organizations)
+    if when == "read":
+        service.repository = reads = _Reads(session=session)
+        reads.after = once
+    else:
+        organizations.organization_repository = locks = _Locks(session=session)
+        locks.before = once
+    return service
 
 
 async def _pending(session: AsyncSession) -> int:
@@ -658,38 +700,94 @@ class TestTakingBack:
         await invitations.revoke_invitation(one.id)
         assert await invitations.list_pending() == []
 
-    async def test_renewed_meanwhile_it_says_so(
+    @pytest.mark.parametrize(
+        ("actor", "when"),
+        [("ann", "read"), ("ann", "lock"), ("bob", "lock"), (APPLICATION, "read")],
+    )
+    async def test_renewed_meanwhile_it_is_the_renewed_one(
         self,
         invitations: InvitationService[Any],
         invite: Invite,
         agency: str,
         session: AsyncSession,
         session_factory: Sessions,
+        actor: Actor,
+        when: str,
     ) -> None:
-        """The new link works: the revocation didn't do what was asked."""
+        """Otherwise the new link works, after a revocation."""
+        await invite(VIEW_P1)
+        [sent] = await invitations.list_pending_for_organization(agency)
+        await session.commit()
+        tokens: list[str] = []
+
+        async def renew() -> None:
+            tokens.append(await invite(VIEW_P1))
+            await session.commit()
+
+        async with session_factory() as db:
+            late = _meanwhile(db, when, renew)
+            await late.revoke_invitation(sent.id, actor_id=actor)
+            await db.commit()
+
+        assert await _status(session) == ["revoked"]
+        with pytest.raises(InvitationAlreadyUsedError):
+            await invitations.accept(tokens[0], subject_id="guest")
+
+    @pytest.mark.parametrize("when", ["read", "lock"])
+    async def test_renewed_meanwhile_with_more_than_they_may_it_stays(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        session_factory: Sessions,
+        when: str,
+    ) -> None:
+        """Bob may give "viewer", and not "manager"."""
+        await invite(VIEW_P1, invited_by="bob")
+        [sent] = await invitations.list_pending_for_organization(agency)
+        await session.commit()
+
+        async def renew() -> None:
+            await invite(Grant("manager", P1), invited_by="ann")
+            await session.commit()
+
+        async with session_factory() as db:
+            late = _meanwhile(db, when, renew)
+            with pytest.raises(PermissionDenied):
+                await late.revoke_invitation(sent.id, actor_id="bob")
+            await db.commit()
+
+        assert await _status(session) == ["pending"]
+        assert await invitations.grants_of(sent) == {Grant("manager", P1)}
+
+    @pytest.mark.parametrize(
+        ("actor", "when"),
+        [("ann", "read"), ("ann", "lock"), ("bob", "lock"), (APPLICATION, "read")],
+    )
+    async def test_declined_once_renewed_it_says_nothing(
+        self,
+        invitations: InvitationService[Any],
+        invite: Invite,
+        agency: str,
+        session: AsyncSession,
+        session_factory: Sessions,
+        actor: Actor,
+        when: str,
+    ) -> None:
         await invite(VIEW_P1)
         [sent] = await invitations.list_pending_for_organization(agency)
         await session.commit()
 
+        async def renew_and_decline() -> None:
+            await invitations.decline_invitation(await invite(VIEW_P1))
+            await session.commit()
+
         async with session_factory() as db:
-            organizations = organization_service(db, resources_in=no_resources)
-            late = _invitations(db, organizations)
-            check = organizations.require_power_to_invite
-
-            async def meanwhile(*args: Any, **kwargs: Any) -> None:
-                await invite(VIEW_P1)
-                await session.commit()
-                await check(*args, **kwargs)
-
-            organizations.require_power_to_invite = meanwhile  # type: ignore[method-assign]
-            with pytest.raises(InvitationError, match="renewed"):
-                await late.revoke_invitation(sent.id, actor_id="ann")
-            await db.rollback()
-
-            organizations.require_power_to_invite = check  # type: ignore[method-assign]
-            await late.revoke_invitation(sent.id, actor_id="ann")
+            late = _meanwhile(db, when, renew_and_decline)
+            await late.revoke_invitation(sent.id, actor_id=actor)
             await db.commit()
-        assert await invitations.list_pending_for_organization(agency) == []
+        assert await _status(session) == ["declined"]
 
     async def test_one_that_is_settled_says_nothing(
         self, invitations: InvitationService[Any], invite: Invite, session: AsyncSession
