@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 import anyio
 import pytest
@@ -32,6 +32,8 @@ from neozen.core.groups.invitations import (
     InvitationStatus,
 )
 from neozen.core.organizations import (
+    APPLICATION,
+    Actor,
     Grant,
     OrganizationNotFoundError,
     OrganizationService,
@@ -294,9 +296,9 @@ class TestWhoMayInvite:
         assert await _pending(session) == 2
 
     @pytest.mark.parametrize("role", [OWNER_ROLE, "superuser"])
-    @pytest.mark.parametrize("by", ["ann", None], ids=["owner", "application"])
+    @pytest.mark.parametrize("by", ["ann", APPLICATION], ids=str)
     async def test_no_system_role(
-        self, invite: Invite, agency: str, role: str, by: str | None
+        self, invite: Invite, agency: str, role: str, by: Actor
     ) -> None:
         for scope in (organization(agency), P1):
             with pytest.raises(SystemRoleError):
@@ -328,7 +330,7 @@ class TestWhoMayInvite:
         """On its own authority: NeoZen doesn't know the tenant."""
         grants = [Grant("viewer", organization("tenant")), VIEW_P1]
 
-        token = await invite(*grants, organization_id=None, invited_by=None)
+        token = await invite(*grants, organization_id=None, invited_by=APPLICATION)
         await invitations.accept(token, subject_id="guest")
 
         assert await roles_held(session, "guest") == {
@@ -390,11 +392,38 @@ class TestTheInviter:
     async def test_the_application_is_always_allowed(
         self, invitations: InvitationService[Any], invite: Invite, session: AsyncSession
     ) -> None:
-        token = await invite(VIEW_P1, invited_by=None)
+        token = await invite(VIEW_P1, invited_by=APPLICATION)
 
         await invitations.accept(token, subject_id="guest")
 
         assert await roles_held(session, "guest") == {("resource", "p1")}
+
+    async def test_nobody_signed_in_isnt_the_application(
+        self, invitations: InvitationService[Any], invite: Invite, agency: str
+    ) -> None:
+        """A view that forgot to ask for a user passes None."""
+        nobody = cast("Any", None)
+        for what in (
+            partial(invite, VIEW_P1),
+            partial(invite, as_member=True),
+            partial(invite, VIEW_P1, organization_id=None),
+        ):
+            with pytest.raises(TypeError, match="invited_by"):
+                await what(invited_by=nobody)
+        assert await invitations.list_pending() == []
+
+        await invite(VIEW_P1)
+        [one] = await invitations.list_pending_for_organization(agency)
+        with pytest.raises(TypeError, match="APPLICATION"):
+            await invitations.revoke_invitation(one.id, actor_id=nobody)
+        assert await invitations.list_pending_for_organization(agency) == [one]
+
+    async def test_a_plain_one_needs_no_inviter(
+        self, invitations: InvitationService[Any]
+    ) -> None:
+        for by in ({}, {"invited_by": None}, {"invited_by": APPLICATION}):
+            one, _ = await invitations.create_invitation(GUEST, **cast("Any", by))
+            assert one.invited_by is None
 
     async def test_a_deleted_organization_invites_nobody(
         self,
@@ -405,7 +434,7 @@ class TestTheInviter:
         session: AsyncSession,
     ) -> None:
         member = await invite(as_member=True)
-        guest = await invite(VIEW_P1, invited_by=None)
+        guest = await invite(VIEW_P1, invited_by=APPLICATION)
 
         await service.delete(agency, actor_id="ann")
         await session.commit()
@@ -421,7 +450,7 @@ class TestTheInviter:
         agency: str,
         session: AsyncSession,
     ) -> None:
-        token = await invite(as_member=True, invited_by=None)
+        token = await invite(as_member=True, invited_by=APPLICATION)
         invitation = await invitations.get_invitation_by_token(token)
         invitation.organization_id = None  # what the database does
         await session.flush()
@@ -481,7 +510,7 @@ class TestAskedAgain:
         agency: str,
     ) -> None:
         """It is the person's from then on."""
-        await invite(VIEW_P1, invited_by=None)
+        await invite(VIEW_P1, invited_by=APPLICATION)
         token = await invite(VIEW_P1, invited_by="bob")
         await service.remove_member(agency, "bob", actor_id="ann")
 
@@ -502,7 +531,7 @@ class TestAskedAgain:
             await invite(VIEW_P1, as_member=True),
             await invite(as_member=True),
             await invite(VIEW_P1, email="eve@example.com"),
-            await invite(VIEW_P1, organization_id=None, invited_by=None),
+            await invite(VIEW_P1, organization_id=None, invited_by=APPLICATION),
             await invite(Grant("viewer", resource("document", "p1"))),
             await invite(Grant("viewer", organization(agency))),
         ]
@@ -749,7 +778,7 @@ class TestLeavingWithOneMore:
         both = [
             Grant("viewer", organization(ids[name])) for name in ("agency", "other")
         ]
-        another = await invite(*both, organization_id=None, invited_by=None)
+        another = await invite(*both, organization_id=None, invited_by=APPLICATION)
 
         await service.remove_member(agency, "guest", actor_id="ann")
         details = await invitations.accept(another, subject_id="guest")

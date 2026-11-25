@@ -15,6 +15,8 @@ from neozen.core.organizations.exceptions import (
     ResourcesUnknownError,
 )
 from neozen.core.organizations.models import (
+    APPLICATION,
+    Actor,
     Grant,
     Invited,
     Organization,
@@ -30,6 +32,8 @@ from neozen.core.organizations.service import (
 )
 
 __all__ = [
+    "APPLICATION",
+    "Actor",
     "Grant",
     "Invited",
     "LastOwnerError",

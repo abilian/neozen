@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
@@ -25,6 +25,9 @@ from neozen.core.authz import (
     resource,
 )
 from neozen.core.organizations import (
+    APPLICATION,
+    Actor,
+    Invited,
     LastOwnerError,
     NotAMemberError,
     OrganizationExistsError,
@@ -116,6 +119,45 @@ class TestAdding:
         with pytest.raises(PermissionDenied):
             await service.delete(agency, actor_id="eve")
 
+    async def test_nobody_signed_in_isnt_the_application(
+        self,
+        service: OrganizationService[Any, Any],
+        agency: str,
+        ids: dict[str, str],
+        session: AsyncSession,
+    ) -> None:
+        """A view that forgot to ask for a user passes None."""
+        nobody = cast("Any", None)
+        for change in (
+            partial(service.add_member, agency, "eve"),
+            partial(service.remove_member, agency, "bob"),
+            partial(service.add_owner, agency, "eve"),
+            partial(service.remove_owner, agency, "ann"),
+            partial(service.grant, P1, "eve", "viewer"),
+            partial(service.grant, organization(agency), "eve", "viewer"),
+            partial(service.revoke, organization(agency), "bob", "editor"),
+            partial(service.delete, agency),
+            partial(service.require_power_to_invite, Invited(agency, as_member=True)),
+        ):
+            with pytest.raises(TypeError, match="or APPLICATION"):
+                await change(actor_id=nobody)
+
+        assert await members_of(service, agency) == {"ann", "bob"}
+        assert await service.owners(agency) == {"ann"}
+        assert await roles_held(session, "eve") == {("organization", ids["other"])}
+
+    async def test_the_application_is_refused_nothing(
+        self, service: OrganizationService[Any, Any], agency: str
+    ) -> None:
+        added = await service.add_member(
+            agency, "eve", actor_id=APPLICATION, roles=["editor"]
+        )
+        await service.add_owner(agency, "bob", actor_id=APPLICATION)
+        await service.remove_owner(agency, "ann", actor_id=APPLICATION)
+
+        assert added.added_by is None
+        assert await service.owners(agency) == {"bob"}
+
     async def test_nobody_gives_more_than_they_hold(
         self, service: OrganizationService[Any, Any], agency: str, session: AsyncSession
     ) -> None:
@@ -135,13 +177,13 @@ class TestAdding:
 
         await service.add_member(agency, "guest", actor_id="ann", roles=["accountant"])
 
-    @pytest.mark.parametrize("actor", ["ann", None], ids=["owner", "application"])
+    @pytest.mark.parametrize("actor", ["ann", APPLICATION], ids=str)
     @pytest.mark.parametrize("role", [OWNER_ROLE, "superuser", "admin"])
     async def test_no_system_role_is_given(
         self,
         service: OrganizationService[Any, Any],
         agency: str,
-        actor: str | None,
+        actor: Actor,
         role: str,
     ) -> None:
         for scope in (organization(agency), P1):
@@ -171,7 +213,7 @@ class TestAdding:
     async def test_an_unknown_organization(
         self, service: OrganizationService[Any, Any]
     ) -> None:
-        for actor in (None, "ann"):
+        for actor in (APPLICATION, "ann"):
             with pytest.raises(OrganizationNotFoundError):
                 await service.add_member("nothing", "bob", actor_id=actor)
             with pytest.raises(OrganizationNotFoundError):
@@ -253,7 +295,7 @@ class TestLeaving:
         application: Application,
     ) -> None:
         del access
-        await service.remove_member(agency, "bob", actor_id=None)
+        await service.remove_member(agency, "bob", actor_id=APPLICATION)
 
         assert application.asked == [{P1, P2, X1}]
 
@@ -300,9 +342,9 @@ class TestLeaving:
         console = organization_service(session, resources_in=resources_unknown)
 
         with pytest.raises(ResourcesUnknownError):
-            await console.remove_member(agency, "bob", actor_id=None)
+            await console.remove_member(agency, "bob", actor_id=APPLICATION)
         with pytest.raises(ResourcesUnknownError):
-            await console.delete(agency, actor_id=None)
+            await console.delete(agency, actor_id=APPLICATION)
         assert await members_of(console, agency) == {"ann", "bob"}
 
     async def test_without_roles_on_resources_it_needs_not_ask(
@@ -314,7 +356,7 @@ class TestLeaving:
         del service
         console = organization_service(session, resources_in=resources_unknown)
 
-        await console.remove_member(agency, "bob", actor_id=None)
+        await console.remove_member(agency, "bob", actor_id=APPLICATION)
 
         assert await roles_held(session, "bob") == set()
 
@@ -330,7 +372,7 @@ class TestLeaving:
             return [*held, P1, elsewhere]
 
         greedy = organization_service(session, resources_in=everything)
-        await greedy.remove_member(agency, "bob", actor_id=None)
+        await greedy.remove_member(agency, "bob", actor_id=APPLICATION)
 
         assert await roles_held(session, "bob") == {("organization", "elsewhere")}
         assert await roles_held(session, "guest") == {("resource", "p1")}
@@ -384,14 +426,14 @@ class TestLeaving:
         )
         assert (await session.scalars(left)).all() == []
         with pytest.raises(OrganizationNotFoundError):
-            await service.delete(agency, actor_id=None)
+            await service.delete(agency, actor_id=APPLICATION)
 
 
 class TestOwners:
     async def test_the_last_one_stays(
         self, service: OrganizationService[Any, Any], agency: str
     ) -> None:
-        for actor in ("ann", None):
+        for actor in ("ann", APPLICATION):
             with pytest.raises(LastOwnerError):
                 await service.remove_member(agency, "ann", actor_id=actor)
             with pytest.raises(LastOwnerError):
@@ -403,6 +445,29 @@ class TestOwners:
 
         assert await service.owners(agency) == {"bob"}
         assert await service.is_member(agency, "ann")
+
+    @pytest.mark.parametrize(("actor", "by"), [("ann", "ann"), (APPLICATION, None)])
+    async def test_who_made_one_is_known(
+        self,
+        service: OrganizationService[Any, Any],
+        agency: str,
+        session: AsyncSession,
+        actor: Actor,
+        by: str | None,
+    ) -> None:
+        await service.add_owner(agency, "guest", actor_id=actor)
+
+        [membership] = [
+            m for m in await service.members(agency) if m.subject_id == "guest"
+        ]
+        assert membership.added_by == by
+        assert [by] == list(
+            await session.scalars(
+                select(RoleAssignment.granted_by).where(
+                    RoleAssignment.subject_id == "guest"
+                )
+            )
+        )
 
     async def test_a_disabled_owner_isnt_one_to_stay_with(
         self, service: OrganizationService[Any, Any], agency: str, session: AsyncSession
@@ -425,7 +490,7 @@ class TestOwners:
         ann.is_active = False
         await session.commit()
 
-        await service.add_owner(agency, "guest", actor_id=None)
+        await service.add_owner(agency, "guest", actor_id=APPLICATION)
         await service.remove_member(agency, "ann", actor_id="guest")
 
         assert await service.owners(agency) == {"guest"}

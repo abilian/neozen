@@ -12,6 +12,7 @@ from litestar.testing import TestClient
 from neozen.admin import AdminConfig, create_admin_app
 from neozen.admin.services import AdminService
 from neozen.core.authz import OWNER_ROLE, Scope, organization, resource
+from neozen.core.organizations import APPLICATION
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
 
@@ -136,7 +137,7 @@ def test_the_page_shows_who_is_who(app: Litestar) -> None:
         async def more(service: AdminService) -> None:
             eve = await service.create_subject(email="eve@example.com")
             await service.organization_service.add_member(
-                agency, eve.id, actor_id=None, roles=["viewer"]
+                agency, eve.id, actor_id=APPLICATION, roles=["viewer"]
             )
             # Another organization's people aren't this one's.
             zoe = await service.create_subject(email="zoe@example.com")
@@ -238,7 +239,9 @@ def test_a_plain_admin_takes_no_role_they_couldnt_give(app: Litestar) -> None:
         agency, ann, bob = _run(client, app, _agency)
 
         async def another_owner(service: AdminService) -> None:
-            await service.organization_service.add_owner(agency, bob, actor_id=None)
+            await service.organization_service.add_owner(
+                agency, bob, actor_id=APPLICATION
+            )
 
         _run(client, app, another_owner)
         removing = client.post(f"/organizations/{agency}/members/{bob}/remove")
@@ -258,7 +261,7 @@ def test_nor_on_its_resources(db_url: str) -> None:
         async def an_editor(service: AdminService) -> str:
             created = await service.create_organization(name="Other", slug="other")
             await service.organization_service.add_member(
-                created.id, bob, actor_id=None
+                created.id, bob, actor_id=APPLICATION
             )
             await service.role_service.create_role("editor", ["project:write"])
             await service.role_service.assign_role(
@@ -306,7 +309,9 @@ def test_an_application_tells_its_console_which_resources(
         agency, ann, bob = _run(client, app, _agency)
 
         async def on_resources(service: AdminService) -> None:
-            await service.organization_service.add_member(agency, bob, actor_id=None)
+            await service.organization_service.add_member(
+                agency, bob, actor_id=APPLICATION
+            )
             for kind in ("project", "document"):
                 await service.role_service.assign_role(
                     bob, "viewer", scope=resource(kind, "1")

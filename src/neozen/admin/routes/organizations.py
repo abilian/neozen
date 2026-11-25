@@ -23,6 +23,7 @@ from neozen.admin.web import (
     render_template,
 )
 from neozen.core.authz.models import OWNER_ROLE
+from neozen.core.organizations import APPLICATION
 
 # -----------------------------------------------------------------------------
 # Organization Management
@@ -161,7 +162,9 @@ async def add_organization_member(
 
     try:
         subject = await service.subject_repo.get_one_by(email=email)
-        await service.organization_service.add_member(org_id, subject.id, actor_id=None)
+        await service.organization_service.add_member(
+            org_id, subject.id, actor_id=APPLICATION
+        )
         await commit_audited(request, service, subject_id=subject.id)
         flash(request, "Member added successfully.", "success")
     except ADMIN_ERRORS as e:
@@ -182,7 +185,7 @@ async def remove_organization_member(
             service, get_current_admin(request), org_id, subject_id
         )
         await service.organization_service.remove_member(
-            org_id, subject_id, actor_id=None
+            org_id, subject_id, actor_id=APPLICATION
         )
         await commit_audited(request, service, subject_id=subject_id)
         flash(request, "Member removed successfully.", "success")
@@ -202,7 +205,9 @@ async def add_organization_owner(
     await require_power_to_grant(service, current_admin(request), OWNER_ROLE)
     try:
         await service.get_subject(subject_id)
-        await service.organization_service.add_owner(org_id, subject_id, actor_id=None)
+        await service.organization_service.add_owner(
+            org_id, subject_id, actor_id=APPLICATION
+        )
         await commit_audited(request, service, subject_id=subject_id)
         flash(request, "Owner added successfully.", "success")
     except ADMIN_ERRORS as e:
@@ -222,7 +227,7 @@ async def remove_organization_owner(
     await require_power_to_grant(service, admin, OWNER_ROLE, to_take=True)
     try:
         await service.organization_service.remove_owner(
-            org_id, subject_id, actor_id=None
+            org_id, subject_id, actor_id=APPLICATION
         )
         await commit_audited(request, service, subject_id=subject_id)
         flash(request, "Owner removed successfully.", "success")

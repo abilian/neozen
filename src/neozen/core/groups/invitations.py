@@ -20,7 +20,13 @@ from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.groups.models import GroupRepository
 from neozen.core.groups.service import require_keeper
 from neozen.core.organizations.exceptions import OrganizationError
-from neozen.core.organizations.models import Grant, Invited
+from neozen.core.organizations.models import (
+    APPLICATION,
+    Actor,
+    Grant,
+    Invited,
+    subject_of,
+)
 from neozen.core.organizations.service import INVITE, OrganizationService
 from neozen.core.repository import DoesNotExist, ReadableRepositoryProtocol
 from neozen.core.utils import ensure_utc
@@ -279,7 +285,7 @@ class InvitationService[I: Invitation]:
         self,
         email: str,
         *,
-        invited_by: str | None = None,
+        invited_by: Actor | None = None,
         group_ids: list[str] | None = None,
         role_names: list[str] | None = None,
         message: str = "",
@@ -299,7 +305,8 @@ class InvitationService[I: Invitation]:
 
         Args:
             email: Whom it is sent to
-            invited_by: Who invites; None is the application itself
+            invited_by: Who invites: a subject's id, or `APPLICATION`, the
+                application itself. To be said for a membership or grants
             group_ids: Groups, for the application to add the subject to
             role_names: Global roles, for the application to assign
             message: A message from the inviter
@@ -313,6 +320,7 @@ class InvitationService[I: Invitation]:
             OrganizationNotFoundError: There is no such organization.
             PermissionDenied: The inviter may not give this.
             SystemRoleError: A built-in role.
+            TypeError: A membership or grants, and not who invites.
         """
         invited = Invited(organization_id, as_member, frozenset(grants))
         if organization_id is not None and not invited:
@@ -331,7 +339,7 @@ class InvitationService[I: Invitation]:
         now = datetime.now(UTC)
         content: dict[str, Any] = {
             "token_hash": token_hash,
-            "invited_by": invited_by,
+            "invited_by": None if invited_by is None else subject_of(invited_by),
             "group_ids_json": json.dumps(group_ids or []),
             "role_names_json": json.dumps(role_names or []),
             "message": message,
@@ -342,8 +350,11 @@ class InvitationService[I: Invitation]:
             return await self._create(email, content), token
 
         organizations, stored_grants = self._organizations()
+        if invited_by is None:
+            msg = "Say who invites: invited_by, a subject's id or APPLICATION"
+            raise TypeError(msg)
         await organizations.require_power_to_invite(invited, actor_id=invited_by)
-        content["by_application"] = invited_by is None
+        content["by_application"] = invited_by is APPLICATION
         pending = await self._pending_for(email, invited, invited_by)
         if pending:
             invitation = await self.repository.update_obj(pending[0], **content)
@@ -377,7 +388,7 @@ class InvitationService[I: Invitation]:
         return self.organizations, self.organizations.invitation_grants
 
     async def _pending_for(
-        self, email: str, invited: Invited, invited_by: str | None
+        self, email: str, invited: Invited, invited_by: Actor
     ) -> list[I]:
         """The pending invitations to the same thing, whatever their roles,
         that the inviter may take back."""
@@ -512,13 +523,15 @@ class InvitationService[I: Invitation]:
         if not await stored_grants.gives_something(invitation):
             return False  # the role it gave was deleted
         if invitation.by_application:
-            return await self._may_send(invited, None)
+            return await self._may_send(invited, APPLICATION)
+        if invitation.invited_by is None:
+            return False  # their account was deleted
         inviter = await self._subject(invitation.invited_by)
         if inviter is None or not inviter.is_active:
             return False
         return await self._may_send(invited, invitation.invited_by)
 
-    async def _may_send(self, invited: Invited, actor_id: str | None) -> bool:
+    async def _may_send(self, invited: Invited, actor_id: Actor) -> bool:
         organizations, _ = self._organizations()
         try:
             await organizations.require_power_to_invite(invited, actor_id=actor_id)
@@ -526,12 +539,10 @@ class InvitationService[I: Invitation]:
             return False
         return True
 
-    async def _subject(self, subject_id: str | None) -> Any:
+    async def _subject(self, subject_id: str) -> Any:
         if self.subjects is None:
             msg = "accept() needs InvitationService(subjects=...)"
             raise ValueError(msg)
-        if subject_id is None:
-            return None
         try:
             return await self.subjects.get_one_by(id=subject_id)
         except DoesNotExist:
@@ -558,15 +569,15 @@ class InvitationService[I: Invitation]:
             raise InvitationAlreadyUsedError(msg)
 
     async def revoke_invitation(
-        self, invitation_id: str, *, actor_id: str | None = None
+        self, invitation_id: str, *, actor_id: Actor = APPLICATION
     ) -> None:
         """Revoke a pending invitation by its ID.
 
         Args:
             invitation_id: The invitation
-            actor_id: Who asks: whoever may send it may take it back. None is
-                the application itself, which is refused nothing: **an id that
-                comes from a form may be another organization's**
+            actor_id: Who asks: whoever may send it may take it back. The
+                application itself is refused nothing: **an id that comes from
+                a form may be another organization's**
 
         Raises:
             InvitationError: It was renewed meanwhile: its link is another one.
@@ -574,16 +585,17 @@ class InvitationService[I: Invitation]:
             PermissionDenied: The actor may not send it. One that gives neither
                 a membership nor grants is the application's.
         """
+        actor = subject_of(actor_id)
         invitation = await self.repository.get_by_id(invitation_id)
         if invitation is None:
             msg = "Invitation not found"
             raise InvitationNotFoundError(msg)
-        if actor_id is not None:
+        if actor is not None:
             organizations, _ = self._organizations()
             invited = await self._invited(invitation)
             if not invited and invitation.organization_id is None:
-                raise PermissionDenied(INVITE, actor_id)
-            await organizations.require_power_to_invite(invited, actor_id=actor_id)
+                raise PermissionDenied(INVITE, actor)
+            await organizations.require_power_to_invite(invited, actor_id=actor)
         if await self.repository.settle(invitation, InvitationStatus.REVOKED.value):
             return
         # Settled already (accepted, say): nothing to do. But not renewed.

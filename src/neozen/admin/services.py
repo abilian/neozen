@@ -19,7 +19,7 @@ from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
-from neozen.core.organizations import ResourcesIn, resources_unknown
+from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.factories import organization_service
 from neozen.storage.sqlalchemy.functions import utc_date
@@ -1269,7 +1269,7 @@ class AdminService:
             ResourcesUnknownError: A member holds roles on resources, and only
                 the application knows which are the organization's.
         """
-        await self.organization_service.delete(org_id, actor_id=None)
+        await self.organization_service.delete(org_id, actor_id=APPLICATION)
 
     async def organization_people(self, org_id: str) -> list[OrganizationPerson]:
         """The members of an organization, then who holds a role in it without

@@ -67,7 +67,7 @@ await organizations.organizations_of(bob.id)
 await organizations.remove_member(agency.id, bob.id, actor_id=bob.id)  # Bob leaves
 ```
 
-`actor_id` is who asks, and is checked. `None` is your application itself. Who may create an organization is yours to decide: `create` checks nothing.
+`actor_id` is who asks, and is checked. Your application itself is `APPLICATION`, from `neozen.core.organizations`: no permission is asked of it. `None`, which a view that has no signed-in user passes, raises `TypeError`. Who may create an organization is yours to decide: `create` checks nothing.
 
 | To | One needs |
 |---|---|
@@ -167,7 +167,7 @@ await invitations.accept(token, subject_id=subject.id)
 - **Asked again for the same thing**, the pending invitation is renewed: another link and expiry, and the roles asked now. Asked for something else, or by someone who couldn't send the pending one, it is another invitation.
 - `list_pending_for_organization(organization_id)` and `grants_of(invitation)` make a page of them; `revoke_invitation(id, actor_id=ann.id)` takes one back, for whoever may send it, and raises `InvitationError` if it was renewed meanwhile. Without `actor_id` it is your application's, and checks nothing: an id from a form may be another organization's.
 
-`invited_by=None` is your application itself, which is always allowed.
+`invited_by=APPLICATION` is your application itself, which is always allowed.
 
 ## Your Own Tenants Table
 

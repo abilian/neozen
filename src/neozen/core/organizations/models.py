@@ -5,10 +5,41 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from enum import Enum
+from typing import Final, Protocol
 
 from neozen.core.authz.models import Scope, ScopeType
 from neozen.core.repository import RepositoryProtocol
+
+
+class Application(Enum):
+    """The type of `APPLICATION`."""
+
+    ITSELF = "application"
+
+
+# Who asks, when it is the application itself and not a person. It is said so:
+# None is what a view without a signed-in user passes.
+APPLICATION: Final = Application.ITSELF
+
+type Actor = str | Application
+
+
+def subject_of(actor_id: Actor) -> str | None:
+    """The person who asks; None if it is the application.
+
+    Raises:
+        TypeError: Neither said: the id of an anonymous user, for instance.
+    """
+    if actor_id is APPLICATION:
+        return None
+    if not isinstance(actor_id, str):
+        msg = (
+            "Say who asks: a subject's id, or APPLICATION for the application "
+            f"itself, not {actor_id!r}"
+        )
+        raise TypeError(msg)
+    return actor_id
 
 
 @dataclass(frozen=True)
@@ -126,6 +157,9 @@ class ResourcesIn(Protocol):
 
 
 __all__ = [
+    "APPLICATION",
+    "Actor",
+    "Application",
     "Grant",
     "Invited",
     "Organization",
@@ -133,4 +167,5 @@ __all__ = [
     "OrganizationMembershipRepository",
     "OrganizationRepository",
     "ResourcesIn",
+    "subject_of",
 ]

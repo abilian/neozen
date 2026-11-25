@@ -34,12 +34,14 @@ from neozen.core.organizations.exceptions import (
     ResourcesUnknownError,
 )
 from neozen.core.organizations.models import (
+    Actor,
     Invited,
     Organization,
     OrganizationMembership,
     OrganizationMembershipRepository,
     OrganizationRepository,
     ResourcesIn,
+    subject_of,
 )
 from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
@@ -91,8 +93,9 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
     A membership says who belongs; roles say who may do what. Someone may
     hold a role in an organization without belonging to it, as a guest does.
 
-    `actor_id` is who asks. None is the application itself, which is refused
-    nothing but what would break an organization (its last owner leaving).
+    `actor_id` is who asks: a subject's id, or `APPLICATION`, the application
+    itself, which is refused nothing but what would break an organization (its
+    last owner leaving). None is nobody, and refused (TypeError).
 
     Every change first locks the organization, so that two can't each check
     before the other writes: two owners leaving at once, for instance.
@@ -159,7 +162,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         await self._make_owner(created.id, owner_id, granted_by=None)
         return created
 
-    async def delete(self, organization_id: str, *, actor_id: str | None) -> None:
+    async def delete(self, organization_id: str, *, actor_id: Actor) -> None:
         """Delete an organization: its memberships end, and every role in it.
 
         Roles on its resources that are held by people who don't belong to it
@@ -197,7 +200,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         organization_id: str,
         subject_id: str,
         *,
-        actor_id: str | None,
+        actor_id: Actor,
         roles: Collection[str] = (),
     ) -> M:
         """Make someone a member, with roles in the organization.
@@ -208,6 +211,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             PermissionDenied: The actor may not invite, or grants more than
                 they hold.
         """
+        actor = subject_of(actor_id)
         scope = organization(organization_id)
         await self._lock(organization_id)
         await self._require(actor_id, INVITE, [scope])
@@ -215,15 +219,15 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             await self._require_power_to_give(actor_id, role_name, [scope])
         membership = await self._membership(organization_id, subject_id)
         if membership is None:
-            membership = await self._add(organization_id, subject_id, added_by=actor_id)
+            membership = await self._add(organization_id, subject_id, added_by=actor)
         for role_name in roles:
             await self.roles.assign_role(
-                subject_id, role_name, scope=scope, granted_by=actor_id
+                subject_id, role_name, scope=scope, granted_by=actor
             )
         return membership
 
     async def remove_member(
-        self, organization_id: str, subject_id: str, *, actor_id: str | None
+        self, organization_id: str, subject_id: str, *, actor_id: Actor
     ) -> None:
         """End someone's membership: oneself's, or another's.
 
@@ -237,7 +241,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
                 removes an owner.
         """
         await self._lock(organization_id)
-        if actor_id is not None and actor_id != subject_id:
+        if subject_of(actor_id) not in {None, subject_id}:
             await self._require(actor_id, REMOVE, [organization(organization_id)])
             if subject_id in await self.owners(organization_id):
                 await self._require_owner(organization_id, actor_id)
@@ -266,17 +270,18 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         )
 
     async def add_owner(
-        self, organization_id: str, subject_id: str, *, actor_id: str | None
+        self, organization_id: str, subject_id: str, *, actor_id: Actor
     ) -> None:
         """Make someone an owner, and a member if they weren't."""
+        actor = subject_of(actor_id)
         await self._lock(organization_id)
         await self._require_owner(organization_id, actor_id)
         if await self._membership(organization_id, subject_id) is None:
-            await self._add(organization_id, subject_id, added_by=actor_id)
-        await self._make_owner(organization_id, subject_id, granted_by=actor_id)
+            await self._add(organization_id, subject_id, added_by=actor)
+        await self._make_owner(organization_id, subject_id, granted_by=actor)
 
     async def remove_owner(
-        self, organization_id: str, subject_id: str, *, actor_id: str | None
+        self, organization_id: str, subject_id: str, *, actor_id: Actor
     ) -> None:
         """Make an owner a member like others.
 
@@ -305,7 +310,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         subject_id: str,
         role_name: str,
         *,
-        actor_id: str | None,
+        actor_id: Actor,
         within: Collection[Scope] = (),
     ) -> None:
         """Give someone a role in an organization, or on a resource.
@@ -330,7 +335,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         )
         await self._require_power_to_give(actor_id, role_name, place)
         await self.roles.assign_role(
-            subject_id, role_name, scope=scope, granted_by=actor_id
+            subject_id, role_name, scope=scope, granted_by=subject_of(actor_id)
         )
 
     async def revoke(
@@ -339,7 +344,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         subject_id: str,
         role_name: str,
         *,
-        actor_id: str | None,
+        actor_id: Actor,
         within: Collection[Scope] = (),
     ) -> None:
         """Take a role from someone in an organization, or on a resource.
@@ -379,7 +384,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
     # ----- Invitations -----
 
     async def require_power_to_invite(
-        self, invited: Invited, *, actor_id: str | None
+        self, invited: Invited, *, actor_id: Actor
     ) -> None:
         """Refuse an invitation that gives what the actor couldn't.
 
@@ -442,23 +447,22 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         return list(place)
 
     async def _require(
-        self, actor_id: str | None, permission: str, scopes: Collection[Scope]
+        self, actor_id: Actor, permission: str, scopes: Collection[Scope]
     ) -> None:
-        if actor_id is not None:
+        if (actor := subject_of(actor_id)) is not None:
             await self.authorization.require_permission(
-                actor_id, permission, scopes=scopes
+                actor, permission, scopes=scopes
             )
 
-    async def _require_owner(self, organization_id: str, actor_id: str | None) -> None:
-        if actor_id is not None and actor_id not in await self.owners(organization_id):
-            raise PermissionDenied(
-                OWNER_ROLE, actor_id, "organization", organization_id
-            )
+    async def _require_owner(self, organization_id: str, actor_id: Actor) -> None:
+        actor = subject_of(actor_id)
+        if actor is not None and actor not in await self.owners(organization_id):
+            raise PermissionDenied(OWNER_ROLE, actor, "organization", organization_id)
         # Owners hold it; a policy may deny it.
         await self._require(actor_id, OWN, [organization(organization_id)])
 
     async def _require_power_to_give(
-        self, actor_id: str | None, role_name: str, scopes: Collection[Scope]
+        self, actor_id: Actor, role_name: str, scopes: Collection[Scope]
     ) -> None:
         """What one holds until a date isn't theirs to give: it would be given
         without an end, to oneself for instance."""
@@ -466,7 +470,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
 
     async def _require_power_over(
         self,
-        actor_id: str | None,
+        actor_id: Actor,
         role_name: str,
         scopes: Collection[Scope],
         *,
@@ -476,21 +480,20 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         role = await self.roles.get_role(role_name)
         if role.is_system:
             raise SystemRoleError(role_name, "grant")
-        if actor_id is None:
+        actor = subject_of(actor_id)
+        if actor is None:
             return
         for scope in scopes:
-            if _is_organization(scope) and actor_id in await self.owners(scope.id):
+            if _is_organization(scope) and actor in await self.owners(scope.id):
                 return
         held = [
             Permission.parse(permission)
-            for mine in await self.roles.roles_applying(
-                actor_id, scopes, lasting=lasting
-            )
+            for mine in await self.roles.roles_applying(actor, scopes, lasting=lasting)
             for permission in mine.permissions
         ]
         wanted = map(Permission.parse, role.get_permissions_list())
         if (missing := first_not_held(wanted, held)) is not None:
-            raise PermissionDenied(str(missing), actor_id)
+            raise PermissionDenied(str(missing), actor)
 
     async def _keep_an_owner(self, organization_id: str, leaving: str) -> None:
         active = await self.membership_repository.active_members(organization_id)

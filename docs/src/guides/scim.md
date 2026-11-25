@@ -7,6 +7,8 @@ NeoZen implements [SCIM 2.0][scim] (System for Cross-domain Identity Management)
 !!! note "Experimental"
     NeoZen provides framework-neutral handlers: no framework adapter mounts them; route them in your app, as below. `neozen serve` mounts the Users and Groups endpoints on its own tables ([below](#in-neozen-serve)).
 
+    Groups follow what Entra ID and Okta document, and haven't been tried with either yet: try your directory's on a test instance first.
+
 ## Quick Start
 
 On NeoZen's SQL storage, `SCIMSubjectAdapter` (`neozen.storage.sqlalchemy.scim`) is the user adapter: SCIM users are subjects ([mapping](#in-neozen-serve)). If your console opens to another role than `admin`, pass it as `require_role`. If your application keeps a record of its own for each person, add it in the same transaction:
