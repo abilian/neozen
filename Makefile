@@ -7,9 +7,20 @@ check: lint
 lint:
 	uv run ruff check
 	uv run ruff format --check
+	@make typecheck
+	# @make typecheck-tests
+
+typecheck:
 	uv run ty check src
 	uv run pyrefly check src
+	uv run zuban check src
 	uv run mypy src
+
+typecheck-tests:
+	uv run ty check tests
+	uv run pyrefly check tests
+	uv run zuban check tests
+	uv run mypy tests
 
 format:
 	uv run ruff format
@@ -17,7 +28,7 @@ format:
 	uv run ruff format
 
 test:
-	uv run pytest
+	uv run pytest -q
 
 ## Rebuild the admin console's scripts and styles (src/neozen/admin/static),
 ## after changing a template's classes or a script; commit the result.
