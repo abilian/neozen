@@ -35,10 +35,7 @@ from neozen.core.authz.models import Role
 role = Role(
     id="role_editor",
     name="editor",
-    permissions=frozenset([
-        Permission.parse("document:read"),
-        Permission.parse("document:write"),
-    ]),
+    permissions=frozenset(["document:read", "document:write"]),
 )
 ```
 
@@ -47,7 +44,7 @@ role = Role(
 | `id` | str | Unique identifier |
 | `name` | str | Role name |
 | `description` | str | Human-readable description |
-| `permissions` | frozenset[Permission] | Granted permissions |
+| `permissions` | frozenset[str] | Granted permissions |
 | `is_system` | bool | System role (cannot be deleted) |
 
 ### Built-in Roles
@@ -56,7 +53,8 @@ role = Role(
 |------|-------------|
 | `superuser` | `*:*` |
 | `admin` | `user:*`, `role:*`, `client:*` |
-| `user` | `user:read:own`, `user:write:own`, `session:*:own` |
+| `user` | `user:read:own`, `user:update:own` |
+| `organization:owner` | `organization:*`, `member:*`, `access:*`, and what your application adds |
 
 ## RoleAssignment
 
@@ -94,7 +92,43 @@ assignment = RoleAssignment(
 | `TEAM` | Scoped to a team |
 | `RESOURCE` | Scoped to a specific resource |
 
+## Scope
+
+Where a role applies, when it isn't everywhere ([guide](../guides/authorization.md#scopes)).
+
+```python
+from neozen.core.authz import organization, resource
+
+organization(agency.id)
+resource("project", str(project.id))
+```
+
+Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
+
+## RoleService
+
+`role_service(session)`, from `neozen.storage.sqlalchemy`, builds one on your session: commit when the request succeeds.
+
+| Method | Description |
+|--------|-------------|
+| `create_role(name, permissions)` | Create a role |
+| `assign_role(subject_id, role_name, *, scope, expires_at, granted_by)` | Give a role, everywhere without a scope; renews one already held there |
+| `revoke_role(subject_id, role_name, *, scope)` | Take it back |
+| `roles_applying(subject_id, scopes)` | The subject's global roles, and those in any of the scopes |
+| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles give a permission: `everywhere`, `organizations`, `resources` |
+| `ensure_builtin_roles(*, owner_permissions)` | Create the built-in roles that are missing, and add to the permissions of `organization:owner` |
+
+## AuthorizationService
+
+| Method | Description |
+|--------|-------------|
+| `has_permission(subject_id, permission, *, scopes, resource)` | A policy decides first, if one allows or denies. Otherwise, whether the subject's global roles, or those in any of the scopes, give the permission |
+| `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied` |
+
 ## RoleServiceFactory
+
+Global roles, each call in a session of its own.
+
 
 ```python
 from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles

@@ -103,9 +103,9 @@ style: |
 # Everything after <em>"who are you?"</em>
 
 <div class="grid three">
-<div class="card"><h3>Sign in</h3><p>Passwords, magic links, passkeys, TOTP and email codes. Google and GitHub sign-in.</p></div>
+<div class="card"><h3>Sign in</h3><p>Passwords, magic links, passkeys, TOTP and email codes. Google, GitHub, or an OpenID Connect provider (experimental).</p></div>
 <div class="card"><h3>Sessions</h3><p>Hashed tokens with a sliding expiry, revoked one at a time or all at once.</p></div>
-<div class="card"><h3>Permissions</h3><p>Roles, permissions and policies. Groups, and invitations by email.</p></div>
+<div class="card"><h3>Permissions</h3><p>Roles, permissions and policies. Organizations, groups, and invitations by email.</p></div>
 <div class="card"><h3>Single sign-on</h3><p>An OAuth 2.1 server and an OpenID Connect provider for your other apps.</p></div>
 <div class="card"><h3>Provisioning</h3><p>SCIM 2.0 for users and groups (experimental). LDAP and Active Directory as a read-only user store.</p></div>
 <div class="card"><h3>Administration</h3><p>A web console for users, roles and sessions, with an audit log of its actions. CSV import and export.</p></div>
@@ -135,7 +135,7 @@ style: |
 <div>
 <ul class="ticks">
 <li>An admin console, ready on first boot</li>
-<li>OpenID Connect and SCIM for your other apps: in 0.11</li>
+<li>OpenID Connect and SCIM for your other apps (experimental)</li>
 <li>PostgreSQL, its schema created on first start</li>
 <li>Health and readiness checks for your monitoring</li>
 <li>Docker Compose, or a Helm chart for Kubernetes</li>
@@ -167,7 +167,7 @@ style: |
 <div class="card"><h3>One setting each</h3><p>Rate limiting on sign-in and registration. Account lockout after failed attempts. An audit log of the admin console's actions.</p></div>
 </div>
 
-<p style="margin-top: 34px; font-size: 22px; color: var(--muted);">Tested by more than 1,600 tests, type-checked by mypy, ty and pyrefly.</p>
+<p style="margin-top: 34px; font-size: 22px; color: var(--muted);">Tested by more than 2,700 tests, type-checked by mypy, ty and pyrefly.</p>
 
 ---
 
@@ -180,4 +180,4 @@ style: |
 <div class="card"><h3>Self-Hosted Quickstart</h3><p>NeoZen as an identity provider, with Docker Compose.<br><br><code>docker compose up -d</code></p></div>
 </div>
 
-<p style="margin-top: 34px; font-size: 22px;"><strong>neozen.lab.abilian.com</strong> · Apache 2.0, no paid tier · 0.9 is the first public release.</p>
+<p style="margin-top: 34px; font-size: 22px;"><strong>neozen.lab.abilian.com</strong> · Apache 2.0, no paid tier.</p>

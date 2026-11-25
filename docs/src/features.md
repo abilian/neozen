@@ -10,6 +10,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 - **Email OTP**: one-time codes sent by email ([guide](guides/email-otp.md))
 - **WebAuthn / passkeys**: platform and roaming authenticators
 - **Social login**: Google and GitHub, through the OAuth client ([reference](reference/oauth-client.md))
+- **Sign-in through an OpenID Connect provider** (experimental): discovery, and ID tokens verified against the provider's keys ([reference](reference/oauth-client.md))
 - **Identifiers**: email, username or phone number
 
 ## Sessions
@@ -19,7 +20,7 @@ What each feature lacks, if anything, is on the [Status](status.md) page.
 
 ## Authorization
 
-- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](guides/authorization.md)). Roles the admin console assigns to a group are not checked yet
+- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user: roles apply everywhere, in an organization or on one of your resources, and one call lists where someone has a permission ([guide](guides/authorization.md)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
 - **Organizations**: members, owners, roles in an organization or on your resources, invitations to it, and one way for a membership to end ([guide](guides/organizations.md))
 - **Groups and invitations**: groups kept by administrators, by a directory or by rules of your own, the ids a subject acts as for your access control lists, and invitations sent by email ([guide](guides/groups.md))

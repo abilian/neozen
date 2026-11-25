@@ -9,7 +9,7 @@ icon: lucide/shield-check
 **NeoZen** (Auth**N** + Auth**Z**) is an open-source authentication and authorization toolkit for Python. Embed it in your Flask, Litestar or Starlette app, or run it as a self-hosted service with an admin console.
 
 !!! warning "Development Status"
-    NeoZen is preparing its first public release, 0.9. Its APIs can still change before 1.0. Some features are experimental or only sketched: see [Status](status.md).
+    NeoZen is 0.x: its APIs can still change before 1.0. Some features are experimental or only sketched: see [Status](status.md).
 
 ## In six slides
 

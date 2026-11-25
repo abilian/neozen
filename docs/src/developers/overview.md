@@ -19,21 +19,28 @@ src/neozen/
 │   ├── identifiers/        # Email, Username, Phone
 │   ├── session/            # Session management
 │   ├── authz/              # RBAC, permissions, policies
+│   ├── organizations/      # Members, owners, roles in organizations
+│   ├── groups/             # Groups, invitations
 │   ├── oauth/              # OAuth 2.1 server
-│   ├── oauth_client/       # Social login (Google, GitHub)
+│   ├── oidc/               # OpenID Connect provider
+│   ├── oauth_client/       # Social login, OpenID Connect providers
+│   ├── scim/               # SCIM 2.0 resources and services
 │   ├── email/              # Email sender protocol + implementations
 │   ├── security/           # Rate limiting, account lockout
 │   ├── audit/              # Audit types (only the admin console records)
 │   ├── recovery/           # Password reset
 │   ├── verification/       # Email verification
 │   └── crypto.py           # Token generation, HMAC hashing
+├── web/                    # Framework-neutral OAuth, OIDC and SCIM endpoints
 ├── storage/
-│   └── sqlalchemy/         # SQLAlchemy repositories + models
+│   ├── sqlalchemy/         # SQLAlchemy repositories, models, migrations
+│   └── ldap/               # Read-only LDAP / Active Directory
 ├── ext/
 │   ├── flask/              # Flask extension
 │   ├── starlette/          # Starlette middleware
 │   └── litestar/           # Litestar plugin
 ├── admin/                  # Admin console (services + UI)
+├── serve/                  # `neozen serve`: console, OIDC provider, SCIM
 └── cli/                    # Command-line interface
 ```
 
@@ -102,6 +109,10 @@ All tokens follow a GitHub-inspired format:
 | `nz_pr_` | Password reset |
 | `nz_at_` | OAuth access token |
 | `nz_rt_` | OAuth refresh token |
+| `nz_ac_` | OAuth authorization code |
+| `nz_ec_` | Email change |
+| `nz_inv_` | Invitation |
+| `nz_rk_` | Recovery key |
 
 Only the HMAC-SHA256 hash is stored in the database.
 

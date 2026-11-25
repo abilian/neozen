@@ -6,55 +6,77 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
-**Upgrading**: run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`): it adds `managed_by` and `external_id` to `groups`, `resource_type` to `role_assignments`, an index that makes a role held once in a scope, the tables `organization_memberships` and `invitation_grants`, and three columns on `invitations`. Assignments stored twice are merged first, keeping the one that lasts longest. On PostgreSQL it rebuilds the `scopetype` type, which locks `role_assignments` meanwhile; connections opened before may fail once, so restart the application after it. It stops, changing nothing, if a view, a partial index, a check constraint or another column of yours uses the type: drop it first, and make it again after. If your application has a table of its own named `invitations` or `organization_memberships` in the same schema, rename it first: the migrations add their columns to the first, and take the second for NeoZen's. A group model, a group repository or a SCIM group adapter of your own needs more: see Changed.
+Organizations, with members, owners, roles that apply in them, and invitations; groups that a directory keeps, over SCIM.
 
-A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=...)` or `neozen role assign --scope-id`, applies everywhere (see Fixed). Look for them: `SELECT subject_id, role_id, scope_id FROM role_assignments WHERE scope_type = 'GLOBAL' AND scope_id IS NOT NULL`. `neozen role revoke --scope-id` takes one.
+**Upgrading**:
+
+- Run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`), then restart the application. It adds `managed_by` and `external_id` to `groups`, `resource_type` to `role_assignments`, an index that makes a role held once in a scope, the tables `organization_memberships` and `invitation_grants`, and three columns on `invitations`. Assignments stored twice are merged first, keeping the one that lasts longest
+- On PostgreSQL, it rebuilds the `scopetype` type, which locks `role_assignments` meanwhile; connections opened before may fail once, hence the restart. It stops, changing nothing, if a view, a partial index, a check constraint or another column of yours uses the type: drop it first, and make it again after
+- If your application has a table of its own named `invitations` or `organization_memberships` in the same schema, rename it first: the migrations add their columns to the first, and take the second for NeoZen's
+- A role assigned with a `scope_id` and no `scope_type`, by `assign_role(scope_id=...)` or `neozen role assign --scope-id`, applies everywhere (see Fixed). Look for them: `SELECT subject_id, role_id, scope_id FROM role_assignments WHERE scope_type = 'GLOBAL' AND scope_id IS NOT NULL`. `neozen role revoke --scope-id` takes one
+- A dump from an older version that holds an assignment twice isn't restored, not even in part: restore it with that version, then upgrade
+- A model, a repository or a SCIM adapter of your own, for groups or invitations, needs more, and so does code that stores `RoleAssignment` rows itself: see Changed
 
 ### Added
+
+Organizations, and roles that apply in them:
+
+- Organizations with members and owners: `OrganizationService` in `neozen.core.organizations`, and `organization_service(session, resources_in=...)` on the SQL storage. A membership says who belongs; roles, scoped to the organization, say who may do what. It adds and removes members and owners, gives and takes roles in an organization or on a resource (`grant`, `revoke`), and deletes an organization. Nobody but an owner gives more than they hold there, nor what they hold until a date. It keeps a last active owner, and locks the organization so that two changes at once can't each miss the other
+- Who asks for a change is said (`actor_id`), and checked: a subject, or `APPLICATION` for the application itself. `None`, the id of an anonymous user, raises `TypeError`
+- Ending a membership takes the roles its holder had in the organization and on its resources, which the application names (`resources_in`, or `no_resources`), and the organization's pending invitations to their address. `revoke_in(scope)` takes every role given in a scope, for a resource that is deleted
+- The built-in role `organization:owner`, which `OrganizationService` alone gives and takes; the application adds its own permissions to it with `ensure_builtin_roles(owner_permissions=[...])`, which removes none
+- Roles scoped to an organization, or to a resource with a type: `assign_role(..., scope=organization(id))`, `scope=resource("project", id)`, and the same on `revoke_role`. `ScopeType.ORGANIZATION`, `Scope`, `organization` and `resource` are in `neozen.core.authz`; their ids are text. A role on the project 42 is none on the document 42. `superuser`, `admin` and `user` are refused in an organization. An assignment model of your own needs a `resource_type` column for roles on typed resources, and for nothing else
+- `has_permission(..., scopes=[...])` and `require_permission`: global roles count, and those in any of the scopes, read in one query on the SQL storage. `scope_type` and `scope_id` keep working for one scope
+- `RoleService.scopes_granting(subject_id, permission, resource_type=...)`: where a subject's roles give a permission, to list what it may reach. `RoleService.roles_applying(subject_id, scopes)`
+
+Invitations:
+
+- Invitations to an organization: `InvitationService.create_invitation(..., organization_id=..., as_member=..., grants=[Grant("viewer", scope)])` invites a member, or a guest with a role on a resource, and `accept(token, subject_id=...)` adds the membership and the roles, unless the account is disabled. `invitation_service(session, config, key, organizations)` on the SQL storage
+- The inviter, `invited_by`, must be allowed to give it all when they invite, and still when it is accepted; otherwise the invitation is revoked. It is `APPLICATION` for the application itself, and must be said. The subject's email must be the invitation's, and verified (`any_email=True` to accept another)
+- Asked again for the same email, organization, membership and scopes, the pending invitation is renewed, unless it gives more than the inviter may. `withdraw_in(scope)` on `OrganizationService` takes what is pending in a scope off the invitations, and so do `revoke_in` and the organization's deletion
+- `InvitationService.revoke_invitation(actor_id=...)`: refused unless the actor may send the invitation. Without it, as before, nothing is checked; `None` raises `TypeError`. It raises `InvitationError` for an invitation renewed meanwhile, whose new link would work
+- `InvitationError` and its kinds are exported by `neozen.core.groups`
+
+Groups and SCIM:
 
 - Groups kept by a directory, or by a rule of the application's: `managed_by` names the keeper, which alone changes the group. `GroupService.create_group(managed_by=..., external_id=...)`; `set_members`, which returns who came and who left; `change_members`; `managed_by=` on `update_group`, `delete_group` and `get_group_by_name`; an empty `external_id` on `update_group` removes it. Everything else, the console included, raises `ManagedGroupError`. `InvitationService(group_repository=...)` refuses invitations to such a group. Their names are unique per keeper. They have plain members, no owner, and can't be given roles yet
 - `GroupService.principals_of(subject_ids)`: the ids each subject acts as, its own and its active groups', for an application's access control lists. A disabled or unknown subject acts as nobody
 - SCIM groups on the SQL storage: `SCIMGroupAdapter(session, directory)` in `neozen.storage.sqlalchemy.scim`, which sees and changes one directory's groups
 - `neozen serve` mounts SCIM `/Groups` next to `/Users`, for the directory `scim`; discovery lists them
 - SCIM PATCH of groups: `SCIMGroupService.patch_group` and `GroupsEndpoint.patch`, with the two ways to remove a member, RFC 7644's path (`members[value eq "…"]`, Okta) and Entra ID's value. Members are added and removed one by one, so two requests at once don't undo each other. `excludedAttributes=members` is heeded on `/Groups`
-- The console names the keeper of a group
+
+Console, command line and documentation:
+
 - The console's organization page lists members, owners and guests, adds members by their email and removes them, and makes and unmakes owners; the list shows the organizations without an active owner. An admin can't make owners, remove a member or delete an organization if that gives or takes a role they couldn't grant. `AdminConfig(resources_in=...)` tells the console which resources are an organization's
-- Documentation: a guide to organizations
-- `InvitationService.revoke_invitation(actor_id=...)`: refused unless the actor may send the invitation. Without it, as before, nothing is checked; `None` raises `TypeError`. It raises `InvitationError` for an invitation renewed meanwhile, whose new link would work
-- `InvitationError` and its kinds are exported by `neozen.core.groups`
-- Roles scoped to an organization, or to a resource with a type: `assign_role(..., scope=organization(id))`, `scope=resource("project", id)`, and the same on `revoke_role`. `ScopeType.ORGANIZATION`, `Scope`, `organization` and `resource` are in `neozen.core.authz`; their ids are text. A role on the project 42 is none on the document 42. `superuser`, `admin` and `user` are refused in an organization
-- `has_permission(..., scopes=[...])` and `require_permission`: global roles count, and those in any of the scopes, read in one query on the SQL storage. `scope_type` and `scope_id` keep working for one scope
-- `RoleService.scopes_granting(subject_id, permission, resource_type=...)`: where a subject's roles give a permission, to list what it may reach. `RoleService.roles_applying(subject_id, scopes)`
-- Organizations with members and owners: `OrganizationService` in `neozen.core.organizations`, and `organization_service(session, resources_in=...)` on the SQL storage. A membership says who belongs; roles, scoped to the organization, say who may do what. Who asks is said, and checked: a subject, or `APPLICATION` for the application itself; `None`, the id of an anonymous user, raises `TypeError`. It adds and removes members and owners, gives and takes roles in an organization or on a resource (`grant`, `revoke`: nobody gives more than they hold there without an end, but an owner), and deletes an organization. It keeps a last active owner, and locks the organization so that two changes at once can't each miss the other. Ending a membership takes the roles its holder had in the organization and on its resources, which the application names (`resources_in`, or `no_resources`), and the organization's pending invitations to their address. `revoke_in(scope)` takes every role given in a scope, for a resource that is deleted
-- Invitations to an organization: `InvitationService.create_invitation(..., organization_id=..., as_member=..., grants=[Grant("viewer", scope)])` invites a member, or a guest with a role on a resource, and `accept(token, subject_id=...)` adds the membership and the roles, unless the account is disabled. The inviter, `invited_by`, must be allowed to give it all when they invite, and still when it is accepted; otherwise the invitation is revoked. It is `APPLICATION` for the application itself, and must be said. The subject's email must be the invitation's, and verified (`any_email=True` to accept another). Asked again for the same email, organization, membership and scopes, the pending invitation is renewed, unless it gives more than the inviter may. `withdraw_in(scope)` on `OrganizationService` takes what is pending in a scope off the invitations, and so do `revoke_in` and the organization's deletion. `invitation_service(session, config, key, organizations)` on the SQL storage
-- The built-in role `organization:owner`, which `OrganizationService` alone gives and takes; the application adds its own permissions to it with `ensure_builtin_roles(owner_permissions=[...])`, which removes none
+- The console names the keeper of a group
 - `neozen role assign` and `revoke` take `--scope-type organization` and `--resource-type`; `show-subject` says where each role applies
+- Documentation: a guide to organizations
 
 ### Changed
 
-- The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources, unless the console was told which are the organization's
-- `neozen.core.groups`: the `Invitation` protocol has `organization_id`, `as_member` and `by_application`, and `InvitationRepository` has `list_pending_for_organization` and `list_pending_for_subject`; its `settle` refuses an invitation renewed since it was read, and its `get_by_id` reads the row again. An invitation that gives neither a membership nor grants is made as before, and needs none of them
 - A subject has one assignment of a role in a scope, expired or not (SQLite and PostgreSQL). `assign_role` renews an expired one; an application that stores `RoleAssignment` rows itself does the same, or gets an `IntegrityError`
 - A role named `organization:owner` can't be created, and `ensure_builtin_roles` raises `SystemRoleError` if one of yours has the name: rename it first
-- New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
-- `neozen.core.groups`: the `Group` protocol has `managed_by` and `external_id`, which `GroupService.create_group` always gives; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
-- The console: what a plain admin holds until a date, they may take from others and no longer grant, as the console grants without an end
+- `neozen.core.groups`, groups: the `Group` protocol has `managed_by` and `external_id`, which `GroupService.create_group` always gives; `GroupRepository.get_by_name` takes `managed_by`; `GroupMembershipRepository` has `change_members`, `set_members` and `active_groups`. Models and repositories of your own add them
+- `neozen.core.groups`, invitations: the `Invitation` protocol has `organization_id`, `as_member` and `by_application`, and `InvitationRepository` has `list_pending_for_organization` and `list_pending_for_subject`; its `settle` refuses an invitation renewed since it was read, and its `get_by_id` reads the row again. An invitation that gives neither a membership nor grants is made as before, and needs none of them
 - `neozen.core.scim.GroupAdapter`: `get` and `list_all` take `members=`, and it has `patch`. An adapter of your own adds them
-- `InvitationService.list_pending`, `list_pending_for_email` and `list_pending_for_organization` leave the expired ones out. They are marked so when their link is opened, as before; the repositories still list them
-- The console no longer shows an organization as active or inactive, nor changes it: nothing read it, and an inactive organization's members kept their access. `AdminService.update_organization` loses `is_active`. The column stays, for an application that reads it
+- New groups made by `GroupService` have UUIDs as ids, as the console's and SCIM's do; they were `grp_…`
 - `GroupService.remove_member` and `change_role` raise `GroupNotFoundError` for an unknown group; they raised `NotAMemberError`
+- `InvitationService.list_pending`, `list_pending_for_email` and `list_pending_for_organization` leave the expired ones out. They are marked so when their link is opened, as before; the repositories still list them
+- The console's deletion of an organization ends its memberships and every role in it. It is refused while a member holds roles on resources, unless the console was told which are the organization's
+- The console: what a plain admin holds until a date, they may take from others and no longer grant, as the console grants without an end
+- The console no longer shows an organization as active or inactive, nor changes it: nothing read it, and an inactive organization's members kept their access. `AdminService.update_organization` loses `is_active`. The column stays, for an application that reads it
 
 ### Fixed
 
 - **Security**: `assign_role` with a `scope_id` and no `scope_type`, and `neozen role assign --scope-id` without `--scope-type`, gave the role everywhere. They are refused
+- Upgrading a 0.9 database on SQLite, where the connection checks foreign keys (a host's, with `run_neozen_migrations`, or NeoZen's own at startup on a database without a revision), lost the members of the groups and the roles given to groups, or stopped on `oauth_clients`: two migrations made a table again. They add their columns in place. `neozen db upgrade` wasn't concerned. A database already upgraded isn't repaired: compare its `group_memberships` and `group_role_assignments` with a backup
 - `neozen serve` and the console wrote a session file for each request without a cookie, signed in or not, and removed them at startup only
+- Two calls of `assign_role` at once, for the same role and scope, could store it twice: the second now renews the first (SQLite and PostgreSQL)
+- On SQLite, an expiry given to `assign_role` in another time zone than UTC was stored as if it were UTC
+- Console and `import_subjects`: on SQLite, the rows of an import were committed one by one, even in a transaction rolled back after
 - SCIM: what is malformed answers 400 instead of 500: a PATCH whose body isn't an object, whose `schemas` isn't a list or whose `path` isn't a string; a string attribute (`externalId`, a member's `value`, `password`) that isn't one, or that no database stores; a multi-valued attribute that isn't a list; a filter through a string attribute, or on a number of thousands of digits; a body nested too deeply
 - SCIM: in a PATCH, an attribute named in another case was ignored (RFC 7643 §2.1: it doesn't count); filters on `id` and `externalId` ignored the case, which counts; a null multi-valued attribute or `active` was refused, instead of being none. `neozen serve` answers a creation with its `Location`, and `SCIMSubjectAdapter` gives `meta.created` and `meta.lastModified`, which were the time of the request
-- Console and `import_subjects`: on SQLite, the rows of an import were committed one by one, even in a transaction rolled back after
-- On SQLite, an expiry given to `assign_role` in another time zone than UTC was stored as if it were UTC
-- Two calls of `assign_role` at once, for the same role and scope, could store it twice: the second now renews the first (SQLite and PostgreSQL)
-- Upgrading a 0.9 database on SQLite, where the connection checks foreign keys (a host's, with `run_neozen_migrations`, or NeoZen's own at startup on a database without a revision), lost the members of the groups and the roles given to groups, or stopped on `oauth_clients`: two migrations made a table again. They add their columns in place. `neozen db upgrade` wasn't concerned. A database already upgraded isn't repaired: compare its `group_memberships` and `group_role_assignments` with a backup
-- `docs/src/guides/groups.md` called `remove_member` without its `actor_id`
+- Documentation: the authorization guide and reference built a `Role` from `Permission` objects, which fails when it is checked (a role's permissions are strings), and the reference and the cheat sheet listed other permissions than those of the built-in role `user`; the groups guide called `remove_member` without its `actor_id`
 
 ## [0.12.0] - 2026-11-24
 

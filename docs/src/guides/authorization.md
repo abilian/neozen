@@ -30,26 +30,23 @@ from neozen.core.authz.models import Role
 admin_role = Role(
     id="role_admin",
     name="admin",
-    permissions=frozenset([
-        Permission.parse("user:read"),
-        Permission.parse("user:write"),
-        Permission.parse("role:manage"),
-    ]),
+    permissions=frozenset(["user:read", "user:write", "role:manage"]),
     is_system=True,
 )
 
-assert admin_role.has_permission(Permission.parse("user:read"))
+assert admin_role.has_permission("user:read")
 ```
 
 ### Built-in Roles
 
-NeoZen provides three system roles:
+NeoZen provides four system roles:
 
 | Role | Permissions | Description |
 |------|-------------|-------------|
 | `superuser` | `*:*` | Full access to everything |
 | `admin` | `user:*`, `role:*`, `client:*` | Manage users, roles, OAuth clients |
 | `user` | `user:read:own`, `user:update:own` | Basic authenticated user |
+| `organization:owner` | `organization:*`, `member:*`, `access:*`, and what your application adds | Owner of an [organization](organizations.md), given and taken by `OrganizationService` alone |
 
 ### Role Assignments
 

@@ -149,7 +149,25 @@ Permission.parse("document:write:own")
 Permission.parse("*:*")  # superuser
 ```
 
-**Built-in roles**: `superuser` (`*:*`), `admin` (`user:*`, `role:*`, `client:*`), `user` (`*:*:own`)
+**Built-in roles**: `superuser` (`*:*`), `admin` (`user:*`, `role:*`, `client:*`), `user` (`user:read:own`, `user:update:own`), `organization:owner` (an organization's)
+
+```python
+from neozen.core.authz import organization, resource
+from neozen.storage.sqlalchemy import organization_service
+
+organizations = organization_service(session, resources_in=resources_in)
+agency = await organizations.create("Agency", "agency", owner_id=ann.id)
+await organizations.add_member(agency.id, bob.id, actor_id=ann.id, roles=["editor"])
+
+# A role in an organization, or on a resource
+allowed = await organizations.authorization.has_permission(
+    bob.id,
+    "project:write",
+    scopes=[resource("project", str(project.id)), organization(agency.id)],
+)
+```
+
+See [Organizations](organizations.md) for `resources_in`, guests and invitations.
 
 ## Flask Integration
 
@@ -363,6 +381,8 @@ change = await service.confirm_change(token)  # or EmailTakenError, expired, use
 | `nz_ml_` | Magic link |
 | `nz_pr_` | Password reset |
 | `nz_at_` / `nz_rt_` / `nz_ac_` | OAuth tokens |
+| `nz_inv_` | Invitation |
+| `nz_rk_` | Recovery key |
 
 ## Email OTP
 

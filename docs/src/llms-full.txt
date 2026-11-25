@@ -15,7 +15,7 @@ Source: https://neozen.lab.abilian.com/
 **NeoZen** (Auth**N** + Auth**Z**) is an open-source authentication and authorization toolkit for Python. Embed it in your Flask, Litestar or Starlette app, or run it as a self-hosted service with an admin console.
 
 !!! warning "Development Status"
-    NeoZen is preparing its first public release, 0.9. Its APIs can still change before 1.0. Some features are experimental or only sketched: see [Status](https://neozen.lab.abilian.com/status/).
+    NeoZen is 0.x: its APIs can still change before 1.0. Some features are experimental or only sketched: see [Status](https://neozen.lab.abilian.com/status/).
 
 ## In six slides
 
@@ -127,6 +127,7 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 - **Email OTP**: one-time codes sent by email ([guide](https://neozen.lab.abilian.com/guides/email-otp/))
 - **WebAuthn / passkeys**: platform and roaming authenticators
 - **Social login**: Google and GitHub, through the OAuth client ([reference](https://neozen.lab.abilian.com/reference/oauth-client/))
+- **Sign-in through an OpenID Connect provider** (experimental): discovery, and ID tokens verified against the provider's keys ([reference](https://neozen.lab.abilian.com/reference/oauth-client/))
 - **Identifiers**: email, username or phone number
 
 ## Sessions
@@ -136,7 +137,7 @@ What each feature lacks, if anything, is on the [Status](https://neozen.lab.abil
 
 ## Authorization
 
-- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user ([guide](https://neozen.lab.abilian.com/guides/authorization/)). Roles the admin console assigns to a group are not checked yet
+- **Roles and permissions** (RBAC), with built-in roles and roles given to the first user: roles apply everywhere, in an organization or on one of your resources, and one call lists where someone has a permission ([guide](https://neozen.lab.abilian.com/guides/authorization/)). Roles the admin console assigns to a group are not checked yet
 - **Policy-based checks** for rules that roles cannot express
 - **Organizations**: members, owners, roles in an organization or on your resources, invitations to it, and one way for a membership to end ([guide](https://neozen.lab.abilian.com/guides/organizations/))
 - **Groups and invitations**: groups kept by administrators, by a directory or by rules of your own, the ids a subject acts as for your access control lists, and invitations sent by email ([guide](https://neozen.lab.abilian.com/guides/groups/))
@@ -962,7 +963,25 @@ Permission.parse("document:write:own")
 Permission.parse("*:*")  # superuser
 ```
 
-**Built-in roles**: `superuser` (`*:*`), `admin` (`user:*`, `role:*`, `client:*`), `user` (`*:*:own`)
+**Built-in roles**: `superuser` (`*:*`), `admin` (`user:*`, `role:*`, `client:*`), `user` (`user:read:own`, `user:update:own`), `organization:owner` (an organization's)
+
+```python
+from neozen.core.authz import organization, resource
+from neozen.storage.sqlalchemy import organization_service
+
+organizations = organization_service(session, resources_in=resources_in)
+agency = await organizations.create("Agency", "agency", owner_id=ann.id)
+await organizations.add_member(agency.id, bob.id, actor_id=ann.id, roles=["editor"])
+
+# A role in an organization, or on a resource
+allowed = await organizations.authorization.has_permission(
+    bob.id,
+    "project:write",
+    scopes=[resource("project", str(project.id)), organization(agency.id)],
+)
+```
+
+See [Organizations](https://neozen.lab.abilian.com/guides/organizations/) for `resources_in`, guests and invitations.
 
 ## Flask Integration
 
@@ -1176,6 +1195,8 @@ change = await service.confirm_change(token)  # or EmailTakenError, expired, use
 | `nz_ml_` | Magic link |
 | `nz_pr_` | Password reset |
 | `nz_at_` / `nz_rt_` / `nz_ac_` | OAuth tokens |
+| `nz_inv_` | Invitation |
+| `nz_rk_` | Recovery key |
 
 ## Email OTP
 
@@ -2961,26 +2982,23 @@ from neozen.core.authz.models import Role
 admin_role = Role(
     id="role_admin",
     name="admin",
-    permissions=frozenset([
-        Permission.parse("user:read"),
-        Permission.parse("user:write"),
-        Permission.parse("role:manage"),
-    ]),
+    permissions=frozenset(["user:read", "user:write", "role:manage"]),
     is_system=True,
 )
 
-assert admin_role.has_permission(Permission.parse("user:read"))
+assert admin_role.has_permission("user:read")
 ```
 
 ### Built-in Roles
 
-NeoZen provides three system roles:
+NeoZen provides four system roles:
 
 | Role | Permissions | Description |
 |------|-------------|-------------|
 | `superuser` | `*:*` | Full access to everything |
 | `admin` | `user:*`, `role:*`, `client:*` | Manage users, roles, OAuth clients |
 | `user` | `user:read:own`, `user:update:own` | Basic authenticated user |
+| `organization:owner` | `organization:*`, `member:*`, `access:*`, and what your application adds | Owner of an [organization](https://neozen.lab.abilian.com/guides/organizations/), given and taken by `OrganizationService` alone |
 
 ### Role Assignments
 
@@ -4231,21 +4249,28 @@ src/neozen/
 │   ├── identifiers/        # Email, Username, Phone
 │   ├── session/            # Session management
 │   ├── authz/              # RBAC, permissions, policies
+│   ├── organizations/      # Members, owners, roles in organizations
+│   ├── groups/             # Groups, invitations
 │   ├── oauth/              # OAuth 2.1 server
-│   ├── oauth_client/       # Social login (Google, GitHub)
+│   ├── oidc/               # OpenID Connect provider
+│   ├── oauth_client/       # Social login, OpenID Connect providers
+│   ├── scim/               # SCIM 2.0 resources and services
 │   ├── email/              # Email sender protocol + implementations
 │   ├── security/           # Rate limiting, account lockout
 │   ├── audit/              # Audit types (only the admin console records)
 │   ├── recovery/           # Password reset
 │   ├── verification/       # Email verification
 │   └── crypto.py           # Token generation, HMAC hashing
+├── web/                    # Framework-neutral OAuth, OIDC and SCIM endpoints
 ├── storage/
-│   └── sqlalchemy/         # SQLAlchemy repositories + models
+│   ├── sqlalchemy/         # SQLAlchemy repositories, models, migrations
+│   └── ldap/               # Read-only LDAP / Active Directory
 ├── ext/
 │   ├── flask/              # Flask extension
 │   ├── starlette/          # Starlette middleware
 │   └── litestar/           # Litestar plugin
 ├── admin/                  # Admin console (services + UI)
+├── serve/                  # `neozen serve`: console, OIDC provider, SCIM
 └── cli/                    # Command-line interface
 ```
 
@@ -4314,6 +4339,10 @@ All tokens follow a GitHub-inspired format:
 | `nz_pr_` | Password reset |
 | `nz_at_` | OAuth access token |
 | `nz_rt_` | OAuth refresh token |
+| `nz_ac_` | OAuth authorization code |
+| `nz_ec_` | Email change |
+| `nz_inv_` | Invitation |
+| `nz_rk_` | Recovery key |
 
 Only the HMAC-SHA256 hash is stored in the database.
 
@@ -5079,10 +5108,7 @@ from neozen.core.authz.models import Role
 role = Role(
     id="role_editor",
     name="editor",
-    permissions=frozenset([
-        Permission.parse("document:read"),
-        Permission.parse("document:write"),
-    ]),
+    permissions=frozenset(["document:read", "document:write"]),
 )
 ```
 
@@ -5091,7 +5117,7 @@ role = Role(
 | `id` | str | Unique identifier |
 | `name` | str | Role name |
 | `description` | str | Human-readable description |
-| `permissions` | frozenset[Permission] | Granted permissions |
+| `permissions` | frozenset[str] | Granted permissions |
 | `is_system` | bool | System role (cannot be deleted) |
 
 ### Built-in Roles
@@ -5100,7 +5126,8 @@ role = Role(
 |------|-------------|
 | `superuser` | `*:*` |
 | `admin` | `user:*`, `role:*`, `client:*` |
-| `user` | `user:read:own`, `user:write:own`, `session:*:own` |
+| `user` | `user:read:own`, `user:update:own` |
+| `organization:owner` | `organization:*`, `member:*`, `access:*`, and what your application adds |
 
 ## RoleAssignment
 
@@ -5138,7 +5165,43 @@ assignment = RoleAssignment(
 | `TEAM` | Scoped to a team |
 | `RESOURCE` | Scoped to a specific resource |
 
+## Scope
+
+Where a role applies, when it isn't everywhere ([guide](https://neozen.lab.abilian.com/guides/authorization/#scopes)).
+
+```python
+from neozen.core.authz import organization, resource
+
+organization(agency.id)
+resource("project", str(project.id))
+```
+
+Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
+
+## RoleService
+
+`role_service(session)`, from `neozen.storage.sqlalchemy`, builds one on your session: commit when the request succeeds.
+
+| Method | Description |
+|--------|-------------|
+| `create_role(name, permissions)` | Create a role |
+| `assign_role(subject_id, role_name, *, scope, expires_at, granted_by)` | Give a role, everywhere without a scope; renews one already held there |
+| `revoke_role(subject_id, role_name, *, scope)` | Take it back |
+| `roles_applying(subject_id, scopes)` | The subject's global roles, and those in any of the scopes |
+| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles give a permission: `everywhere`, `organizations`, `resources` |
+| `ensure_builtin_roles(*, owner_permissions)` | Create the built-in roles that are missing, and add to the permissions of `organization:owner` |
+
+## AuthorizationService
+
+| Method | Description |
+|--------|-------------|
+| `has_permission(subject_id, permission, *, scopes, resource)` | A policy decides first, if one allows or denies. Otherwise, whether the subject's global roles, or those in any of the scopes, give the permission |
+| `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied` |
+
 ## RoleServiceFactory
+
+Global roles, each call in a session of its own.
+
 
 ```python
 from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
