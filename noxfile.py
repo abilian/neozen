@@ -1,4 +1,4 @@
-"""Nox configuration for Prezo."""
+"""Nox configuration for NeoZen."""
 
 from __future__ import annotations
 
