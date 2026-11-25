@@ -57,7 +57,7 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **Bring Your Own Model**: factory functions and split protocols let you plug your own User model without inheriting from NeoZen base classes
 - **Secure by default**: Argon2id hashing, timing-safe comparison, hashed session tokens, PKCE, refresh-token rotation
 - **Modular**: use only the components you need
-- **Type-checked** across mypy, ty, and pyrefly
+- **Type-checked** across mypy, ty, pyrefly, and zuban
 
 ## Documentation
 

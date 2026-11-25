@@ -51,6 +51,7 @@ Console, command line and documentation:
 - The console names the keeper of a group
 - `neozen role assign` and `revoke` take `--scope-type organization` and `--resource-type`; `show-subject` says where each role applies
 - Documentation: a guide to organizations
+- Python 3.14 and 3.15 are declared as supported
 
 ### Changed
 

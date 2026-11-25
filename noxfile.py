@@ -16,11 +16,11 @@ nox.options.sessions = ["check", "test"]
 def test(session: nox.Session) -> None:
     """Run the test suite."""
     session.run("uv", "sync", "-q", "--active", external=True)
-    session.run("make", "test", *session.posargs, external=True)
+    session.run("pytest", "-q", *session.posargs)
 
 
 @nox.session(python=DEFAULT_PYTHON)
 def check(session: nox.Session) -> None:
-    """Run all checks (lint, typecheck, tests)."""
+    """Run all checks (lint, format, typecheck)."""
     session.run("uv", "sync", "-q", "--active", external=True)
-    session.run("make", "lint", *session.posargs, external=True)
+    session.run("make", "lint", external=True)
