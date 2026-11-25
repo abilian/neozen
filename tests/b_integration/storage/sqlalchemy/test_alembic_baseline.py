@@ -714,7 +714,10 @@ def test_a_downgrade_doesnt_widen_a_role(
     with pytest.raises(RuntimeError, match="1 role assignments are in"):
         command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)
 
+    # Refused before anything is undone: on SQLite, each revision commits.
     with engine.begin() as conn:
+        assert inspect(conn).has_table("organization_memberships")
+        assert inspect(conn).has_table("invitation_grants")
         conn.execute(text("DELETE FROM role_assignments WHERE id = 'scoped'"))
     command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)
     command.upgrade(alembic_cfg, "head")  # and back
