@@ -51,11 +51,15 @@ class Scope:
         if self.resource_type is not None and self.type != ScopeType.RESOURCE:
             msg = f"A scope of type {self.type} has no resource_type"
             raise ValueError(msg)
-        # Roles are stored with their ids as text. 42 would be another scope
-        # than "42" here, and the same one in some databases.
-        if not isinstance(self.id, str):
-            msg = f"A scope's id is text, not {type(self.id).__name__}: str(id)"
-            raise TypeError(msg)
+        _require_text(self.id)
+
+
+def _require_text(scope_id: object) -> None:
+    """Roles are stored with their ids as text. 42 would be another scope
+    than "42" here, and the same one in some databases."""
+    if not isinstance(scope_id, str):
+        msg = f"A scope's id is text, not {type(scope_id).__name__}: str(id)"
+        raise TypeError(msg)
 
 
 def organization(organization_id: str) -> Scope:

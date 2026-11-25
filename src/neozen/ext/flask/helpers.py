@@ -5,7 +5,8 @@ from __future__ import annotations
 import contextlib
 import typing
 
-from flask import current_app, g, has_request_context, request
+from flask import g, has_request_context, request
+from flask.globals import app_ctx
 from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
@@ -42,7 +43,7 @@ current_user: Subject | AnonymousUser = LocalProxy(_get_current_user)  # type: i
 
 def _app() -> Flask:
     """The application itself, as the sender of the signals (not its proxy)."""
-    return typing.cast("LocalProxy[Flask]", current_app)._get_current_object()
+    return app_ctx.app
 
 
 def login_user(subject: Subject, *, remember: bool = False) -> bool:

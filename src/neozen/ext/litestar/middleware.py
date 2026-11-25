@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import typing
 
+from litestar.enums import ScopeType
 from litestar.types import ASGIApp, Receive, Scope, Send
 
 from .rate_limit import record_sign_in
@@ -44,25 +45,23 @@ class NeoZenMiddleware:
             receive: ASGI receive callable
             send: ASGI send callable
         """
-        if scope["type"] != "http":  # type: ignore[comparison-overlap]
+        if scope["type"] != ScopeType.HTTP:
             await self.app(scope, receive, send)
             return
 
         # Initialize state
-        if "state" not in scope:
-            scope["state"] = {}
-
-        scope["state"]["neozen_config"] = self.config
-        scope["state"]["neozen_session"] = None
-        scope["state"]["neozen_user"] = None
-        scope["state"]["neozen_user_loaded"] = False
+        state = scope.setdefault("state", {})
+        state["neozen_config"] = self.config
+        state["neozen_session"] = None
+        state["neozen_user"] = None
+        state["neozen_user_loaded"] = False
 
         # Skip authentication for excluded paths
         path = scope.get("path", "")
         if path not in self.config.exclude_paths and (
             token := session_token(scope, self.config.cookie_name)
         ):
-            scope["state"]["neozen_session"] = await self.config.get_session(token)
+            state["neozen_session"] = await self.config.get_session(token)
 
         try:
             await self.app(scope, receive, send)

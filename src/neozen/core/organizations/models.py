@@ -25,8 +25,8 @@ APPLICATION: Final = Application.ITSELF
 type Actor = str | Application
 
 
-def subject_of(actor_id: Actor) -> str | None:
-    """The person who asks; None if it is the application.
+def subject_of(actor_id: object) -> str | None:
+    """The person who asks, from an `Actor`; None if it is the application.
 
     Raises:
         TypeError: Neither said: the id of an anonymous user, for instance.

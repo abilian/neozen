@@ -72,8 +72,8 @@ class AuthorizationRequest(BaseModel):
     request_uri: str | None = None
 
     @model_validator(mode="before")
-    @classmethod
-    def _empty_fields_are_absent(cls, data: typing.Any) -> typing.Any:
+    @staticmethod
+    def _empty_fields_are_absent(data: typing.Any) -> typing.Any:
         """HTML forms send an empty hidden field as ``""``.
 
         The consent form echoes every field, so an absent one comes back

@@ -1529,7 +1529,7 @@ class AdminService:
             .group_by(day, succeeded)
         )
         counts = {
-            (str(date), bool(ok)): n for date, ok, n in await self.session.execute(stmt)
+            (str(date), ok): n for date, ok, n in await self.session.execute(stmt)
         }
         activity = []
         for i in range(days):

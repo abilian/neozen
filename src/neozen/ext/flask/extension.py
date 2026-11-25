@@ -41,6 +41,11 @@ _CONFIG_KEYS = {
 }
 
 
+def _duration(value: timedelta | float | None) -> timedelta | None:
+    """A timedelta, or seconds."""
+    return timedelta(seconds=value) if isinstance(value, int | float) else value
+
+
 @dataclass
 class NeoZenState:
     """Internal state stored on Flask app."""
@@ -156,9 +161,7 @@ class NeoZen:
         for key, attribute in _CONFIG_KEYS.items():
             if key in app.config:
                 setattr(self, attribute, app.config[key])
-        # A timedelta, or seconds.
-        if isinstance(self.cookie_max_age, int | float):
-            self.cookie_max_age = timedelta(seconds=self.cookie_max_age)
+        self.cookie_max_age = _duration(self.cookie_max_age)
 
     def _get_state(self) -> NeoZenState:
         """Get NeoZen state from current app."""

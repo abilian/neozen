@@ -17,7 +17,6 @@ from neozen.core.utils import ensure_utc
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
     from neozen.core.session import SessionService
-    from neozen.core.session.models import SessionModel
     from neozen.core.subject import Subject
 
 SameSitePolicy = typing.Literal["lax", "strict", "none"]

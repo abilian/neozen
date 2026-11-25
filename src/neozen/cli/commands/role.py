@@ -165,7 +165,7 @@ async def _init_builtin_roles(session: AsyncSession) -> list[str]:
 def create(args: argparse.Namespace) -> int:
     """Create a new role."""
     name = args.name
-    permissions = args.permissions or []
+    permissions: list[str] = args.permissions or []
     description = args.description or ""
 
     if not permissions:

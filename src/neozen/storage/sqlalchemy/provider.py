@@ -34,7 +34,10 @@ def _repository_class(model: type[typing.Any]) -> type[NeoZenRepository[typing.A
     if len(mapper.primary_key) == 1:
         column = mapper.primary_key[0]
         attributes["id_attribute"] = mapper.get_property_by_column(column).key
-    cls = type(f"{model.__name__}Repository", (NeoZenRepository,), attributes)
+    cls = typing.cast(
+        "type[NeoZenRepository[typing.Any]]",
+        type(f"{model.__name__}Repository", (NeoZenRepository,), attributes),
+    )
     _repository_classes[model] = cls
     return cls
 

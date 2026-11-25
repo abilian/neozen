@@ -203,8 +203,8 @@ async def replace_group(
 async def patch_group(
     request: Request, scim: NamedDependency[_SCIM], group_id: FromPath[str]
 ) -> Response:
-    async def work() -> Any:
-        return await scim.groups.patch(group_id, await _json(request))
+    async def work() -> None:
+        await scim.groups.patch(group_id, await _json(request))
 
     return await scim.provisioning(request, work)
 

@@ -95,7 +95,7 @@ class IdentifierLookupService[S: Subject]:
         """Return list of registered identifier type names."""
         return list(self._detection_order)
 
-    def detect_type(self, identifier: str) -> str | None:
+    def detect_type(self, identifier: object) -> str | None:
         """Detect the type of an identifier.
 
         Uses heuristics to determine the most likely identifier type:

@@ -9,6 +9,7 @@ import argparse
 import json
 import secrets
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
@@ -51,7 +52,8 @@ def _loaded(column: Column[Any], value: Any) -> Any:
     if kind is datetime:
         return datetime.fromisoformat(value)
     if issubclass(kind, Enum):
-        return kind(value)
+        member_of: Callable[[Any], Enum] = kind
+        return member_of(value)
     return value
 
 

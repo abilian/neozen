@@ -172,7 +172,7 @@ class TestIdentifierLookupServiceDetection:
     def test_detect_type_non_string_returns_none(
         self, lookup_service: IdentifierLookupService[MockMultiSubject]
     ) -> None:
-        assert lookup_service.detect_type(12345) is None  # type: ignore[arg-type]
+        assert lookup_service.detect_type(12345) is None
 
 
 @pytest.mark.anyio

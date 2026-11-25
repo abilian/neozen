@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from neozen.core.oidc.keys import KeyManager
@@ -42,7 +42,7 @@ class LogoutTokenGenerator:
 
         signing_key = await self.key_manager.get_active_signing_key()
         now = datetime.now(UTC)
-        claims = {
+        claims: dict[str, Any] = {
             "iss": self.issuer,
             "sub": subject_id,
             "aud": client_id,

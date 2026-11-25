@@ -164,6 +164,7 @@ dev = [
     "aiomysql>=0.2.0",
     "pymysql>=1.1",
     "types-ldap3>=2.9.13.20261107",
+    "zuban>=0.10.2",
 ]
 playwright = [
     "pytest-playwright>=0.7.0",

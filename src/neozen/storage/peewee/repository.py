@@ -123,12 +123,11 @@ class PeeweeRepository[Model: peewee.Model]:
         def _claim() -> int:
             column = getattr(self.model_type, field)
             primary_key = self.model_type._meta.primary_key
-            return (
-                self.model_type
-                .update({column: value})
-                .where(primary_key == obj.get_id(), column.is_null())
-                .execute()
+            update = self.model_type.update({column: value}).where(
+                primary_key == obj.get_id(), column.is_null()
             )
+            # The number of rows, which Peewee's stubs don't say.
+            return typing.cast("int", update.execute())
 
         if await self._run_sync(_claim) == 0:
             return False

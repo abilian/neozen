@@ -139,9 +139,7 @@ class RateLimitMiddleware:
         result = await limiter.check(key, increment=True)
 
         # Store result in scope state
-        if "state" not in scope:
-            scope["state"] = {}
-        scope["state"]["rate_limit_result"] = result
+        scope.setdefault("state", {})["rate_limit_result"] = result
 
         if not result.allowed:
             body, limited_headers = too_many_requests(result, config.max_attempts)
