@@ -110,7 +110,7 @@ class RegistrationResponse:
         return {k: v for k, v in result.items() if v is not None}
 
 
-class RegistrationEndpoint:
+class RegistrationEndpoint[OC: OAuthClientModel]:
     """HTTP adapter for /oauth/register (RFC 7591).
 
     Validates the registration request, creates an OAuth client via
@@ -131,7 +131,7 @@ class RegistrationEndpoint:
 
     def __init__(
         self,
-        client_service: OAuthClientService[OAuthClientModel],
+        client_service: OAuthClientService[OC],
         *,
         allowed_grant_types: list[str] | None = None,
         default_grant_types: list[str] | None = None,
@@ -270,7 +270,7 @@ class RegistrationEndpoint:
 
 
 async def registration_reply(
-    endpoint: RegistrationEndpoint, payload: object
+    endpoint: RegistrationEndpoint[Any], payload: object
 ) -> HttpReply:
     """The HTTP answer to a registration request (RFC 7591 §3.2).
 

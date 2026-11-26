@@ -18,12 +18,12 @@ from neozen.web.auth.redirects import login_url_with_next
 from .mixins import AnonymousUser
 
 if typing.TYPE_CHECKING:
-    from neozen.core.subject import Subject
+    from .mixins import FlaskSubject
 
 
 # Type for the subject loader callback
-SubjectLoader = Callable[[str], "Subject | None"]
-AsyncSubjectLoader = Callable[[str], Awaitable["Subject | None"]]
+SubjectLoader = Callable[[str], "FlaskSubject | None"]
+AsyncSubjectLoader = Callable[[str], Awaitable["FlaskSubject | None"]]
 
 
 # Flask configuration keys, and the attribute each sets.
@@ -243,7 +243,7 @@ class NeoZen:
             # Invalid or expired session
             pass
 
-    def _load_subject(self) -> Subject | AnonymousUser:
+    def _load_subject(self) -> FlaskSubject | AnonymousUser:
         """Lazily load the subject from the session."""
         # An earlier before_request may have answered before NeoZen's ran.
         if "_neozen_user_loaded" not in g:

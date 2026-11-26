@@ -12,6 +12,18 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - LDAP follows no referral. ldap3 followed them to any host, and bound there with the service account's password, in clear or without checking the server's certificate, in every version. A search that the server answers with a referral raises `LDAPConnectionError`; references among the results are left out, as before.
 - SCIM: deactivating someone (`active: false` or `DELETE`) or changing their password ends their sessions, as the console does, and reactivating them ends those left from an earlier deactivation. The same password sent again changes nothing. A new address isn't verified any more.
 
+### Changed
+
+- Flask: `login_required`, `fresh_login_required` and `is_authenticated()` read the user's `is_authenticated` instead of taking its absence for "signed out". A signed-in user whose class has none (no `UserMixin`) was turned away; it now raises `AttributeError`, and type checkers flag the loader that returns it.
+
+### Fixed
+
+Typing, for applications that check theirs:
+
+- The signed-in user is anything with an `id`: `SubjectLike`, in `neozen.core.subject`, for the subject loaders, `get_current_user`, `login_user` and `AuthorizationEndpoint`. They wanted a `neozen.core.subject.Subject`, which neither the application's models nor NeoZen's SQL `Subject` are. In Flask, it also has `is_authenticated` (`FlaskSubject`, which `UserMixin` provides), so `current_user.is_authenticated` checks.
+- `@login_required` and `@fresh_login_required`, with or without arguments, keep the view's type in Flask and Starlette; `@app.route` over them was refused.
+- `RegistrationEndpoint` and `collect_allowed_origins` take the client service of any client model; `ListResponse` says which resources it holds. SCIM's `create` and `replace` take any body, which they validate.
+
 ## [0.13.0] - 2026-11-25
 
 Organizations, with members, owners, roles that apply in them, and invitations; groups that a directory keeps, over SCIM.

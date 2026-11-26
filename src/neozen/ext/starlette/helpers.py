@@ -10,7 +10,7 @@ from starlette.responses import Response
 from .backend import NeoZenBackend
 
 if typing.TYPE_CHECKING:
-    from neozen.core.subject import Subject
+    from neozen.core.subject import SubjectLike
 
 
 def get_backend(request: Request) -> NeoZenBackend:
@@ -35,7 +35,7 @@ def get_backend(request: Request) -> NeoZenBackend:
     return backend
 
 
-async def get_current_user(request: Request) -> Subject | None:
+async def get_current_user(request: Request) -> SubjectLike | None:
     """Get the current authenticated user from request state.
 
     This function lazily loads the user from the session on first access.
@@ -77,7 +77,7 @@ async def get_current_user(request: Request) -> Subject | None:
 async def login_user(
     request: Request,
     response: Response,
-    subject: Subject,
+    subject: SubjectLike,
     *,
     remember: bool = False,
 ) -> str:

@@ -17,10 +17,10 @@ from neozen.core.utils import ensure_utc
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
     from neozen.core.session import SessionService
-    from neozen.core.subject import Subject
+    from neozen.core.subject import SubjectLike
 
 SameSitePolicy = typing.Literal["lax", "strict", "none"]
-SubjectLoader = Callable[[str], Awaitable["Subject | None"]]
+SubjectLoader = Callable[[str], Awaitable["SubjectLike | None"]]
 
 
 class SubjectRolesProtocol(typing.Protocol):
@@ -98,7 +98,7 @@ class AuthBackendBase:
         except SessionError:
             return None
 
-    async def get_subject(self, subject_id: str) -> Subject | None:
+    async def get_subject(self, subject_id: str) -> SubjectLike | None:
         """Load a subject by ID.
 
         Args:

@@ -386,10 +386,10 @@ class Group(SCIMResource):
 
 
 @dataclass
-class ListResponse:
+class ListResponse[R: SCIMResource]:
     """SCIM ListResponse (RFC 7644 Section 3.4.2)."""
 
-    resources: Sequence[SCIMResource]
+    resources: Sequence[R]
     total_results: int
     start_index: int = 1
     items_per_page: int = 0

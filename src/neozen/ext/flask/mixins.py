@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+import typing
+
+from neozen.core.subject import SubjectLike
+
+
+class FlaskSubject(SubjectLike, typing.Protocol):
+    """A signed-in subject as `current_user` gives it: `UserMixin` provides it."""
+
+    @property
+    def is_authenticated(self) -> bool: ...
+
 
 class AnonymousUser:
     """Represents an unauthenticated user.
@@ -67,4 +78,4 @@ class UserMixin:
         return True
 
 
-__all__ = ["AnonymousUser", "UserMixin"]
+__all__ = ["AnonymousUser", "FlaskSubject", "UserMixin"]

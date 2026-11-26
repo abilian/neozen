@@ -51,7 +51,7 @@ def _guard[V: Callable[..., typing.Any]](view: V, refusal: Refusal) -> V:
 
 
 def _signed_in() -> bool:
-    return bool(getattr(current_user, "is_authenticated", False))
+    return current_user.is_authenticated
 
 
 def _held_roles() -> list[Role] | None:
@@ -64,6 +64,18 @@ def _turn_away(*, redirect: bool) -> ResponseReturnValue:
     if redirect:
         return _get_neozen().handle_unauthorized()
     return jsonify(unauthorized_body()), 401
+
+
+@typing.overload
+def login_required[V: Callable[..., typing.Any]](
+    func: V, *, redirect: bool = True
+) -> V: ...
+
+
+@typing.overload
+def login_required[V: Callable[..., typing.Any]](
+    func: None = None, *, redirect: bool = True
+) -> Callable[[V], V]: ...
 
 
 def login_required[V: Callable[..., typing.Any]](
@@ -97,6 +109,21 @@ def login_required[V: Callable[..., typing.Any]](
         return _guard(view, refusal)
 
     return decorator(func) if func is not None else decorator
+
+
+@typing.overload
+def fresh_login_required[V: Callable[..., typing.Any]](
+    func: V, *, redirect: bool = True, max_age: timedelta = FRESH_LOGIN_MAX_AGE
+) -> V: ...
+
+
+@typing.overload
+def fresh_login_required[V: Callable[..., typing.Any]](
+    func: None = None,
+    *,
+    redirect: bool = True,
+    max_age: timedelta = FRESH_LOGIN_MAX_AGE,
+) -> Callable[[V], V]: ...
 
 
 def fresh_login_required[V: Callable[..., typing.Any]](

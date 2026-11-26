@@ -266,7 +266,7 @@ class SCIMUserService:
         filter_expr: str | None = None,
         start_index: int = 1,
         count: int = 100,
-    ) -> ListResponse:
+    ) -> ListResponse[User]:
         """List users with optional filter and pagination.
 
         Args:
@@ -394,7 +394,7 @@ class SCIMGroupService:
         start_index: int = 1,
         count: int = 100,
         members: bool = True,
-    ) -> ListResponse:
+    ) -> ListResponse[Group]:
         """List groups, without their members if they aren't asked for."""
         # A filter may still be about them.
         read_members = members or "members" in (filter_expr or "").lower()

@@ -62,13 +62,13 @@ class UsersEndpoint:
         user = await self.service.get_user(user_id)
         return user.to_dict()
 
-    async def create(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def create(self, payload: object) -> dict[str, Any]:
         """Handle POST /Users."""
         user = parse_resource(User.from_dict, payload)
         created = await self.service.create_user(user)
         return created.to_dict()
 
-    async def replace(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def replace(self, user_id: str, payload: object) -> dict[str, Any]:
         """Handle PUT /Users/{id}."""
         user = parse_resource(User.from_dict, payload)
         updated = await self.service.update_user(user_id, user)

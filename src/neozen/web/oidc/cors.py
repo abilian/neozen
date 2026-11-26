@@ -42,8 +42,8 @@ def origin_from_url(url: str) -> str | None:
     return f"{parsed.scheme}://{parsed.hostname}:{port}"
 
 
-async def collect_allowed_origins(
-    client_service: OAuthClientService[OAuthClientModel],
+async def collect_allowed_origins[OC: OAuthClientModel](
+    client_service: OAuthClientService[OC],
 ) -> set[str]:
     """Collect the set of CORS-allowed origins from all active clients.
 

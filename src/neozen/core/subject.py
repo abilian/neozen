@@ -13,4 +13,14 @@ class Subject(NeoZenModel):
     id: typing.Any
 
 
-__all__ = ["Subject"]
+class SubjectLike(typing.Protocol):
+    """What the web layer reads of a signed-in subject: its `id`.
+
+    The host's own model, or NeoZen's, matches without subclassing.
+    """
+
+    @property
+    def id(self) -> typing.Any: ...
+
+
+__all__ = ["Subject", "SubjectLike"]

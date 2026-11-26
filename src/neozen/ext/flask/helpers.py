@@ -21,10 +21,12 @@ if typing.TYPE_CHECKING:
     from flask import Flask
 
     from neozen.core.authz.models import Role
-    from neozen.core.subject import Subject
+    from neozen.core.subject import SubjectLike
+
+    from .mixins import FlaskSubject
 
 
-def _get_current_user() -> Subject | AnonymousUser:
+def _get_current_user() -> FlaskSubject | AnonymousUser:
     """Get the current user from request context.
 
     This function is called by the current_user proxy on each access.
@@ -38,7 +40,9 @@ def _get_current_user() -> Subject | AnonymousUser:
 
 # LocalProxy for accessing current user
 # This allows `current_user` to work like Flask-Login's current_user
-current_user: Subject | AnonymousUser = LocalProxy(_get_current_user)  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+current_user = typing.cast(
+    "FlaskSubject | AnonymousUser", LocalProxy(_get_current_user)
+)
 
 
 def _app() -> Flask:
@@ -46,7 +50,7 @@ def _app() -> Flask:
     return app_ctx.app
 
 
-def login_user(subject: Subject, *, remember: bool = False) -> bool:
+def login_user(subject: SubjectLike, *, remember: bool = False) -> bool:
     """Log in a user by creating a NeoZen session.
 
     This function schedules a session to be created and a cookie to be set
@@ -258,8 +262,7 @@ def is_authenticated() -> bool:
         if is_authenticated():
             return redirect(url_for("dashboard"))
     """
-    user = _get_current_user()
-    return getattr(user, "is_authenticated", False)
+    return _get_current_user().is_authenticated
 
 
 __all__ = [

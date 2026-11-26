@@ -10,7 +10,7 @@ from litestar.connection import ASGIConnection
 from .middleware import session_token
 
 if typing.TYPE_CHECKING:
-    from neozen.core.subject import Subject
+    from neozen.core.subject import SubjectLike
 
     from .config import NeoZenConfig
 
@@ -41,7 +41,7 @@ def get_config(
 
 async def get_current_user(
     request: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
-) -> Subject | None:
+) -> SubjectLike | None:
     """Get the current authenticated user from request state.
 
     This function lazily loads the user from the session on first access.
@@ -85,7 +85,7 @@ async def get_current_user(
 async def login_user(
     request: Request[typing.Any, typing.Any, typing.Any],
     response: Response[typing.Any] | None,
-    subject: Subject,
+    subject: SubjectLike,
     *,
     remember: bool = False,
 ) -> str:

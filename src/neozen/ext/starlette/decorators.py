@@ -37,6 +37,24 @@ async def _turn_away(
     return JSONResponse(unauthorized_body(), status_code=401)
 
 
+@typing.overload
+def login_required(
+    func: RouteHandler,
+    *,
+    redirect_url: str | None = None,
+    on_unauthorized: Refusal | None = None,
+) -> RouteHandler: ...
+
+
+@typing.overload
+def login_required(
+    func: None = None,
+    *,
+    redirect_url: str | None = None,
+    on_unauthorized: Refusal | None = None,
+) -> Callable[[RouteHandler], RouteHandler]: ...
+
+
 def login_required(
     func: RouteHandler | None = None,
     *,
@@ -89,6 +107,26 @@ def login_required(
     if func is not None:
         return decorator(func)
     return decorator
+
+
+@typing.overload
+def fresh_login_required(
+    func: RouteHandler,
+    *,
+    redirect_url: str | None = None,
+    on_unauthorized: Refusal | None = None,
+    max_age: timedelta = FRESH_LOGIN_MAX_AGE,
+) -> RouteHandler: ...
+
+
+@typing.overload
+def fresh_login_required(
+    func: None = None,
+    *,
+    redirect_url: str | None = None,
+    on_unauthorized: Refusal | None = None,
+    max_age: timedelta = FRESH_LOGIN_MAX_AGE,
+) -> Callable[[RouteHandler], RouteHandler]: ...
 
 
 def fresh_login_required(

@@ -6,6 +6,7 @@ import typing
 
 from litestar.enums import ScopeType
 from litestar.types import ASGIApp, Receive, Scope, Send
+from litestar.types.asgi_types import HeaderScope
 
 from .rate_limit import record_sign_in
 
@@ -70,7 +71,7 @@ class NeoZenMiddleware:
             await record_sign_in(scope["state"])
 
 
-def session_token(scope: Scope, cookie_name: str) -> str | None:
+def session_token(scope: HeaderScope, cookie_name: str) -> str | None:
     """The request's session token: the session cookie, else a bearer token.
 
     API clients send the token they got at sign-in as

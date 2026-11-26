@@ -55,12 +55,12 @@ class GroupsEndpoint:
         )
         return group.to_dict()
 
-    async def create(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def create(self, payload: object) -> dict[str, Any]:
         group = parse_resource(Group.from_dict, payload)
         created = await self.service.create_group(group)
         return created.to_dict()
 
-    async def replace(self, group_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def replace(self, group_id: str, payload: object) -> dict[str, Any]:
         group = parse_resource(Group.from_dict, payload)
         updated = await self.service.update_group(group_id, group)
         return updated.to_dict()

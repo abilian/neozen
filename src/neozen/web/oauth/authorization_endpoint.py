@@ -34,7 +34,7 @@ from neozen.core.oauth.models import (
 )
 from neozen.core.oauth.types import CodeChallengeMethod
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
-from neozen.core.subject import Subject
+from neozen.core.subject import SubjectLike
 from neozen.core.utils import ensure_utc
 from neozen.web.oauth.utils import invalid_parameter
 
@@ -268,7 +268,7 @@ class AuthorizationEndpoint[
     async def handle_authorization_request(
         self,
         payload: dict[str, typing.Any],
-        subject: Subject | str | None,
+        subject: SubjectLike | str | None,
         *,
         auth_time: datetime | None = None,
     ) -> AuthorizationResponse:
@@ -276,7 +276,7 @@ class AuthorizationEndpoint[
 
         Args:
             payload: Request query parameters.
-            subject: The authenticated subject (a `Subject`, or the subject
+            subject: The authenticated subject (anything with an `id`, or the subject
                 id as a string when the host application signs users in
                 itself), or None if nobody is signed in.
             auth_time: When the subject signed in, if known: it goes in the
@@ -617,7 +617,7 @@ class AuthorizationEndpoint[
     async def handle_consent(
         self,
         payload: dict[str, typing.Any],
-        subject: Subject | str,
+        subject: SubjectLike | str,
         *,
         auth_time: datetime | None = None,
     ) -> AuthorizationResponse:
@@ -756,7 +756,7 @@ class AuthorizationEndpoint[
         )
 
 
-def _subject_id(subject: Subject | str) -> typing.Any:
+def _subject_id(subject: SubjectLike | str) -> typing.Any:
     return subject if isinstance(subject, str) else subject.id
 
 
