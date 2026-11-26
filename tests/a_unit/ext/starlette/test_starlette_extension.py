@@ -106,10 +106,11 @@ def app(backend):
     @login_required
     async def protected(request: Request) -> Response:
         user = await get_current_user(request)
+        assert user is not None
         return JSONResponse({"user_id": user.id})
 
     @login_required(redirect_url="/login")
-    def protected_redirect(request: Request) -> Response:
+    async def protected_redirect(request: Request) -> Response:
         return JSONResponse({"status": "ok"})
 
     def login_route(request: Request) -> Response:
@@ -165,7 +166,7 @@ class TestNeoZenBackend:
     @pytest.mark.anyio
     async def test_get_subject(self, backend):
         subject = await backend.get_subject("user_1")
-        assert subject is not None
+        assert isinstance(subject, DemoUser)
         assert subject.email == "test@example.com"
 
     @pytest.mark.anyio

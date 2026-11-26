@@ -41,6 +41,7 @@ class TestEmailTemplates:
         assert msg.to == "alice@example.com"
         assert "My App" in msg.subject
         assert "abc" in msg.body_text
+        assert msg.body_html is not None
         assert "abc" in msg.body_html
 
     def test_email_verification_email(self) -> None:
@@ -163,6 +164,7 @@ async def test_the_emails_go_out_in_the_services_locale() -> None:
     message = sender.sent[0]
     assert message.subject == "R\u00e9initialiser votre mot de passe App"
     assert message.body_text.startswith("Bonjour,")
+    assert message.body_html is not None
     assert "R\u00e9initialiser votre mot de passe</a>" in message.body_html
 
 
@@ -331,7 +333,12 @@ class MockSubjectLookup:
 
 
 @pytest.fixture
-def factor() -> EmailOTPFactor:
+def sender() -> MockEmailSender:
+    return MockEmailSender()
+
+
+@pytest.fixture
+def factor(sender: MockEmailSender) -> EmailOTPFactor:
     return EmailOTPFactor(
         config=EmailOTPConfig(),
         code_repository=MockOTPCodeRepository(),
@@ -339,7 +346,7 @@ def factor() -> EmailOTPFactor:
             "u1": "u1@example.com",
             "u2": "u2@example.com",
         }),
-        email_sender=MockEmailSender(),
+        email_sender=sender,
         code_hash_key="test-secret",
     )
 
@@ -365,36 +372,38 @@ class TestEmailOTPFactorProperties:
 
 class TestBeginAuthentication:
     @pytest.mark.anyio
-    async def test_sends_email(self, factor: EmailOTPFactor) -> None:
+    async def test_sends_email(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         result = await factor.begin_authentication("u1")
         assert result["status"] == "sent"
-        sender = factor.email_sender  # type: ignore[has-type]
         assert len(sender.sent) == 1
         assert sender.sent[0].to == "u1@example.com"
 
     @pytest.mark.anyio
-    async def test_email_contains_code(self, factor: EmailOTPFactor) -> None:
+    async def test_email_contains_code(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         await factor.begin_authentication("u1")
-        sender = factor.email_sender  # type: ignore[has-type]
         body = sender.sent[0].body_text
         # Body should contain a 6-digit code
-        import re
-
         assert re.search(r"\b\d{6}\b", body) is not None
 
     @pytest.mark.anyio
-    async def test_nonexistent_subject_no_email(self, factor: EmailOTPFactor) -> None:
+    async def test_nonexistent_subject_no_email(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         result = await factor.begin_authentication("nobody")
         assert result["status"] == "sent"
-        sender = factor.email_sender  # type: ignore[has-type]
         assert len(sender.sent) == 0
 
     @pytest.mark.anyio
-    async def test_rate_limiting(self, factor: EmailOTPFactor) -> None:
+    async def test_rate_limiting(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         for _ in range(3):
             await factor.begin_authentication("u1")
 
-        sender = factor.email_sender  # type: ignore[has-type]
         assert len(sender.sent) == 3
 
         # The fourth is refused, with the answer a sent code gets
@@ -415,12 +424,11 @@ class TestBeginAuthentication:
 
 class TestCompleteAuthentication:
     @pytest.mark.anyio
-    async def test_valid_code(self, factor: EmailOTPFactor) -> None:
+    async def test_valid_code(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         await factor.begin_authentication("u1")
-        sender = factor.email_sender  # type: ignore[has-type]
         # Extract code from email body
-        import re
-
         match = re.search(r"\b(\d{6})\b", sender.sent[0].body_text)
         assert match is not None
         code = match.group(1)
@@ -445,12 +453,13 @@ class TestCompleteAuthentication:
         assert result is False
 
     @pytest.mark.anyio
-    async def test_single_use(self, factor: EmailOTPFactor) -> None:
+    async def test_single_use(
+        self, factor: EmailOTPFactor, sender: MockEmailSender
+    ) -> None:
         await factor.begin_authentication("u1")
-        sender = factor.email_sender  # type: ignore[has-type]
-        import re
-
-        code = re.search(r"\b(\d{6})\b", sender.sent[0].body_text).group(1)  # type: ignore[union-attr]
+        match = re.search(r"\b(\d{6})\b", sender.sent[0].body_text)
+        assert match is not None
+        code = match.group(1)
 
         # First use succeeds
         assert await factor.complete_authentication("u1", response=code) is True

@@ -8,7 +8,7 @@ from neozen.core.scim.errors import (
     SCIMNotFoundError,
     SCIMValidationError,
 )
-from neozen.core.scim.models import Group, User, parse_resource
+from neozen.core.scim.models import User, parse_resource
 from neozen.core.scim.service import (
     SCIMGroupService,
     SCIMUserService,
@@ -19,71 +19,7 @@ from neozen.web.scim import (
     ServiceProviderConfig,
     UsersEndpoint,
 )
-
-
-# Re-use mock adapters from test_scim
-class MockUserAdapter:
-    def __init__(self) -> None:
-        self._users: dict[str, User] = {}
-        self._counter = 0
-
-    async def create(self, user: User) -> User:
-        self._counter += 1
-        user.id = f"user_{self._counter}"
-        self._users[user.id] = user
-        return user
-
-    async def get(self, user_id: str) -> User | None:
-        return self._users.get(user_id)
-
-    async def get_by_username(self, user_name: str) -> User | None:
-        for u in self._users.values():
-            if u.user_name == user_name:
-                return u
-        return None
-
-    async def update(self, user_id: str, user: User) -> User:
-        user.id = user_id
-        self._users[user_id] = user
-        return user
-
-    async def delete(self, user_id: str) -> None:
-        del self._users[user_id]
-
-    async def list_all(self) -> list[User]:
-        return list(self._users.values())
-
-
-class MockGroupAdapter:
-    def __init__(self) -> None:
-        self._groups: dict[str, Group] = {}
-        self._counter = 0
-
-    async def create(self, group: Group) -> Group:
-        self._counter += 1
-        group.id = f"group_{self._counter}"
-        self._groups[group.id] = group
-        return group
-
-    async def get(self, group_id: str) -> Group | None:
-        return self._groups.get(group_id)
-
-    async def get_by_display_name(self, display_name: str) -> Group | None:
-        for g in self._groups.values():
-            if g.display_name == display_name:
-                return g
-        return None
-
-    async def update(self, group_id: str, group: Group) -> Group:
-        group.id = group_id
-        self._groups[group_id] = group
-        return group
-
-    async def delete(self, group_id: str) -> None:
-        del self._groups[group_id]
-
-    async def list_all(self) -> list[Group]:
-        return list(self._groups.values())
+from tests.a_unit.core.scim.stubs import MockGroupAdapter, MockUserAdapter
 
 
 @pytest.fixture
@@ -122,7 +58,7 @@ class TestUsersEndpoint:
 
     async def test_create_invalid_payload(self, users_endpoint: UsersEndpoint) -> None:
         with pytest.raises(SCIMValidationError):
-            await users_endpoint.create("not a dict")  # type: ignore[arg-type]
+            await users_endpoint.create("not a dict")
 
     async def test_get_user(self, users_endpoint: UsersEndpoint) -> None:
         created = await users_endpoint.create({"userName": "alice"})
@@ -197,7 +133,7 @@ class TestUsersEndpoint:
     async def test_replace_invalid_payload(self, users_endpoint: UsersEndpoint) -> None:
         created = await users_endpoint.create({"userName": "alice"})
         with pytest.raises(SCIMValidationError):
-            await users_endpoint.replace(created["id"], "not a dict")  # type: ignore[arg-type]
+            await users_endpoint.replace(created["id"], "not a dict")
 
     async def test_create_with_malformed_email(
         self, users_endpoint: UsersEndpoint
@@ -319,14 +255,14 @@ class TestGroupsEndpoint:
         self, groups_endpoint: GroupsEndpoint
     ) -> None:
         with pytest.raises(SCIMValidationError):
-            await groups_endpoint.create("not a dict")  # type: ignore[arg-type]
+            await groups_endpoint.create("not a dict")
 
     async def test_replace_invalid_payload(
         self, groups_endpoint: GroupsEndpoint
     ) -> None:
         created = await groups_endpoint.create({"displayName": "Engineers"})
         with pytest.raises(SCIMValidationError):
-            await groups_endpoint.replace(created["id"], "not a dict")  # type: ignore[arg-type]
+            await groups_endpoint.replace(created["id"], "not a dict")
 
     async def test_get_unknown_group(self, groups_endpoint: GroupsEndpoint) -> None:
         with pytest.raises(SCIMNotFoundError):

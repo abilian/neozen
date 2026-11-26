@@ -72,7 +72,7 @@ class TestVerifyPkce:
 
     def test_unsupported_method_raises_error(self) -> None:
         with pytest.raises(PKCEVerificationFailedError):
-            verify_pkce("verifier", "challenge", "unsupported")  # type: ignore[arg-type]
+            verify_pkce("verifier", "challenge", "unsupported")
 
     @pytest.mark.parametrize(
         ("method", "challenge"),

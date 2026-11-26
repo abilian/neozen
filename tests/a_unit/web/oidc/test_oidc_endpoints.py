@@ -9,10 +9,6 @@ from typing import Any
 import pytest
 
 from neozen.core.crypto import get_token_hash
-from neozen.core.oauth.models import (
-    OAuthAuthorizationCodeModel,
-    OAuthClientMethods,
-)
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc.claims import DefaultClaimsProvider
 from neozen.core.oidc.discovery import build_metadata_from_base_url
@@ -22,6 +18,12 @@ from neozen.web.oidc import (
     JWKSEndpoint,
     UserInfoEndpoint,
     UserInfoError,
+)
+from tests.a_unit.core.oauth.stubs import (
+    MockOAuthAccessToken,
+    MockOAuthAuthorizationCode,
+    MockOAuthClient,
+    MockOAuthRefreshToken,
 )
 from tests.conftest import MockStorage
 
@@ -73,37 +75,6 @@ class TestDiscoveryEndpoint:
 
 
 @dataclasses.dataclass
-class MockOAuthClient(OAuthClientMethods):
-    client_id: str
-    is_active: bool = True
-    require_pkce: bool = True
-    backchannel_logout_uri: str | None = None
-
-
-@dataclasses.dataclass
-class MockOAuthAccessToken:
-    token_hash: str
-    client_id: str
-    subject_id: str
-    scope: str
-    expires_at: datetime
-    created_at: datetime
-    revoked_at: datetime | None
-
-
-@dataclasses.dataclass
-class MockOAuthRefreshToken:
-    token_hash: str
-    client_id: str
-    subject_id: str
-    scope: str
-    expires_at: datetime | None
-    created_at: datetime
-    revoked_at: datetime | None
-    access_token_hash: str | None
-
-
-@dataclasses.dataclass
 class MockSubject:
     id: str
     email: str | None = None
@@ -133,7 +104,7 @@ def token_service(
     access_token_storage: MockStorage[MockOAuthAccessToken],
 ) -> OAuthTokenService[
     MockOAuthClient,
-    OAuthAuthorizationCodeModel,
+    MockOAuthAuthorizationCode,
     MockOAuthAccessToken,
     MockOAuthRefreshToken,
 ]:
@@ -141,7 +112,7 @@ def token_service(
         client_repository=MockStorage(
             MockOAuthClient, [MockOAuthClient(client_id="client_1")]
         ),
-        authorization_code_repository=MockStorage(OAuthAuthorizationCodeModel, []),
+        authorization_code_repository=MockStorage(MockOAuthAuthorizationCode, []),
         access_token_repository=access_token_storage,
         refresh_token_repository=MockStorage(MockOAuthRefreshToken, []),
         token_hash_key=TOKEN_HASH_KEY,

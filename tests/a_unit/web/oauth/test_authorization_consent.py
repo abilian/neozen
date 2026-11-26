@@ -10,14 +10,14 @@ import pytest
 from pwdlib import PasswordHash
 
 from neozen.core.oauth.client_service import OAuthClientService
-from neozen.core.oauth.models import (
-    OAuthClientMethods,
-)
+from neozen.core.oauth.types import CodeChallengeMethod
+from neozen.core.subject import Subject
 from neozen.web.oauth.authorization_endpoint import (
     AuthorizationEndpoint,
     AuthorizationRequest,
     AuthorizationResponse,
 )
+from tests.a_unit.core.oauth import stubs
 from tests.conftest import MockStorage
 
 REGISTERED_URI = "https://app.example.com/callback"
@@ -25,16 +25,12 @@ CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
 
 @dataclasses.dataclass
-class Client(OAuthClientMethods):
-    client_id: str
+class Client(stubs.MockOAuthClient):
     client_name: str = "App"
     client_type: str = "confidential"
     redirect_uris: str = json.dumps([REGISTERED_URI])
     allowed_scopes: str = "openid profile"
     allowed_grant_types: str = "authorization_code"
-    is_active: bool = True
-    require_pkce: bool = True
-    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
@@ -55,14 +51,14 @@ class AuthCode:
     redirect_uri: str | None
     scope: str
     code_challenge: str | None
-    code_challenge_method: str | None
+    code_challenge_method: CodeChallengeMethod | None
     nonce: str | None = None
     auth_time: datetime | None = None
     used_at: datetime | None = None
 
 
 @dataclasses.dataclass
-class User:
+class User(Subject):
     id: str = "alice"
 
 
@@ -85,7 +81,7 @@ def _endpoint(
     )
 
 
-def _consent(**overrides: str) -> dict[str, str | bool]:
+def _consent(**overrides: str | bool) -> dict[str, str | bool]:
     return {
         "client_id": "app",
         "redirect_uri": REGISTERED_URI,
@@ -669,6 +665,7 @@ async def test_every_request_parameter_is_bound_to_the_consent_token(
     )
     endpoint = _endpoint(client, codes)
     page = await endpoint.handle_authorization_request(_authorize(), User())
+    assert page.consent_data is not None
     token = page.consent_data.consent_token
 
     response = await endpoint.handle_consent(

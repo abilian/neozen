@@ -12,7 +12,6 @@ from uuid import UUID
 import pytest
 
 from neozen.core.groups.invitations import (
-    Invitation,
     InvitationAlreadyUsedError,
     InvitationConfig,
     InvitationError,
@@ -22,8 +21,6 @@ from neozen.core.groups.invitations import (
     InvitationStatus,
 )
 from neozen.core.groups.models import (
-    Group,
-    GroupMembership,
     GroupRole,
     MembersChange,
 )
@@ -66,35 +63,35 @@ class MockGroupRepository:
     def __init__(self) -> None:
         self._groups: list[MockGroup] = []
 
-    async def create(self, **data: Any) -> Group:
+    async def create(self, **data: Any) -> MockGroup:
         group = MockGroup(**data)
         self._groups.append(group)
-        return group  # type: ignore[return-value]
+        return group
 
-    async def get_by_id(self, group_id: str) -> Group | None:
+    async def get_by_id(self, group_id: str) -> MockGroup | None:
         for g in self._groups:
             if g.id == group_id:
-                return g  # type: ignore[return-value]
+                return g
         return None
 
     async def get_by_name(
         self, name: str, managed_by: str | None = None
-    ) -> Group | None:
+    ) -> MockGroup | None:
         for g in self._groups:
             if (g.name, g.managed_by) == (name, managed_by):
-                return g  # type: ignore[return-value]
+                return g
         return None
 
-    async def list_all(self) -> list[Group]:
-        return list(self._groups)  # type: ignore[return-value]
+    async def list_all(self) -> list[MockGroup]:
+        return list(self._groups)
 
-    async def update_obj(self, obj: Group, **data: Any) -> Group:
+    async def update_obj(self, obj: MockGroup, **data: Any) -> MockGroup:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
 
-    async def delete(self, obj: Group) -> None:
-        self._groups.remove(obj)  # type: ignore[arg-type]
+    async def delete(self, obj: MockGroup) -> None:
+        self._groups.remove(obj)
 
 
 class MockMembershipRepository:
@@ -102,32 +99,32 @@ class MockMembershipRepository:
         self._members: list[MockMembership] = []
         self.active_subjects: set[str] = set()
 
-    async def create(self, **data: Any) -> GroupMembership:
+    async def create(self, **data: Any) -> MockMembership:
         m = MockMembership(**data)
         self._members.append(m)
-        return m  # type: ignore[return-value]
+        return m
 
     async def get_membership(
         self, group_id: str, subject_id: str
-    ) -> GroupMembership | None:
+    ) -> MockMembership | None:
         for m in self._members:
             if m.group_id == group_id and m.subject_id == subject_id:
-                return m  # type: ignore[return-value]
+                return m
         return None
 
-    async def list_for_group(self, group_id: str) -> list[GroupMembership]:
-        return [m for m in self._members if m.group_id == group_id]  # type: ignore[misc]
+    async def list_for_group(self, group_id: str) -> list[MockMembership]:
+        return [m for m in self._members if m.group_id == group_id]
 
-    async def list_for_subject(self, subject_id: str) -> list[GroupMembership]:
-        return [m for m in self._members if m.subject_id == subject_id]  # type: ignore[misc]
+    async def list_for_subject(self, subject_id: str) -> list[MockMembership]:
+        return [m for m in self._members if m.subject_id == subject_id]
 
-    async def update_obj(self, obj: GroupMembership, **data: Any) -> GroupMembership:
+    async def update_obj(self, obj: MockMembership, **data: Any) -> MockMembership:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
 
-    async def delete(self, obj: GroupMembership) -> None:
-        self._members.remove(obj)  # type: ignore[arg-type]
+    async def delete(self, obj: MockMembership) -> None:
+        self._members.remove(obj)
 
     async def change_members(
         self, group_id: str, *, add: Collection[str], remove: Collection[str]
@@ -484,45 +481,59 @@ class MockInvitation:
     expires_at: datetime
     accepted_at: datetime | None
     accepted_by: str | None
+    organization_id: str | None = None
+    as_member: bool = False
+    by_application: bool = False
 
 
 class MockInvitationRepository:
     def __init__(self) -> None:
         self._items: list[MockInvitation] = []
 
-    async def create(self, **data: Any) -> Invitation:
+    async def create(self, **data: Any) -> MockInvitation:
         inv = MockInvitation(**data)
         self._items.append(inv)
-        return inv  # type: ignore[return-value]
+        return inv
 
-    async def get_by_id(self, invitation_id: str) -> Invitation | None:
+    async def get_by_id(self, invitation_id: str) -> MockInvitation | None:
         for i in self._items:
             if i.id == invitation_id:
-                return i  # type: ignore[return-value]
+                return i
         return None
 
-    async def get_by_hash(self, token_hash: str) -> Invitation | None:
+    async def get_by_hash(self, token_hash: str) -> MockInvitation | None:
         for i in self._items:
             if i.token_hash == token_hash:
-                return i  # type: ignore[return-value]
+                return i
         return None
 
-    async def list_pending_for_email(self, email: str) -> list[Invitation]:
+    async def list_pending_for_email(self, email: str) -> list[MockInvitation]:
         return [
             i
             for i in self._items
             if i.email == email and i.status == InvitationStatus.PENDING.value
-        ]  # type: ignore[misc]
+        ]
 
-    async def list_pending(self) -> list[Invitation]:
-        return [i for i in self._items if i.status == InvitationStatus.PENDING.value]  # type: ignore[misc]
+    async def list_pending(self) -> list[MockInvitation]:
+        return [i for i in self._items if i.status == InvitationStatus.PENDING.value]
 
-    async def update_obj(self, obj: Invitation, **data: Any) -> Invitation:
+    async def list_pending_for_organization(
+        self, organization_id: str
+    ) -> list[MockInvitation]:
+        return [
+            i for i in await self.list_pending() if i.organization_id == organization_id
+        ]
+
+    async def list_pending_for_subject(self, subject_id: str) -> list[MockInvitation]:
+        """Not asked by these tests: subjects have no address here."""
+        raise NotImplementedError
+
+    async def update_obj(self, obj: MockInvitation, **data: Any) -> MockInvitation:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
 
-    async def settle(self, obj: Invitation, status: str) -> bool:
+    async def settle(self, obj: MockInvitation, status: str) -> bool:
         """One write, checking what is stored: not `obj`, maybe a stale read."""
         stored = next(i for i in self._items if i.id == obj.id)
         if stored.status != InvitationStatus.PENDING.value:
@@ -531,14 +542,14 @@ class MockInvitationRepository:
         obj.status = status
         return True
 
-    async def delete(self, obj: Invitation) -> None:
-        self._items.remove(obj)  # type: ignore[arg-type]
+    async def delete(self, obj: MockInvitation) -> None:
+        self._items.remove(obj)
 
 
 class RevokedOnceRead(MockInvitationRepository):
     """Another request revokes the invitation just after this one reads it."""
 
-    async def get_by_hash(self, token_hash: str) -> Invitation | None:
+    async def get_by_hash(self, token_hash: str) -> MockInvitation | None:
         stored = await super().get_by_hash(token_hash)
         if stored is None:
             return None
@@ -568,7 +579,7 @@ class RenewedOnceRead(MockInvitationRepository):
         super().__init__()
         self.times = times
 
-    async def get_by_id(self, invitation_id: str) -> Invitation | None:
+    async def get_by_id(self, invitation_id: str) -> MockInvitation | None:
         stored = await super().get_by_id(invitation_id)
         read = copy.copy(stored)
         if self.times and stored is not None:
@@ -576,7 +587,7 @@ class RenewedOnceRead(MockInvitationRepository):
             await self.update_obj(stored, token_hash=f"renewed {self.times}")
         return read
 
-    async def settle(self, obj: Invitation, status: str) -> bool:
+    async def settle(self, obj: MockInvitation, status: str) -> bool:
         stored = next(i for i in self._items if i.id == obj.id)
         return stored.token_hash == obj.token_hash and await super().settle(obj, status)
 

@@ -2,26 +2,43 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Collection
 from typing import Any
 
 import pytest
 
-from neozen.core.authz.models import Role, ScopeType
+from neozen.core.authz.models import Role, Scope, ScopeType
 from neozen.core.authz.policy import PolicyResult
-from neozen.core.authz.services import AuthorizationService
+from neozen.core.authz.services import AuthorizationService, RoleService
+from tests.conftest import MockStorage
 
 
-@dataclass
-class StubRoles:
-    """The role service, reduced to what the check asks of it."""
+class StubRoles(RoleService[Any, Any]):
+    """The role service, reduced to what the check asks of it: no storage."""
 
-    by_scope: dict[tuple[Any, Any], list[Role]]
+    def __init__(self, by_scope: dict[tuple[Any, Any], list[Role]]) -> None:
+        super().__init__(MockStorage(Role), MockStorage(Role))
+        self.by_scope = by_scope
 
     async def get_subject_roles(
-        self, subject_id: str, *, scope_type: Any = None, scope_id: Any = None
+        self,
+        subject_id: str,
+        *,
+        scope_type: ScopeType | None = None,
+        scope_id: str | None = None,
+        include_expired: bool = False,
     ) -> list[Role]:
         return self.by_scope.get((scope_type, scope_id), [])
+
+    async def roles_applying(
+        self, subject_id: str, scopes: Collection[Scope], *, lasting: bool = False
+    ) -> list[Role]:
+        global_roles = self.by_scope.get((ScopeType.GLOBAL, None), [])
+        return global_roles + [
+            role
+            for scope in scopes
+            for role in self.by_scope.get((scope.type, scope.id), [])
+        ]
 
 
 def _admin() -> Role:
@@ -29,7 +46,7 @@ def _admin() -> Role:
 
 
 def _service(by_scope: dict, **options: Any) -> AuthorizationService:
-    return AuthorizationService(StubRoles(by_scope), **options)  # type: ignore[arg-type]
+    return AuthorizationService(StubRoles(by_scope), **options)
 
 
 class Always:

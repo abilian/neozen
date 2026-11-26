@@ -403,6 +403,7 @@ class TestInitiateRecovery:
 
         assert result.session_id is not None
         assert result.method == RecoveryMethod.BACKUP_CODES
+        assert result.hint is not None
         assert "backup" in result.hint.lower()
 
     @pytest.mark.anyio
@@ -541,6 +542,7 @@ class TestVerifyRecovery:
         )
 
         assert verification.verified is False
+        assert verification.error is not None
         assert (
             "invalid" in verification.error.lower()
             or "expired" in verification.error.lower()
@@ -567,6 +569,7 @@ class TestVerifyRecovery:
         )
 
         assert verification.verified is False
+        assert verification.error is not None
         assert "expired" in verification.error.lower()
 
 

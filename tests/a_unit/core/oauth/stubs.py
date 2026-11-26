@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
-from datetime import datetime
+from datetime import UTC, datetime
 
 from neozen.core.oauth import (
     CodeChallengeMethod,
@@ -21,6 +21,11 @@ class MockOAuthClient(OAuthClientMethods):
     is_active: bool = True
     require_pkce: bool = True
     backchannel_logout_uri: str | None = None
+    client_name: str = "Test client"
+    redirect_uris: str = "[]"
+    token_endpoint_auth_method: str = "none"
+    created_at: datetime = dataclasses.field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime | None = None
 
 
 @dataclasses.dataclass

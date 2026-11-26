@@ -20,7 +20,7 @@ from starlette.testclient import TestClient as StarletteClient
 from neozen.core.authz.models import Role
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
-from neozen.core.session import SessionNotFoundError
+from neozen.core.session import SessionNotFoundError, SessionService
 from neozen.ext.litestar import NeoZenConfig, NeoZenPlugin
 from neozen.ext.litestar.guards import (
     PermissionsRequiredGuard,
@@ -34,6 +34,7 @@ from neozen.ext.starlette import (
     roles_required,
 )
 from neozen.ext.starlette.rate_limit import LoginRateLimitMiddleware, report_login
+from tests.conftest import MockStorage
 
 COOKIE = {"neozen_session": "good"}
 FRAMEWORKS = ["starlette", "litestar"]
@@ -41,11 +42,19 @@ FRAMEWORKS = ["starlette", "litestar"]
 SUBJECT_ID = "s1"
 
 
-class StubSessions:
-    async def validate_session(self, token: str, **_: Any) -> Any:
+class StubSessions(SessionService[Any]):
+    """Knows the token "good", of subject `SUBJECT_ID`, signed in at `started`."""
+
+    def __init__(self, started: datetime | None = None) -> None:
+        super().__init__(MockStorage(object), "key")
+        self.started = started or datetime.now(UTC)
+
+    async def validate_session(
+        self, token: str, *, update_activity: bool = True
+    ) -> Any:
         if token != "good":
             raise SessionNotFoundError
-        return SimpleNamespace(subject_id=SUBJECT_ID)
+        return SimpleNamespace(subject_id=SUBJECT_ID, created_at=self.started)
 
 
 @dataclass
@@ -84,8 +93,8 @@ def _starlette(user: HostUser | None, role_service: Any) -> StarletteClient:
         return user
 
     backend = NeoZenBackend(
-        session_service=StubSessions(),  # type: ignore[arg-type]
-        subject_loader=load,  # type: ignore[arg-type]
+        session_service=StubSessions(),
+        subject_loader=load,
         cookie_secure=False,
         role_service=role_service,
     )
@@ -112,8 +121,8 @@ def _litestar(user: HostUser | None, role_service: Any) -> LitestarClient:
         return user
 
     config = NeoZenConfig(
-        session_service=StubSessions(),  # type: ignore[arg-type]
-        subject_loader=load,  # type: ignore[arg-type]
+        session_service=StubSessions(),
+        subject_loader=load,
         cookie_secure=False,
         role_service=role_service,
     )
@@ -246,10 +255,6 @@ def test_starlette_fresh_login_depends_on_the_session_age(
 
     started = datetime.now(UTC) - timedelta(minutes=minutes_ago)
 
-    class Sessions:
-        async def validate_session(self, token: str, **_: Any) -> Any:
-            return SimpleNamespace(subject_id=SUBJECT_ID, created_at=started)
-
     async def load(_: str) -> HostUser:
         return HostUser()
 
@@ -257,8 +262,8 @@ def test_starlette_fresh_login_depends_on_the_session_age(
         return JSONResponse({})
 
     backend = NeoZenBackend(
-        session_service=Sessions(),  # type: ignore[arg-type]
-        subject_loader=load,  # type: ignore[arg-type]
+        session_service=StubSessions(started),
+        subject_loader=load,
         cookie_secure=False,
     )
     app = Starlette(

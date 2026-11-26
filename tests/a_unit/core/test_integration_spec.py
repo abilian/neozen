@@ -157,7 +157,7 @@ class MockSession:
 class MockSessionStorage:
     """Mock storage for session tests."""
 
-    model_type = MockSession
+    model_type: type[MockSession] = MockSession
 
     def __init__(self) -> None:
         self._sessions: list[MockSession] = []
@@ -495,6 +495,8 @@ class CustomUser:
 
 class CustomUserRepo:
     """Repository that works with CustomUser."""
+
+    model_type: type[CustomUser] = CustomUser
 
     def __init__(self, users: list[CustomUser] | None = None) -> None:
         self._users = users or []

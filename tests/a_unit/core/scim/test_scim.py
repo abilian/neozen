@@ -35,10 +35,17 @@ from neozen.core.scim.service import (
     SCIMUserService,
     may_provision,
 )
+from tests.a_unit.core.scim.stubs import MockGroupAdapter, MockUserAdapter
 
 # =============================================================================
 # Models
 # =============================================================================
+
+
+def _id(resource: User | Group) -> str:
+    """The id the service gave it."""
+    assert resource.id is not None
+    return resource.id
 
 
 class TestUserModel:
@@ -259,7 +266,7 @@ class TestFilterTokenizer:
         chain = " or ".join(['userName eq "bob"'] * 100 + ['userName eq "alice"'])
         nested = "(" * 100 + chain + ")" * 100
         expr = parse_filter(nested)
-        assert expr.matches(User(user_name="alice"))  # type: ignore[union-attr]
+        assert expr.matches(User(user_name="alice"))
 
 
 class TestFilterMatching:
@@ -299,83 +306,83 @@ class TestFilterMatching:
     def test_eq_string_case_insensitive(self) -> None:
         expr = parse_filter('userName eq "ALICE"')
         user = User(user_name="alice")
-        assert expr.matches(user)  # type: ignore[union-attr]
+        assert expr.matches(user)
 
     def test_eq_no_match(self) -> None:
         expr = parse_filter('userName eq "bob"')
         user = User(user_name="alice")
-        assert not expr.matches(user)  # type: ignore[union-attr]
+        assert not expr.matches(user)
 
     def test_sw(self) -> None:
         expr = parse_filter('userName sw "ali"')
         user = User(user_name="alice")
-        assert expr.matches(user)  # type: ignore[union-attr]
+        assert expr.matches(user)
 
     def test_co(self) -> None:
         expr = parse_filter('userName co "lic"')
         user = User(user_name="alice")
-        assert expr.matches(user)  # type: ignore[union-attr]
+        assert expr.matches(user)
 
     def test_ew(self) -> None:
         expr = parse_filter('userName ew "ice"')
         user = User(user_name="alice")
-        assert expr.matches(user)  # type: ignore[union-attr]
+        assert expr.matches(user)
 
     def test_pr(self) -> None:
         expr = parse_filter("displayName pr")
         user_with = User(user_name="alice", display_name="Alice")
         user_without = User(user_name="bob")
-        assert expr.matches(user_with)  # type: ignore[union-attr]
-        assert not expr.matches(user_without)  # type: ignore[union-attr]
+        assert expr.matches(user_with)
+        assert not expr.matches(user_without)
 
     def test_ne(self) -> None:
         expr = parse_filter('userName ne "alice"')
-        assert not expr.matches(User(user_name="alice"))  # type: ignore[union-attr]
-        assert expr.matches(User(user_name="bob"))  # type: ignore[union-attr]
+        assert not expr.matches(User(user_name="alice"))
+        assert expr.matches(User(user_name="bob"))
 
     def test_and(self) -> None:
         expr = parse_filter('userName eq "alice" and active eq true')
-        assert expr.matches(User(user_name="alice", active=True))  # type: ignore[union-attr]
-        assert not expr.matches(User(user_name="alice", active=False))  # type: ignore[union-attr]
-        assert not expr.matches(User(user_name="bob", active=True))  # type: ignore[union-attr]
+        assert expr.matches(User(user_name="alice", active=True))
+        assert not expr.matches(User(user_name="alice", active=False))
+        assert not expr.matches(User(user_name="bob", active=True))
 
     def test_or(self) -> None:
         expr = parse_filter('userName eq "alice" or userName eq "bob"')
-        assert expr.matches(User(user_name="alice"))  # type: ignore[union-attr]
-        assert expr.matches(User(user_name="bob"))  # type: ignore[union-attr]
-        assert not expr.matches(User(user_name="carol"))  # type: ignore[union-attr]
+        assert expr.matches(User(user_name="alice"))
+        assert expr.matches(User(user_name="bob"))
+        assert not expr.matches(User(user_name="carol"))
 
     def test_not(self) -> None:
         expr = parse_filter('not (userName eq "alice")')
-        assert not expr.matches(User(user_name="alice"))  # type: ignore[union-attr]
-        assert expr.matches(User(user_name="bob"))  # type: ignore[union-attr]
+        assert not expr.matches(User(user_name="alice"))
+        assert expr.matches(User(user_name="bob"))
 
     def test_camelcase_to_snake_case(self) -> None:
         # SCIM uses camelCase; our model uses snake_case
         expr = parse_filter('displayName eq "Alice"')
         user = User(user_name="alice", display_name="Alice")
-        assert expr.matches(user)  # type: ignore[union-attr]
+        assert expr.matches(user)
 
     def test_dict_target(self) -> None:
         expr = parse_filter('userName eq "alice"')
-        assert expr.matches({"userName": "alice"})  # type: ignore[union-attr]
+        assert expr.matches({"userName": "alice"})
 
     def test_gt_ge_lt_le(self) -> None:
         expr = parse_filter("count gt 5")
-        assert expr.matches({"count": 10})  # type: ignore[union-attr]
-        assert not expr.matches({"count": 3})  # type: ignore[union-attr]
+        assert expr.matches({"count": 10})
+        assert not expr.matches({"count": 3})
 
         expr = parse_filter("count ge 5")
-        assert expr.matches({"count": 5})  # type: ignore[union-attr]
-        assert not expr.matches({"count": 4})  # type: ignore[union-attr]
+        assert expr.matches({"count": 5})
+        assert not expr.matches({"count": 4})
 
         expr = parse_filter("count lt 5")
-        assert expr.matches({"count": 3})  # type: ignore[union-attr]
-        assert not expr.matches({"count": 5})  # type: ignore[union-attr]
+        assert expr.matches({"count": 3})
+        assert not expr.matches({"count": 5})
 
         expr = parse_filter("count le 5")
-        assert expr.matches({"count": 5})  # type: ignore[union-attr]
-        assert not expr.matches({"count": 6})  # type: ignore[union-attr]
+        assert expr.matches({"count": 5})
+        assert not expr.matches({"count": 6})
 
     def test_null_value(self) -> None:
         expr = parse_filter("title eq null")
@@ -389,17 +396,17 @@ class TestFilterMatching:
 
     def test_pr_with_empty_string(self) -> None:
         expr = parse_filter("displayName pr")
-        assert not expr.matches({"displayName": ""})  # type: ignore[union-attr]
-        assert not expr.matches({"displayName": []})  # type: ignore[union-attr]
-        assert expr.matches({"displayName": "Alice"})  # type: ignore[union-attr]
+        assert not expr.matches({"displayName": ""})
+        assert not expr.matches({"displayName": []})
+        assert expr.matches({"displayName": "Alice"})
 
     def test_pr_on_missing_attribute(self) -> None:
         expr = parse_filter("missing pr")
-        assert not expr.matches({"userName": "alice"})  # type: ignore[union-attr]
+        assert not expr.matches({"userName": "alice"})
 
     def test_op_on_none_returns_false(self) -> None:
         expr = parse_filter('missing eq "value"')
-        assert not expr.matches({"userName": "alice"})  # type: ignore[union-attr]
+        assert not expr.matches({"userName": "alice"})
 
 
 class TestFilterParserErrors:
@@ -427,38 +434,6 @@ class TestFilterParserErrors:
 # =============================================================================
 # Service Layer
 # =============================================================================
-
-
-class MockUserAdapter:
-    def __init__(self) -> None:
-        self._users: dict[str, User] = {}
-        self._counter = 0
-
-    async def create(self, user: User) -> User:
-        self._counter += 1
-        user.id = f"user_{self._counter}"
-        self._users[user.id] = user
-        return user
-
-    async def get(self, user_id: str) -> User | None:
-        return self._users.get(user_id)
-
-    async def get_by_username(self, user_name: str) -> User | None:
-        for u in self._users.values():
-            if u.user_name == user_name:
-                return u
-        return None
-
-    async def update(self, user_id: str, user: User) -> User:
-        user.id = user_id
-        self._users[user_id] = user
-        return user
-
-    async def delete(self, user_id: str) -> None:
-        del self._users[user_id]
-
-    async def list_all(self) -> list[User]:
-        return list(self._users.values())
 
 
 @pytest.fixture
@@ -491,7 +466,7 @@ class TestSCIMUserService:
 
     async def test_get_user(self, user_service: SCIMUserService) -> None:
         created = await user_service.create_user(User(user_name="alice"))
-        fetched = await user_service.get_user(created.id)  # type: ignore[arg-type]
+        fetched = await user_service.get_user(_id(created))
         assert fetched.user_name == "alice"
 
     async def test_get_unknown_user(self, user_service: SCIMUserService) -> None:
@@ -501,7 +476,7 @@ class TestSCIMUserService:
     async def test_update_user(self, user_service: SCIMUserService) -> None:
         created = await user_service.create_user(User(user_name="alice"))
         updated = await user_service.update_user(
-            created.id,  # type: ignore[arg-type]
+            _id(created),
             User(user_name="alice", display_name="Alice Smith"),
         )
         assert updated.display_name == "Alice Smith"
@@ -514,7 +489,7 @@ class TestSCIMUserService:
         )
 
         updated = await user_service.update_user(
-            created.id,  # type: ignore[arg-type]
+            _id(created),
             User.from_dict({"userName": "alice", "displayName": "Alice"}),
         )
 
@@ -535,15 +510,15 @@ class TestSCIMUserService:
 
         with pytest.raises(SCIMUniquenessError):
             await user_service.update_user(
-                u2.id,  # type: ignore[arg-type]
+                _id(u2),
                 User(user_name="alice"),
             )
 
     async def test_delete_user(self, user_service: SCIMUserService) -> None:
         created = await user_service.create_user(User(user_name="alice"))
-        await user_service.delete_user(created.id)  # type: ignore[arg-type]
+        await user_service.delete_user(_id(created))
         with pytest.raises(SCIMNotFoundError):
-            await user_service.get_user(created.id)  # type: ignore[arg-type]
+            await user_service.get_user(_id(created))
 
     async def test_delete_unknown(self, user_service: SCIMUserService) -> None:
         with pytest.raises(SCIMNotFoundError):
@@ -565,7 +540,7 @@ class TestSCIMUserService:
 
         result = await user_service.list_users(filter_expr='userName sw "a"')
         assert result.total_results == 1
-        assert result.resources[0].user_name == "alice"  # type: ignore[union-attr]
+        assert result.resources[0].user_name == "alice"
 
     async def test_list_pagination(self, user_service: SCIMUserService) -> None:
         for i in range(10):
@@ -578,7 +553,7 @@ class TestSCIMUserService:
         page2 = await user_service.list_users(start_index=4, count=3)
         assert len(page2.resources) == 3
         # Different items
-        assert page1.resources[0].id != page2.resources[0].id  # type: ignore[union-attr]
+        assert page1.resources[0].id != page2.resources[0].id
 
     async def test_count_zero_returns_only_the_total(
         self, user_service: SCIMUserService
@@ -606,38 +581,6 @@ class TestSCIMUserService:
 # =============================================================================
 # SCIM Group Service
 # =============================================================================
-
-
-class MockGroupAdapter:
-    def __init__(self) -> None:
-        self._groups: dict[str, Group] = {}
-        self._counter = 0
-
-    async def create(self, group: Group) -> Group:
-        self._counter += 1
-        group.id = f"group_{self._counter}"
-        self._groups[group.id] = group
-        return group
-
-    async def get(self, group_id: str) -> Group | None:
-        return self._groups.get(group_id)
-
-    async def get_by_display_name(self, display_name: str) -> Group | None:
-        for g in self._groups.values():
-            if g.display_name == display_name:
-                return g
-        return None
-
-    async def update(self, group_id: str, group: Group) -> Group:
-        group.id = group_id
-        self._groups[group_id] = group
-        return group
-
-    async def delete(self, group_id: str) -> None:
-        del self._groups[group_id]
-
-    async def list_all(self) -> list[Group]:
-        return list(self._groups.values())
 
 
 @pytest.fixture
@@ -669,7 +612,7 @@ class TestSCIMGroupService:
     async def test_update_group(self, group_service: SCIMGroupService) -> None:
         created = await group_service.create_group(Group(display_name="Engineers"))
         updated = await group_service.update_group(
-            created.id,  # type: ignore[arg-type]
+            _id(created),
             Group(
                 display_name="Engineers",
                 members=[GroupMember(value="user_1", type="User")],

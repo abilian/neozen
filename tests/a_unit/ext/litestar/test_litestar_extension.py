@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from litestar import Litestar, Request, Response, get, post
 from litestar.testing import TestClient
+from litestar.types.asgi_types import HeaderScope
 
 from neozen.ext.litestar import (
     AuthenticationRequiredError,
@@ -143,6 +144,7 @@ def app(config):
     @get("/protected", guards=[login_required(redirect=False)])
     async def protected(request: Request) -> Response:
         user = await get_current_user(request)
+        assert user is not None
         return Response(
             content={"user_id": user.id},
             media_type="application/json",
@@ -239,7 +241,7 @@ class TestNeoZenConfig:
     @pytest.mark.anyio
     async def test_get_subject(self, config):
         subject = await config.get_subject("user_1")
-        assert subject is not None
+        assert isinstance(subject, DemoUser)
         assert subject.email == "test@example.com"
 
     @pytest.mark.anyio
@@ -451,8 +453,8 @@ class TestBearerTokens:
         assert client.get("/protected", headers=headers).status_code == 401
 
 
-def _scope(*headers: tuple[bytes, bytes]) -> dict:
-    return {"type": "http", "headers": list(headers)}
+def _scope(*headers: tuple[bytes, bytes]) -> HeaderScope:
+    return {"headers": list(headers)}
 
 
 class TestSessionToken:

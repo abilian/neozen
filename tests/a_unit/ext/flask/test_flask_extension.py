@@ -13,7 +13,7 @@ from flask import Flask, g, jsonify, request, session as flask_session
 from neozen.core.authz.models import Role
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
-from neozen.core.session.service import SessionNotFoundError
+from neozen.core.session.service import SessionNotFoundError, SessionService
 from neozen.ext.flask import (
     AnonymousUser,
     NeoZen,
@@ -33,6 +33,7 @@ from neozen.ext.flask import (
 )
 from neozen.ext.flask.rate_limit import rate_limit, report_login
 from neozen.web.auth.responses import unauthorized_body
+from tests.conftest import MockStorage
 
 
 class TestAnonymousUser:
@@ -183,22 +184,26 @@ class _Session:
     created_at: datetime
 
 
-class _OneSession:
+class _OneSession(SessionService[Any]):
     """A session service that knows one token, for subject "123"."""
 
     def __init__(self, created_at: datetime | None = None) -> None:
+        super().__init__(MockStorage(_Session), "key", lifetime=timedelta(days=30))
         self.created_at = created_at or datetime.now(UTC)
 
-    async def validate_session(self, token: str) -> _Session:
+    async def validate_session(
+        self, token: str, *, update_activity: bool = True
+    ) -> _Session:
         if token != "the-token":
             raise SessionNotFoundError
         return _Session("123", self.created_at)
 
 
-class _Sessions:
+class _Sessions(SessionService[Any]):
     """Sessions in memory, for subject "123", each started when created."""
 
     def __init__(self) -> None:
+        super().__init__(MockStorage(_Session), "key")
         self.started: dict[str, datetime] = {}
         self.issued = 0  # not len(started): a revoked token's name comes back
 
@@ -208,7 +213,9 @@ class _Sessions:
         self.started[token] = datetime.now(UTC)
         return token
 
-    async def validate_session(self, token: str) -> _Session:
+    async def validate_session(
+        self, token: str, *, update_activity: bool = True
+    ) -> _Session:
         if token not in self.started:
             raise SessionNotFoundError
         return _Session("123", self.started[token])
@@ -276,9 +283,7 @@ class TestCurrentUserProxy:
     """Tests for current_user proxy."""
 
     def test_outside_request_context_returns_anonymous(self):
-        # Outside of request context, should return AnonymousUser
-        user = current_user._get_current_object()
-        assert isinstance(user, AnonymousUser)
+        assert isinstance(current_user, AnonymousUser)
 
     def test_in_request_context_without_session(self):
         app = Flask(__name__)
@@ -287,16 +292,10 @@ class TestCurrentUserProxy:
 
         @app.route("/test")
         def test_route():
-            return jsonify({
-                "is_authenticated": current_user.is_authenticated,
-                "is_anonymous": current_user.is_anonymous,
-            })
+            return jsonify({"is_authenticated": current_user.is_authenticated})
 
         with app.test_client() as client:
-            response = client.get("/test")
-            data = response.get_json()
-            assert data["is_authenticated"] is False
-            assert data["is_anonymous"] is True
+            assert client.get("/test").get_json() == {"is_authenticated": False}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -559,9 +558,7 @@ def test_current_user_outside_a_request_is_anonymous() -> None:
 
 
 class _SessionsToCreate(_OneSession):
-    lifetime = timedelta(days=30)
-
-    async def create_session(self, **kwargs: Any) -> str:
+    async def create_session(self, subject_id: Any, **_: Any) -> str:
         return "the-token"
 
     async def revoke_session_by_token(self, token: str) -> None:
@@ -698,8 +695,11 @@ def test_signing_in_again_ends_the_session_it_replaces() -> None:
 
     client = app.test_client()
     client.get("/login")
-    first = client.get_cookie("neozen_session").value
+    first = client.get_cookie("neozen_session")
     client.get("/login")
+    second = client.get_cookie("neozen_session")
 
-    assert first not in sessions.started
-    assert client.get_cookie("neozen_session").value in sessions.started
+    assert first is not None
+    assert second is not None
+    assert first.value not in sessions.started
+    assert second.value in sessions.started

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import dataclasses
 
 import pytest
 from pwdlib import PasswordHash
@@ -16,79 +16,29 @@ from neozen.core.oauth.exceptions import (
     InvalidRedirectUriError,
     InvalidScopeError,
 )
+from tests.a_unit.core.oauth import stubs
 from tests.conftest import MockStorage
 
 
-class MockOAuthClient:
-    """Mock OAuth client for testing."""
+@dataclasses.dataclass
+class MockOAuthClient(stubs.MockOAuthClient):
+    """Confidential, as `create_client` makes them by default."""
 
-    def __init__(
-        self,
-        client_id: str,
-        client_name: str,
-        client_secret_hash: str | None = None,
-        client_type: str = "confidential",
-        redirect_uris: str = "[]",
-        allowed_scopes: str = "",
-        allowed_grant_types: str = "authorization_code refresh_token",
-        is_active: bool = True,
-        **kwargs,
-    ) -> None:
-        self.client_id = client_id
-        self.client_name = client_name
-        self.client_secret_hash = client_secret_hash
-        self.client_type = client_type
-        self.redirect_uris = redirect_uris
-        self.allowed_scopes = allowed_scopes
-        self.allowed_grant_types = allowed_grant_types
-        self.is_active = is_active
-        self.created_at = kwargs.get("created_at")
-        self.updated_at = kwargs.get("updated_at")
-        self.backchannel_logout_uri = kwargs.get("backchannel_logout_uri")
-
-    def get_redirect_uris(self) -> list[str]:
-        return json.loads(self.redirect_uris)
-
-    def get_allowed_scopes(self) -> set[str]:
-        if not self.allowed_scopes:
-            return set()
-        return set(self.allowed_scopes.split())
-
-    def get_allowed_grant_types(self) -> set[str]:
-        if not self.allowed_grant_types:
-            return set()
-        return set(self.allowed_grant_types.split())
-
-    def is_redirect_uri_allowed(self, uri: str) -> bool:
-        return uri in self.get_redirect_uris()
-
-    def is_scope_allowed(self, scope: str) -> bool:
-        allowed = self.get_allowed_scopes()
-        if not allowed:
-            return True
-        return scope in allowed
-
-    def is_grant_type_allowed(self, grant_type: str) -> bool:
-        return grant_type in self.get_allowed_grant_types()
-
-    def is_public_client(self) -> bool:
-        return self.client_type == "public"
-
-    def is_confidential_client(self) -> bool:
-        return self.client_type == "confidential"
+    client_type: str = "confidential"
+    allowed_scopes: str = ""
+    allowed_grant_types: str = "authorization_code refresh_token"
 
 
 class MockHasher:
     """Mock password hasher for testing."""
 
-    def hash(self, password: str) -> str:
-        return f"hashed:{password}"
+    def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
+        return f"hashed:{password!s}"
 
     def verify_and_update(
-        self, password: str, hash_val: str
+        self, password: str | bytes, hash: str | bytes
     ) -> tuple[bool, str | None]:
-        expected = f"hashed:{password}"
-        return (hash_val == expected, None)
+        return (hash == self.hash(password), None)
 
 
 @pytest.fixture

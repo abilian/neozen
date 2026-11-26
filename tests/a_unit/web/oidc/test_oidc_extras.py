@@ -58,13 +58,12 @@ def client_service(
 ) -> OAuthClientService[MockClient]:
     class StubHasher:
         def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
-            return f"hashed:{password}"
+            return f"hashed:{password!s}"
 
         def verify_and_update(
             self, password: str | bytes, hash: str | bytes
         ) -> tuple[bool, str | None]:
-            expected = f"hashed:{password}"
-            return hash == expected, None
+            return hash == self.hash(password), None
 
     return OAuthClientService(
         client_repository=client_storage,
@@ -318,6 +317,7 @@ class TestRegistrationEndpoint:
             {"redirect_uris": ["https://app.example.com/cb"], **metadata},
         )
         assert reply.status == 400
+        assert reply.body is not None
         assert reply.body == {
             "error": "invalid_client_metadata",
             "error_description": reply.body["error_description"],

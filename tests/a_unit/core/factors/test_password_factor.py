@@ -17,6 +17,7 @@ from neozen.core.factors.password import (
     InvalidCredentialsError,
     PasswordFactor,
     PasswordSubjectModel,
+    create_password_factor,
 )
 from neozen.core.identifiers.base import IdentifierProtocol, InvalidIdentifierFormat
 from tests.conftest import MockStorage
@@ -58,11 +59,11 @@ class CountingHasher:
         return self.inner.hash(password, salt=salt)
 
 
-class MockIdentifier(IdentifierProtocol[MockPasswordSubject]):
-    def __init__(self, storage: MockStorage[MockPasswordSubject]) -> None:
+class MockIdentifier[S](IdentifierProtocol[S]):
+    def __init__(self, storage: MockStorage[S]) -> None:
         self.storage = storage
 
-    async def get_by_identifier(self, identifier: str) -> MockPasswordSubject:
+    async def get_by_identifier(self, identifier: str) -> S:
         return await self.storage.get_one_by(username=identifier)
 
     async def parse_identifier(self, identifier: typing.Any) -> str:
@@ -80,13 +81,16 @@ def storage() -> MockStorage[MockPasswordSubject]:
 
 
 @pytest.fixture
-def identifier(storage: MockStorage[MockPasswordSubject]) -> MockIdentifier:
+def identifier(
+    storage: MockStorage[MockPasswordSubject],
+) -> MockIdentifier[MockPasswordSubject]:
     return MockIdentifier(storage)
 
 
 @pytest.fixture
 def password_factor(
-    storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+    storage: MockStorage[MockPasswordSubject],
+    identifier: MockIdentifier[MockPasswordSubject],
 ) -> PasswordFactor[MockPasswordSubject]:
     return PasswordFactor(identifier, storage, PasswordHash.recommended())
 
@@ -130,7 +134,7 @@ class TestAuthenticate:
     async def test_a_hash_no_hasher_reads(
         self,
         storage: MockStorage[MockPasswordSubject],
-        identifier: MockIdentifier,
+        identifier: MockIdentifier[MockPasswordSubject],
     ) -> None:
         """A scheme the application dropped (here, PBKDF2 hex): refused as
         a wrong password, after a hash all the same."""
@@ -209,7 +213,9 @@ class TestBcryptMigration:
     """The two-hasher setup documented in the BYOM guide."""
 
     async def test_bcrypt_hash_verified_and_rehashed_to_argon2(
-        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+        self,
+        storage: MockStorage[MockPasswordSubject],
+        identifier: MockIdentifier[MockPasswordSubject],
     ) -> None:
         factor = PasswordFactor(
             identifier, storage, PasswordHash((Argon2Hasher(), BcryptHasher()))
@@ -260,7 +266,9 @@ FLASK_SECURITY_HASHES = [
 class TestFlaskSecurityMigration:
     @pytest.fixture
     def factor(
-        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+        self,
+        storage: MockStorage[MockPasswordSubject],
+        identifier: MockIdentifier[MockPasswordSubject],
     ) -> PasswordFactor[MockPasswordSubject]:
         hasher = PasswordHash((Argon2Hasher(), FlaskSecurityHasher("test-salt")))
         return PasswordFactor(identifier, storage, hasher)
@@ -331,7 +339,9 @@ class TestFlaskSecurityMigration:
 @pytest.mark.anyio
 class TestInactiveSubject:
     async def test_inactive_subject_refused_like_wrong_password(
-        self, storage: MockStorage[MockPasswordSubject], identifier: MockIdentifier
+        self,
+        storage: MockStorage[MockPasswordSubject],
+        identifier: MockIdentifier[MockPasswordSubject],
     ) -> None:
         hasher = CountingHasher()
         factor = PasswordFactor(identifier, storage, hasher)
@@ -358,10 +368,10 @@ class TestInactiveSubject:
         assert (await storage.get_one_by(id="1")).hashed_password == weak
 
     async def test_configurable_active_attribute(self) -> None:
-        storage = MockStorage(HostUser, [])
+        storage = MockStorage(HostUser)
         hasher = PasswordHash.recommended()
-        factor: PasswordFactor[typing.Any] = PasswordFactor(
-            MockIdentifier(storage),  # type: ignore[arg-type]
+        factor = create_password_factor(
+            MockIdentifier(storage),
             storage,
             hasher,
             active_attribute="active",
@@ -375,10 +385,10 @@ class TestInactiveSubject:
         assert (await factor.authenticate({"identifier": "john", "password": "pw"})).id
 
     async def test_missing_active_attribute_is_an_error(self) -> None:
-        storage = MockStorage(HostUser, [])
+        storage = MockStorage(HostUser)
         hasher = PasswordHash.recommended()
-        factor: PasswordFactor[typing.Any] = PasswordFactor(
-            MockIdentifier(storage),  # type: ignore[arg-type]
+        factor = create_password_factor(
+            MockIdentifier(storage),
             storage,
             hasher,
         )
@@ -435,7 +445,7 @@ class ThreadRecordingHasher(CountingHasher):
 @pytest.mark.parametrize("username", ["john", "nobody"])
 async def test_hashing_runs_off_the_event_loop(
     storage: MockStorage[MockPasswordSubject],
-    identifier: MockIdentifier,
+    identifier: MockIdentifier[MockPasswordSubject],
     username: str,
 ) -> None:
     """Hashing is slow on purpose: on the loop it would stall every request."""

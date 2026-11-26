@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,12 +11,14 @@ from litestar.datastructures import State
 from litestar.testing import TestClient
 
 from neozen.core.security import InMemoryRateLimitStore, RateLimitConfig, RateLimiter
+from neozen.core.session import SessionService
 from neozen.ext.litestar import NeoZenConfig, NeoZenPlugin
 from neozen.ext.litestar.rate_limit import (
     RateLimitGuard,
     RateLimitMiddleware,
     report_login,
 )
+from tests.conftest import MockStorage
 
 
 @get("/", sync_to_thread=False)
@@ -46,11 +47,6 @@ def test_missing_limiter_is_an_error_not_a_free_pass() -> None:
         assert client.get("/").status_code == 500
 
 
-class _NoSessions:
-    async def validate_session(self, token: str, **_: Any) -> Any:
-        return SimpleNamespace(subject_id="s1")
-
-
 def _sign_in_client(*, report: bool | None) -> TestClient:
     limiter = RateLimiter(RateLimitConfig(max_attempts=3), InMemoryRateLimitStore())
 
@@ -64,7 +60,7 @@ def _sign_in_client(*, report: bool | None) -> TestClient:
         return None
 
     config = NeoZenConfig(
-        session_service=_NoSessions(),  # type: ignore[arg-type]
+        session_service=SessionService[Any](MockStorage(object), "key"),
         subject_loader=load,
     )
     return TestClient(Litestar([login], plugins=[NeoZenPlugin(config)]))

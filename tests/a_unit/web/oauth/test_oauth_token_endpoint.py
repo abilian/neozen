@@ -187,6 +187,7 @@ class TestAuthorizationCodeGrant:
 
         assert isinstance(response, TokenResponse)
         assert response.access_token.startswith("nz_at_")
+        assert response.refresh_token is not None
         assert response.refresh_token.startswith("nz_rt_")
         assert response.token_type == "Bearer"
         assert response.expires_in == 3600
@@ -395,6 +396,7 @@ class TestRefreshTokenGrant:
         assert response.access_token.startswith("nz_at_")
         assert response.token_type == "Bearer"
         # New refresh token due to rotation
+        assert response.refresh_token is not None
         assert response.refresh_token.startswith("nz_rt_")
 
     async def test_missing_client_id(
@@ -1219,8 +1221,10 @@ async def test_a_replayed_code_revokes_the_tokens_it_gave(
     with pytest.raises(TokenInvalidGrantError):
         await token_endpoint(exchange)
 
-    tokens = [*await access_token_storage.get_many_by()]
-    tokens += await refresh_token_storage.get_many_by()
+    tokens: list[MockOAuthAccessToken | MockOAuthRefreshToken] = [
+        *await access_token_storage.get_many_by(),
+        *await refresh_token_storage.get_many_by(),
+    ]
     assert tokens
     assert all(t.revoked_at is not None for t in tokens)
 
@@ -1258,7 +1262,7 @@ class TestRefreshTokenReuse:
         with pytest.raises(TokenInvalidGrantError):
             await self._refresh(token_endpoint, old)  # the leaked copy
 
-        tokens = [
+        tokens: list[MockOAuthAccessToken | MockOAuthRefreshToken] = [
             *await refresh_token_storage.get_many_by(),
             *await access_token_storage.get_many_by(),
         ]

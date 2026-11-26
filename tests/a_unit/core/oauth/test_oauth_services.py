@@ -21,8 +21,8 @@ from neozen.core.oauth import (
     RefreshTokenRevokedError,
     ScopeExceedsGrantError,
 )
-from neozen.core.oauth.models import OAuthClientMethods
 from neozen.core.oauth.services import OAuthTokenService
+from tests.a_unit.core.oauth import stubs
 from tests.conftest import MockStorage
 
 # =============================================================================
@@ -31,12 +31,9 @@ from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
-class MockOAuthClient(OAuthClientMethods):
-    client_id: str
+class MockOAuthClient(stubs.MockOAuthClient):
     client_type: str = "confidential"
     allowed_grant_types: str = "authorization_code refresh_token"
-    require_pkce: bool = True
-    backchannel_logout_uri: str | None = None
 
 
 @dataclasses.dataclass
@@ -488,6 +485,7 @@ class TestExchangeAuthorizationCode:
         token_pair = await token_service.exchange_authorization_code(auth_code, client)
 
         assert token_pair.access_token.startswith("nz_at_")
+        assert token_pair.refresh_token is not None
         assert token_pair.refresh_token.startswith("nz_rt_")
         assert token_pair.scope == "read write"
         assert await access_token_storage.count() == 1

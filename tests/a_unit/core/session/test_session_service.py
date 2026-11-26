@@ -14,6 +14,7 @@ from neozen.core.session import (
     SessionRevokedError,
     SessionService,
 )
+from neozen.core.session.service import DEFAULT_SESSION_LIFETIME
 from tests.conftest import MockStorage
 
 KEY = "secret"
@@ -37,9 +38,19 @@ def storage() -> MockStorage[Session]:
 
 
 def _service(
-    storage: MockStorage[Session], **options: timedelta | None
-) -> SessionService:
-    return SessionService(storage, KEY, **options)
+    storage: MockStorage[Session],
+    *,
+    lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
+    inactivity_timeout: timedelta | None = None,
+    max_sessions_per_subject: int | None = None,
+) -> SessionService[Session]:
+    return SessionService(
+        storage,
+        KEY,
+        lifetime=lifetime,
+        inactivity_timeout=inactivity_timeout,
+        max_sessions_per_subject=max_sessions_per_subject,
+    )
 
 
 async def _session(storage: MockStorage[Session], token: str) -> Session:

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from litestar import Response as LitestarResponse
 from starlette.responses import Response as StarletteResponse
 
 from neozen.core.authz import Permission
-from neozen.core.session import SessionNotFoundError
+from neozen.core.session import SessionNotFoundError, SessionService
 from neozen.ext.litestar import NeoZenConfig
 from neozen.ext.starlette import NeoZenBackend
 from neozen.web.auth import AuthBackendBase
@@ -19,6 +20,7 @@ from neozen.web.auth.permissions import (
     check_user_permissions,
     check_user_roles_any,
 )
+from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
@@ -71,18 +73,20 @@ class TestPermissions:
         assert not check_user_roles_any(object(), ["admin"])
 
 
-class OneTokenSessions:
+class OneTokenSessions(SessionService[Any]):
     """Knows the token "good"; revoking anything else is an error."""
 
-    lifetime = timedelta(days=30)
-
     def __init__(self) -> None:
+        super().__init__(MockStorage(object), "key", lifetime=timedelta(days=30))
         self.revoked: list[str] = []
+        self.session: Any = object()
 
-    async def validate_session(self, token: str) -> str:
+    async def validate_session(
+        self, token: str, *, update_activity: bool = True
+    ) -> Any:
         if token != "good":
             raise SessionNotFoundError
-        return "the-session"
+        return self.session
 
     async def revoke_session_by_token(self, token: str) -> None:
         if token != "good":
@@ -93,24 +97,28 @@ class OneTokenSessions:
 @pytest.mark.anyio
 class TestAuthBackend:
     @pytest.fixture
-    def backend(self) -> AuthBackendBase:
+    def sessions(self) -> OneTokenSessions:
+        return OneTokenSessions()
+
+    @pytest.fixture
+    def backend(self, sessions: OneTokenSessions) -> AuthBackendBase:
         async def no_subject(subject_id: str) -> None:
             return None
 
-        return AuthBackendBase(OneTokenSessions(), no_subject)
+        return AuthBackendBase(sessions, no_subject)
 
     async def test_an_invalid_token_gives_no_session(
-        self, backend: AuthBackendBase
+        self, backend: AuthBackendBase, sessions: OneTokenSessions
     ) -> None:
-        assert await backend.get_session("good") == "the-session"
+        assert await backend.get_session("good") is sessions.session
         assert await backend.get_session("bad") is None
 
     async def test_revoking_an_unknown_session_is_quiet(
-        self, backend: AuthBackendBase
+        self, backend: AuthBackendBase, sessions: OneTokenSessions
     ) -> None:
         await backend.revoke_session("bad")
         await backend.revoke_session("good")
-        assert backend.session_service.revoked == ["good"]
+        assert sessions.revoked == ["good"]
 
 
 @pytest.mark.parametrize("adapter", ["starlette", "litestar"])
@@ -124,12 +132,12 @@ def test_only_a_remembered_sign_in_outlives_the_browser(
 
     if adapter == "starlette":
         response = StarletteResponse()
-        backend = NeoZenBackend(OneTokenSessions(), no_subject)  # type: ignore[arg-type]
+        backend = NeoZenBackend(OneTokenSessions(), no_subject)
         backend.set_session_cookie(response, "t", remember=remember)
         cookie = response.headers["set-cookie"]
     else:
         litestar_response = LitestarResponse(None)
-        config = NeoZenConfig(OneTokenSessions(), no_subject)  # type: ignore[arg-type]
+        config = NeoZenConfig(OneTokenSessions(), no_subject)
         config.set_session_cookie(litestar_response, "t", remember=remember)
         cookie = litestar_response.cookies[0].to_header()
     assert ("Max-Age" in cookie) is lasts

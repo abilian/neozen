@@ -14,6 +14,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
+from jwt.utils import base64url_encode
 
 from neozen.core.oauth_client import (
     OAuthStateError,
@@ -33,7 +35,7 @@ STATE = "the-state"
 
 def _key(kid: str) -> tuple[rsa.RSAPrivateKey, dict[str, typing.Any]]:
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
+    public = json.loads(RSAAlgorithm.to_jwk(private.public_key()))
     return private, {**public, "kid": kid, "use": "sig", "alg": "RS256"}
 
 
@@ -183,7 +185,7 @@ async def test_alg_none_is_refused() -> None:
             "exp": now + 60,
             "nonce": nonce_for(STATE),
         },
-        None,
+        "",
         algorithm="none",
         headers={"kid": "k1"},
     )
@@ -198,10 +200,8 @@ async def test_hs256_signed_with_the_public_key_is_refused() -> None:
     )
     provider = await _provider(FakeIdP([PUBLIC]))
     now = int(time.time())
-    header = jwt.utils.base64url_encode(
-        json.dumps({"alg": "HS256", "kid": "k1"}).encode()
-    )
-    payload = jwt.utils.base64url_encode(
+    header = base64url_encode(json.dumps({"alg": "HS256", "kid": "k1"}).encode())
+    payload = base64url_encode(
         json.dumps({
             "iss": ISSUER,
             "aud": CLIENT_ID,
@@ -211,7 +211,7 @@ async def test_hs256_signed_with_the_public_key_is_refused() -> None:
             "nonce": nonce_for(STATE),
         }).encode()
     )
-    signature = jwt.utils.base64url_encode(
+    signature = base64url_encode(
         hmac.new(pem, header + b"." + payload, hashlib.sha256).digest()
     )
     token = b".".join([header, payload, signature]).decode()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import typing
 from datetime import UTC, datetime
 
@@ -405,8 +406,8 @@ class TestDefaultHIBPChecker:
 
     def test_needs_an_http_client(self) -> None:
         """Without one, it used to pass every password."""
-        with pytest.raises(TypeError, match="http_client"):
-            DefaultHIBPChecker()
+        http_client = inspect.signature(DefaultHIBPChecker).parameters["http_client"]
+        assert http_client.default is inspect.Parameter.empty
 
     async def test_unbreached_password(self) -> None:
         checker = _hibp(lambda _: httpx.Response(200, text=_PASSWORD_RANGE))
