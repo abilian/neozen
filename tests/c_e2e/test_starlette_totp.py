@@ -8,6 +8,7 @@ Starlette app explicitly so it can rebind the demo module's
 from __future__ import annotations
 
 import sys
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -114,7 +115,7 @@ async def starlette_totp_app(tmp_path: Path):
 
 
 @pytest.fixture
-async def client(starlette_totp_app) -> AsyncClient:
+async def client(starlette_totp_app) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=starlette_totp_app)
     async with AsyncClient(
         transport=transport,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from litestar import Litestar, asgi
@@ -13,6 +13,7 @@ from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Mount
 from starlette.testclient import TestClient as StarletteClient
+from starlette.types import ASGIApp
 
 from neozen.admin import AdminConfig, create_admin_app
 
@@ -34,7 +35,8 @@ def _client(host: str, db_url: str) -> tuple[Any, str]:
     if host == "starlette":
         # A host with sessions of its own, as most have.
         app = Starlette(
-            routes=[Mount(PREFIX, app=console)],
+            # Litestar types the ASGI scope as TypedDicts, Starlette as a mapping.
+            routes=[Mount(PREFIX, app=cast("ASGIApp", console))],
             middleware=[Middleware(SessionMiddleware, secret_key="host-secret")],
         )
         return StarletteClient(app, base_url="https://testserver.local"), PREFIX

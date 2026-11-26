@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
 from litestar import Litestar
@@ -352,11 +352,14 @@ class TestGroupsUnderAPlainAdmin:
         assert "emperor" in response.text
 
 
+class _Flags(TypedDict, total=False):
+    is_active: bool
+    is_verified: bool
+
+
 class TestImportKeepsWhatTheFileDoesNotSay:
     @pytest.mark.parametrize("flags", [{"is_active": False}, {"is_verified": True}])
-    def test_absent_columns_change_nothing(
-        self, app: Litestar, flags: dict[str, bool]
-    ) -> None:
+    def test_absent_columns_change_nothing(self, app: Litestar, flags: _Flags) -> None:
         with superadmin_client(app) as client:
 
             async def run(service: AdminService) -> Any:

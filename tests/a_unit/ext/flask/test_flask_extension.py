@@ -180,6 +180,8 @@ class _User:
 
 @dataclasses.dataclass(frozen=True)
 class _Session:
+    """What the extension reads of a session."""
+
     subject_id: str
     created_at: datetime
 
@@ -193,7 +195,7 @@ class _OneSession(SessionService[Any]):
 
     async def validate_session(
         self, token: str, *, update_activity: bool = True
-    ) -> _Session:
+    ) -> Any:
         if token != "the-token":
             raise SessionNotFoundError
         return _Session("123", self.created_at)
@@ -215,7 +217,7 @@ class _Sessions(SessionService[Any]):
 
     async def validate_session(
         self, token: str, *, update_activity: bool = True
-    ) -> _Session:
+    ) -> Any:
         if token not in self.started:
             raise SessionNotFoundError
         return _Session("123", self.started[token])
@@ -232,8 +234,8 @@ def _app() -> Flask:
 
 def _current_user_id(app: Flask, neozen: NeoZen) -> str:
     @app.route("/me")
-    def me():
-        return current_user.id
+    def me() -> str:
+        return str(current_user.id)
 
     client = app.test_client()
     client.set_cookie(neozen.cookie_name, "the-token")
@@ -418,8 +420,8 @@ class TestAsyncViewsAndFreshness:
 
         @app.route("/async")
         @login_required(redirect=False)
-        async def async_view():
-            return current_user.id
+        async def async_view() -> str:
+            return str(current_user.id)
 
         client = app.test_client()
         assert client.get("/async").status_code == 401

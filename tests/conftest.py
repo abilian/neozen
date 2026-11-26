@@ -211,6 +211,37 @@ class MockStorage[Model](RepositoryProtocol[Model]):
         self._data.remove(obj)
 
 
+class RepositoryWrapper[Model](RepositoryProtocol[Model]):
+    """Another repository, for a stub that changes one of its methods."""
+
+    def __init__(self, inner: RepositoryProtocol[Model]) -> None:
+        self.inner = inner
+        self.model_type = inner.model_type
+
+    async def get_one_by(self, **filters: typing.Any) -> Model:
+        return await self.inner.get_one_by(**filters)
+
+    async def get_many_by(
+        self, *, offset: int = 0, limit: int | None = None, **filters: typing.Any
+    ) -> list[Model]:
+        return await self.inner.get_many_by(offset=offset, limit=limit, **filters)
+
+    async def count(self, **filters: typing.Any) -> int:
+        return await self.inner.count(**filters)
+
+    async def exists(self, **filters: typing.Any) -> bool:
+        return await self.inner.exists(**filters)
+
+    async def create(self, **data: typing.Any) -> Model:
+        return await self.inner.create(**data)
+
+    async def update_obj(self, obj: Model, **data: typing.Any) -> Model:
+        return await self.inner.update_obj(obj, **data)
+
+    async def delete(self, obj: Model) -> None:
+        await self.inner.delete(obj)
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     """Configure anyio to use asyncio backend."""

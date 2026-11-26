@@ -145,6 +145,7 @@ class TestOAuthAuthorizationCodeFlow:
         await session.commit()
 
         assert token_pair.access_token.startswith("nz_at_")
+        assert token_pair.refresh_token is not None
         assert token_pair.refresh_token.startswith("nz_rt_")
         assert token_pair.scope == "read write"
 
@@ -192,6 +193,7 @@ class TestOAuthAuthorizationCodeFlow:
         await session.commit()
 
         # 3. Use the refresh token to get a new access token
+        assert token_pair.refresh_token is not None
         stored_refresh = await token_service.validate_refresh_token(
             refresh_token=token_pair.refresh_token,
             client_id="refresh_test_client",
@@ -258,6 +260,7 @@ class TestOAuthAuthorizationCodeFlow:
         assert token_pair.scope == "read write delete"
 
         # Refresh with reduced scope
+        assert token_pair.refresh_token is not None
         stored_refresh = await token_service.validate_refresh_token(
             token_pair.refresh_token, "scope_test_client"
         )

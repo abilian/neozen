@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from neozen.core.groups import GroupService, ManagedGroupError
 from neozen.core.scim import SCIMGroupService
 from neozen.core.scim.errors import SCIMNotFoundError
 from neozen.core.scim.models import Group, SchemaUri
+from neozen.core.scim.patch import MembersPatch
 from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
@@ -564,7 +565,9 @@ def test_members_dont_undo_a_rename(
     sessions = directory.provider.app.state.session_factory
 
     class Slow(SCIMGroupAdapter):
-        async def patch(self, *args: Any) -> None:
+        async def patch(
+            self, group_id: str, changes: Mapping[str, Any], members: MembersPatch
+        ) -> None:
             async with sessions() as other:
                 await SCIMGroupService(SCIMGroupAdapter(other, "scim")).patch_group(
                     sales,
@@ -574,7 +577,7 @@ def test_members_dont_undo_a_rename(
                     ),
                 )
                 await other.commit()
-            await super().patch(*args)
+            await super().patch(group_id, changes, members)
 
     async def slowly(session: AsyncSession) -> None:
         await SCIMGroupService(Slow(session, "scim")).patch_group(

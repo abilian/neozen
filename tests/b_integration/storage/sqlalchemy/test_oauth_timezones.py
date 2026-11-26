@@ -7,11 +7,13 @@ migration changes nothing, and stored times stay as they were.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, inspect, select
+from sqlalchemy import DateTime, Engine, create_engine, inspect, select
 from sqlalchemy.pool import NullPool
+from sqlalchemy.types import TypeEngine
 
 from neozen.storage.sqlalchemy.base import Base
 from neozen.storage.sqlalchemy.schema import MIGRATIONS
@@ -26,10 +28,15 @@ COLUMNS = {
 NOON = datetime(2026, 1, 1, 12)  # ruff: ignore[call-datetime-without-tzinfo]  a time stored without a zone
 
 
+def _zoned(column_type: TypeEngine[Any]) -> bool:
+    assert isinstance(column_type, DateTime)
+    return column_type.timezone
+
+
 def _time_zones(engine: Engine) -> set[bool]:
     inspector = inspect(engine)
     return {
-        column["type"].timezone
+        _zoned(column["type"])
         for table, names in COLUMNS.items()
         for column in inspector.get_columns(table)
         if column["name"] in names

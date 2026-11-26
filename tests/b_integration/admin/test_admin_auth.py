@@ -8,8 +8,9 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import anyio
+import httpx
 import pytest
-from litestar import Litestar, Response
+from litestar import Litestar
 from litestar.testing import TestClient
 from pwdlib import PasswordHash
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -28,7 +29,7 @@ from neozen.storage.sqlalchemy.schema import SCHEMA_REVISION
 
 from .conftest import BASE_URL, SECRET_KEY, send_csrf_token, superadmin_client
 
-HOST = urlsplit(BASE_URL).hostname
+HOST = urlsplit(BASE_URL).netloc
 
 MEMORY_DB = "sqlite+aiosqlite:///:memory:"
 
@@ -56,6 +57,7 @@ def _password_is(db_url: str, email: str, password: str) -> bool:
         async with async_sessionmaker(engine)() as session:
             subject = await AdminService(session).subject_repo.get_one_by(email=email)
         await engine.dispose()
+        assert subject.hashed_password is not None
         return PasswordHash.recommended().verify(password, subject.hashed_password)
 
     return anyio.run(run)
@@ -312,7 +314,7 @@ NEW_PASSWORD = "N3w-passw0rd"
 
 def _change_password(
     client: TestClient, current: str, new: str, confirm: str | None = None
-) -> Response:
+) -> httpx.Response:
     return client.post(
         "/account/password",
         data={

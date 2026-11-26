@@ -7,6 +7,7 @@ on the test database (SQLite, or PostgreSQL in the Docker run).
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 import pytest
 from databases import Database
@@ -79,7 +80,7 @@ class TestSQLRepositoryProtocol:
         "filters", [{"name = '' OR 1=1 --": "x"}, {"missing": "x"}]
     )
     async def test_unknown_column_names_never_reach_the_sql(
-        self, sql_repository: SampleRepository, filters: dict[str, str]
+        self, sql_repository: SampleRepository, filters: dict[str, Any]
     ) -> None:
         with pytest.raises(ValueError, match="Not a column"):
             await sql_repository.get_many_by(**filters)

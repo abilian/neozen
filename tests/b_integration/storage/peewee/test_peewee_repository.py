@@ -269,13 +269,15 @@ class _CountingDatabase(peewee.SqliteDatabase):
 
     opened = closed = 0
 
-    def _connect(self):
-        type(self).opened += 1
-        return super()._connect()
+    def connect(self, reuse_if_open: bool = False) -> bool:
+        opened = super().connect(reuse_if_open)  # False: one was open already
+        type(self).opened += opened
+        return opened
 
-    def _close(self, conn):
-        type(self).closed += 1
-        return super()._close(conn)
+    def close(self) -> bool:
+        closed = super().close()  # False: none was open
+        type(self).closed += closed
+        return closed
 
 
 @pytest.mark.anyio
@@ -291,4 +293,5 @@ async def test_every_connection_is_closed(tmp_path: Path) -> None:
         await repository.create(id=str(i), name="x", value=i)
     assert await repository.count(name="x") == 5
 
+    assert _CountingDatabase.opened > 1  # the table's, and a worker's
     assert _CountingDatabase.opened == _CountingDatabase.closed

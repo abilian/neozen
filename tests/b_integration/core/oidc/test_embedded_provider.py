@@ -13,7 +13,7 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
@@ -24,6 +24,7 @@ from litestar.response import Redirect
 from pwdlib import PasswordHash
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.types import ASGIApp
 
 from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.exceptions import (
@@ -55,6 +56,7 @@ from neozen.web.oauth import (
     TokenEndpoint,
 )
 from neozen.web.oidc import UserInfoEndpoint
+from tests.conftest import RepositoryWrapper
 
 ISSUER = "https://hop3.example.com"
 REDIRECT_URI = "https://app.example.com/callback"
@@ -378,7 +380,8 @@ async def test_router_without_session_middleware(provider: Provider) -> None:
     # On the test's event loop: an asyncpg connection serves only the loop
     # that opened it, and AsyncTestClient runs the app on another.
     app = Litestar(route_handlers=[router])
-    transport = httpx.ASGITransport(app=app)
+    # Litestar types the ASGI scope as TypedDicts, httpx as a mapping.
+    transport = httpx.ASGITransport(app=cast("ASGIApp", app))
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         r = await client.get("/oauth/authorize", params=params, follow_redirects=False)
         assert r.status_code == 302, r.text
@@ -418,7 +421,7 @@ async def test_router_without_session_middleware(provider: Provider) -> None:
 
 
 async def _rows(provider: Provider, client_id: str) -> dict[str, int]:
-    counts = {}
+    counts: dict[str, int] = {}
     for model in (
         OAuthGrant,
         OAuthAuthorizationCode,
@@ -429,7 +432,7 @@ async def _rows(provider: Provider, client_id: str) -> dict[str, int]:
         result = await provider.session.execute(
             select(func.count()).where(model.client_id == client_id)
         )
-        counts[model.__tablename__] = result.scalar_one()
+        counts[model.__name__] = result.scalar_one()
     return counts
 
 
@@ -556,15 +559,17 @@ async def test_a_subject_kept_out_of_one_client_keeps_the_others(
 ) -> None:
     kept_out = await _client_id(provider)
     other = await _client_id(provider)
-    tokens = {}
+    refresh_tokens: dict[str, str] = {}
     for client_id in (kept_out, other):
         code, verifier = await _authorize(provider, client_id, "42")
-        tokens[client_id] = await _exchange(provider, client_id, code, verifier)
+        issued = await _exchange(provider, client_id, code, verifier)
+        assert issued.refresh_token is not None
+        refresh_tokens[client_id] = issued.refresh_token
 
     provider.status.kept_out.add(("42", kept_out))
     with pytest.raises(TokenInvalidGrantError, match="no longer active"):
-        await _refresh(provider, kept_out, tokens[kept_out].refresh_token)
-    refreshed = await _refresh(provider, other, tokens[other].refresh_token)
+        await _refresh(provider, kept_out, refresh_tokens[kept_out])
+    refreshed = await _refresh(provider, other, refresh_tokens[other])
     assert refreshed.access_token
 
 
@@ -686,14 +691,8 @@ async def test_code_exchange_without_any_client_id_is_refused(
 # -- Consent records its grant, or fails loudly -------------------------------
 
 
-class _FailingCreate:
+class _FailingCreate(RepositoryWrapper[Any]):
     """A grant repository whose writes fail, as a full disk or a lock would."""
-
-    def __init__(self, inner: Any) -> None:
-        self._inner = inner
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
 
     async def create(self, **data: Any) -> Any:
         msg = "disk full"

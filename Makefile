@@ -8,7 +8,7 @@ lint:
 	uv run ruff check
 	uv run ruff format --check
 	@make typecheck
-	# @make typecheck-tests
+	@make typecheck-tests
 
 typecheck:
 	uv run ty check src
@@ -19,8 +19,8 @@ typecheck:
 typecheck-tests:
 	uv run ty check tests
 	uv run pyrefly check tests
-	uv run zuban check tests
-	uv run mypy tests
+	# uv run zuban check tests
+	# uv run mypy tests
 
 format:
 	uv run ruff format

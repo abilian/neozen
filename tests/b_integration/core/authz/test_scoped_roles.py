@@ -31,6 +31,7 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleRepository,
 )
 from tests.concurrency import at_once
+from tests.conftest import RepositoryWrapper
 
 pytestmark = pytest.mark.anyio
 
@@ -39,25 +40,17 @@ PROJECT = resource("project", "42")
 AGENCY = organization("agency")
 
 
-class PlainRepository:
+class PlainRepository(RepositoryWrapper[RoleAssignment]):
     """Another storage's: equality lookups, and no resource types.
 
     Its assignments have no `resource_type`, as a model from before them.
     """
 
-    def __init__(self, repository: RoleAssignmentRepository) -> None:
-        self._repository = repository
-        self.model_type = repository.model_type
-        self.create = repository.create
-        self.update_obj = repository.update_obj
-        self.delete = repository.delete
-        self.get_one_by = repository.get_one_by
-        self.count = repository.count
-        self.exists = repository.exists
-
-    async def get_many_by(self, **filters: Any) -> list[RoleAssignment]:
+    async def get_many_by(
+        self, *, offset: int = 0, limit: int | None = None, **filters: Any
+    ) -> list[RoleAssignment]:
         assert "resource_type" not in filters
-        return await self._repository.get_many_by(**filters)
+        return await super().get_many_by(offset=offset, limit=limit, **filters)
 
 
 @pytest.fixture
@@ -72,9 +65,8 @@ async def session(
 
 @pytest.fixture(params=["SQL", "another storage"])
 async def roles(request: pytest.FixtureRequest, session: AsyncSession) -> RoleService:
-    assignments: Any = RoleAssignmentRepository(session=session)
-    if request.param != "SQL":
-        assignments = PlainRepository(assignments)
+    sql = RoleAssignmentRepository(session=session)
+    assignments = sql if request.param == "SQL" else PlainRepository(sql)
     service = RoleService(RoleRepository(session=session), assignments)
     await service.create_role("viewer", ["project:read"])
     await service.create_role("editor", ["project:read", "project:write"])

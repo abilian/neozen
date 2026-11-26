@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import anyio
 import pytest
@@ -156,12 +157,14 @@ class TestSessionServiceFactory:
 
         # Get initial activity time
         session1 = await service.validate_session(token, update_activity=False)
+        assert session1 is not None
         initial_activity = session1.last_activity_at
 
         # Validate again with update
         session2 = await service.validate_session(token, update_activity=True)
 
         # Activity should be updated (or at least not earlier)
+        assert session2 is not None
         assert session2.last_activity_at >= initial_activity
 
     async def test_revoke_session_by_token(
@@ -291,7 +294,7 @@ class TestRoleServiceFactory:
         session_factory: async_sessionmaker,
         subject_id: str,
         roles_created: list[str],  # noqa: ARG002
-        assignment: dict[str, object],
+        assignment: dict[str, Any],
     ) -> None:
         async with session_factory() as session:
             await role_service(session).assign_role(subject_id, "admin", **assignment)

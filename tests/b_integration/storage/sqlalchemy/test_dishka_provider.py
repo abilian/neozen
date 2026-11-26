@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import String
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import QueuePool
 
 from neozen.config import DatabaseConfig
 from neozen.core.identifiers import (
@@ -207,6 +208,7 @@ async def test_provider_from_config_applies_engine_settings(tmp_path: Path) -> N
     try:
         engine = await container.get(AsyncEngine)
         assert engine.echo is True
+        assert isinstance(engine.pool, QueuePool)
         assert engine.pool.size() == 3
     finally:
         await container.close()

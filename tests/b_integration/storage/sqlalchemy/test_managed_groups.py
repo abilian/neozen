@@ -208,7 +208,10 @@ async def test_unique_for_one_keeper_in_the_database(
 
 @pytest.mark.parametrize("how", ["change_members", "set_members", "delete_group"])
 async def test_deleted_before_the_lock(
-    session_factory: Sessions, async_engine: AsyncEngine, how: str
+    session_factory: Sessions,
+    async_engine: AsyncEngine,
+    how: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """It isn't found, rather than members of no group (SQLite, where nothing
     checks the foreign keys) or a failure (PostgreSQL)."""
@@ -228,7 +231,7 @@ async def test_deleted_before_the_lock(
                 await other.commit()
             return found
 
-        groups.group_repository.get_by_id = then_gone  # type: ignore[method-assign]
+        monkeypatch.setattr(groups.group_repository, "get_by_id", then_gone)
         arguments: dict[str, Any] = {
             "change_members": {"add": ["ann"]},
             "set_members": {"subject_ids": ["ann"]},
@@ -248,10 +251,10 @@ async def test_an_empty_external_id_removes_it(session_factory: Sessions) -> Non
         groups = _groups(session)
         options: dict[str, Any] = {"managed_by": KEEPER}
         one = await groups.create_group("One", external_id="x1", **options)
-        await groups.update_group(one.id, name="First", **options)
-        assert one.external_id == "x1"
-        await groups.update_group(one.id, external_id="", **options)
-        assert one.external_id is None
+        renamed = await groups.update_group(one.id, name="First", **options)
+        assert renamed.external_id == "x1"
+        cleared = await groups.update_group(one.id, external_id="", **options)
+        assert cleared.external_id is None
         for name in ("Two", "Three"):  # and none is taken
             await groups.create_group(name, external_id="", **options)
 

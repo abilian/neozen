@@ -80,9 +80,10 @@ def invite(invitations: InvitationService[Any], agency: str) -> Invite:
     async def invite(
         *grants: Grant, as_member: bool = False, email: str = GUEST, **options: Any
     ) -> str:
+        defaults: dict[str, Any] = {"invited_by": "ann", "organization_id": agency}
         _, token = await invitations.create_invitation(
             email,
-            **{"invited_by": "ann", "organization_id": agency} | options,
+            **defaults | options,
             as_member=as_member,
             grants=grants,
         )

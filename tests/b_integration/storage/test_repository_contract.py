@@ -86,7 +86,7 @@ class TortoiseTicket(TortoiseModel):
     name = fields.CharField(max_length=64)
     used_at = fields.DatetimeField(null=True)
 
-    class Meta:
+    class Meta(TortoiseModel.Meta):
         table = "tickets"
 
 

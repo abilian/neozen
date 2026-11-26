@@ -9,6 +9,7 @@ to test-isolated instances.
 from __future__ import annotations
 
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -130,7 +131,7 @@ async def litestar_otp_app(tmp_path: Path):
 
 
 @pytest.fixture
-async def client(litestar_otp_app) -> AsyncClient:
+async def client(litestar_otp_app) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=litestar_otp_app)
     async with AsyncClient(
         transport=transport,

@@ -150,7 +150,11 @@ def test_a_version_1_dump_still_restores(tmp_path: Path) -> None:
     subject = {"id": "s1", "email": "s1@example.com", "is_active": True}
     subject |= {"is_verified": False, "totp_enabled": False}
     subject["created_at"] = "2026-01-02T03:04:05+00:00"
-    assignment = {"id": "a1", "subject_id": "s1", "role_id": "r1"}
+    assignment: dict[str, str | None] = {
+        "id": "a1",
+        "subject_id": "s1",
+        "role_id": "r1",
+    }
     assignment |= {"scope_type": "global", "scope_id": None}
     assignment["granted_at"] = "2026-01-02T03:04:05+00:00"
     dump_file.write_text(

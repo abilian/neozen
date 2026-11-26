@@ -201,6 +201,10 @@ filterwarnings = [
     "ignore:The declarative_mixin decorator:sqlalchemy.exc.SADeprecationWarning:advanced_alchemy",
 ]
 
+#
+# Type checkers
+#
+
 [tool.mypy]
 warn_redundant_casts = true
 warn_unused_ignores = true
@@ -219,7 +223,8 @@ ignore_missing_imports = true
 unused-type-ignore-comment = "ignore"
 
 [tool.pyrefly]
-preset = "legacy"
+preset = "default"
+search-path = ["src", "."]
 ignore-missing-imports = [
     "qrcode.*",
     "ldap3.*",

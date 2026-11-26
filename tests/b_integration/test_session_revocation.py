@@ -64,13 +64,13 @@ def db(db_url: str) -> Iterator[async_sessionmaker[AsyncSession]]:
     anyio.run(engine.dispose)
 
 
-async def _load(subject_id: str) -> dict[str, str]:  # noqa: RUF029
-    return {"id": subject_id}
-
-
 @dataclass(frozen=True)
-class _FlaskUser(nz_flask.UserMixin):
+class _User(nz_flask.UserMixin):
     id: str
+
+
+async def _load(subject_id: str) -> _User:  # noqa: RUF029
+    return _User(subject_id)
 
 
 class TestLitestar:
@@ -154,7 +154,7 @@ class TestFlask:
         app = Flask(__name__)
         app.secret_key = "test-secret"
         neozen = nz_flask.NeoZen(app, session_service=sessions, cookie_secure=False)
-        neozen.subject_loader(_FlaskUser)
+        neozen.subject_loader(_User)
 
         @app.post("/password")
         @nz_flask.login_required

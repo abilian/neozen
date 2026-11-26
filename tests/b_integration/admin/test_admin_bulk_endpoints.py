@@ -15,16 +15,15 @@ from __future__ import annotations
 import io
 
 import pytest
-from litestar.testing import TestClient
 
 from neozen.admin.app import create_admin_app
 from neozen.admin.config import AdminConfig
 
-from .conftest import SECRET_KEY, superadmin_client
+from .conftest import SECRET_KEY, SuperadminClient, superadmin_client
 
 
 @pytest.fixture
-def admin_client(db_url: str) -> TestClient:
+def admin_client(db_url: str) -> SuperadminClient:
     # Not in memory: the tests restart the app, which disposes the engine,
     # and an in-memory database would go with it.
     config = AdminConfig(
@@ -35,7 +34,7 @@ def admin_client(db_url: str) -> TestClient:
 
 
 class TestImportFormGet:
-    def test_returns_200_with_form(self, admin_client: TestClient) -> None:
+    def test_returns_200_with_form(self, admin_client: SuperadminClient) -> None:
         with admin_client as client:
             response = client.get("/users/import")
         assert response.status_code == 200
@@ -50,7 +49,7 @@ class TestImportFormGet:
 
 class TestImportPostDryRun:
     def test_dry_run_shows_preview_without_persisting(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         csv_content = "email,username\nalice@example.com,alice\nbob@example.com,bob\n"
         files = {
@@ -77,7 +76,7 @@ class TestImportPostDryRun:
         assert "bob@example.com" not in export.text
 
     def test_dry_run_reports_validation_failures(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         csv_content = "email,username\nnot-an-email,bob\n,carol\n"
         files = {"csv_file": ("bad.csv", io.BytesIO(csv_content.encode()), "text/csv")}
@@ -96,7 +95,7 @@ class TestImportPostDryRun:
 
 class TestImportPostApply:
     def test_apply_creates_users_and_returns_results(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         csv_content = "email\nalice@example.com\nbob@example.com\n"
         files = {
@@ -123,7 +122,7 @@ class TestImportPostApply:
 
 
 class TestImportRejectsBadInput:
-    def test_missing_file_redirects(self, admin_client: TestClient) -> None:
+    def test_missing_file_redirects(self, admin_client: SuperadminClient) -> None:
         with admin_client as client:
             response = client.post(
                 "/users/import",
@@ -133,7 +132,7 @@ class TestImportRejectsBadInput:
         assert response.status_code == 303
         assert response.headers["location"] == "/users/import"
 
-    def test_non_utf8_file_redirects(self, admin_client: TestClient) -> None:
+    def test_non_utf8_file_redirects(self, admin_client: SuperadminClient) -> None:
         # Latin-1 byte that isn't valid UTF-8 mid-stream
         bad_bytes = b"email\nfoo\xc3\x28@example.com\n"
         files = {"csv_file": ("bad.csv", io.BytesIO(bad_bytes), "text/csv")}
@@ -150,7 +149,7 @@ class TestImportRejectsBadInput:
 
 class TestExport:
     def test_export_returns_csv_with_correct_headers(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.post("/users/export")

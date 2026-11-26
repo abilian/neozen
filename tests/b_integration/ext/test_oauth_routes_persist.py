@@ -385,10 +385,13 @@ async def test_a_deactivated_subject_loses_its_tokens(engine: AsyncEngine) -> No
             token_hash_key=HASH_KEY,
             subject_status=ActiveSubjects(factory),
         )
-        assert (await service.introspect_access_token(access))["active"] is True
+        introspected = await service.introspect_access_token(access)
+        assert introspected is not None
+        assert introspected["active"] is True
 
         async with factory() as other:
             stored = await other.get(Subject, "s1")
+            assert stored is not None
             stored.is_active = False
             await other.commit()
 
@@ -427,9 +430,12 @@ async def test_a_deactivated_clients_tokens_introspect_as_inactive(
             token_hash_key=HASH_KEY,
             subject_status=None,
         )
-        assert (await service.introspect_access_token(access))["active"] is True
+        introspected = await service.introspect_access_token(access)
+        assert introspected is not None
+        assert introspected["active"] is True
 
         client = await session.get(OAuthClient, client_id)
+        assert client is not None
         client.is_active = False
         await session.flush()
 

@@ -7,6 +7,7 @@ and protected routes.
 from __future__ import annotations
 
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -112,7 +113,7 @@ async def starlette_app(tmp_path: Path):
 
 
 @pytest.fixture
-async def client(starlette_app) -> AsyncClient:
+async def client(starlette_app) -> AsyncIterator[AsyncClient]:
     """Create async HTTP client for testing."""
     transport = ASGITransport(app=starlette_app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

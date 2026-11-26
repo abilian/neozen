@@ -26,9 +26,6 @@ from pwdlib import PasswordHash
 
 from neozen.core.crypto import get_token_hash
 from neozen.core.oauth.client_service import OAuthClientService
-from neozen.core.oauth.models import (
-    OAuthClientMethods,
-)
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.oidc import (
     DefaultClaimsProvider,
@@ -43,6 +40,12 @@ from neozen.web.oidc import (
     JWKSEndpoint,
     UserInfoEndpoint,
 )
+from tests.a_unit.core.oauth import stubs
+from tests.a_unit.core.oauth.stubs import (
+    MockOAuthAccessToken,
+    MockOAuthAuthorizationCode,
+    MockOAuthRefreshToken,
+)
 from tests.conftest import MockStorage
 
 # =============================================================================
@@ -51,57 +54,14 @@ from tests.conftest import MockStorage
 
 
 @dataclasses.dataclass
-class MockClient(OAuthClientMethods):
-    client_id: str
+class MockClient(stubs.MockOAuthClient):
     redirect_uris: str = ""
     allowed_grant_types: str = "authorization_code refresh_token"
     allowed_scopes: str = "openid profile email"
-    is_active: bool = True
     client_type: str = "confidential"
     client_secret_hash: str | None = dataclasses.field(
         default_factory=lambda: HASHER.hash(CLIENT_SECRET)
     )
-    require_pkce: bool = True
-    backchannel_logout_uri: str | None = None
-
-
-@dataclasses.dataclass
-class MockAuthCode:
-    code: str
-    client_id: str
-    subject_id: str
-    expires_at: datetime
-    response_type: str
-    redirect_uri: str | None
-    scope: str
-    code_challenge: str
-    code_challenge_method: str
-    nonce: str | None = None
-    auth_time: datetime | None = None
-    used_at: datetime | None = None
-
-
-@dataclasses.dataclass
-class MockAccessToken:
-    token_hash: str
-    client_id: str
-    subject_id: str
-    scope: str
-    expires_at: datetime
-    created_at: datetime
-    revoked_at: datetime | None
-
-
-@dataclasses.dataclass
-class MockRefreshToken:
-    token_hash: str
-    client_id: str
-    subject_id: str
-    scope: str
-    expires_at: datetime | None
-    created_at: datetime
-    revoked_at: datetime | None
-    access_token_hash: str | None
 
 
 @dataclasses.dataclass
@@ -195,27 +155,29 @@ def client_storage() -> MockStorage[MockClient]:
 
 
 @pytest.fixture
-def auth_code_storage() -> MockStorage[MockAuthCode]:
-    return MockStorage(MockAuthCode, [])
+def auth_code_storage() -> MockStorage[MockOAuthAuthorizationCode]:
+    return MockStorage(MockOAuthAuthorizationCode, [])
 
 
 @pytest.fixture
-def access_token_storage() -> MockStorage[MockAccessToken]:
-    return MockStorage(MockAccessToken, [])
+def access_token_storage() -> MockStorage[MockOAuthAccessToken]:
+    return MockStorage(MockOAuthAccessToken, [])
 
 
 @pytest.fixture
-def refresh_token_storage() -> MockStorage[MockRefreshToken]:
-    return MockStorage(MockRefreshToken, [])
+def refresh_token_storage() -> MockStorage[MockOAuthRefreshToken]:
+    return MockStorage(MockOAuthRefreshToken, [])
 
 
 @pytest.fixture
 def oauth_service(
     client_storage: MockStorage[MockClient],
-    auth_code_storage: MockStorage[MockAuthCode],
-    access_token_storage: MockStorage[MockAccessToken],
-    refresh_token_storage: MockStorage[MockRefreshToken],
-) -> OAuthTokenService[MockClient, MockAuthCode, MockAccessToken, MockRefreshToken]:
+    auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
+    access_token_storage: MockStorage[MockOAuthAccessToken],
+    refresh_token_storage: MockStorage[MockOAuthRefreshToken],
+) -> OAuthTokenService[
+    MockClient, MockOAuthAuthorizationCode, MockOAuthAccessToken, MockOAuthRefreshToken
+]:
     return OAuthTokenService(
         client_repository=client_storage,
         authorization_code_repository=auth_code_storage,
@@ -267,7 +229,7 @@ def discovery_endpoint() -> DiscoveryEndpoint:
 
 async def _seed_authorization_code(
     client_storage: MockStorage[MockClient],
-    auth_code_storage: MockStorage[MockAuthCode],
+    auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
     *,
     subject_id: str,
     scope: str,
@@ -301,7 +263,7 @@ class TestFullOIDCFlow:
     async def test_authorization_code_to_userinfo(
         self,
         client_storage: MockStorage[MockClient],
-        auth_code_storage: MockStorage[MockAuthCode],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
         userinfo_endpoint: UserInfoEndpoint,
         id_token_verifier: IDTokenVerifier,
@@ -364,7 +326,7 @@ class TestFullOIDCFlow:
     async def test_token_without_openid_no_id_token(
         self,
         client_storage: MockStorage[MockClient],
-        auth_code_storage: MockStorage[MockAuthCode],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
         alice: MockSubject,
     ) -> None:
@@ -393,7 +355,7 @@ class TestFullOIDCFlow:
     async def test_userinfo_filters_by_scope(
         self,
         client_storage: MockStorage[MockClient],
-        auth_code_storage: MockStorage[MockAuthCode],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
         userinfo_endpoint: UserInfoEndpoint,
         alice: MockSubject,
@@ -425,7 +387,7 @@ class TestFullOIDCFlow:
     async def test_refresh_grant_returns_new_id_token(
         self,
         client_storage: MockStorage[MockClient],
-        auth_code_storage: MockStorage[MockAuthCode],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
         id_token_verifier: IDTokenVerifier,
         alice: MockSubject,
@@ -520,7 +482,7 @@ class TestClientCredentialsFlow:
     async def test_machine_to_machine(
         self,
         client_storage: MockStorage[MockClient],
-        access_token_storage: MockStorage[MockAccessToken],
+        access_token_storage: MockStorage[MockOAuthAccessToken],
         token_endpoint: TokenEndpoint,
     ) -> None:
         """Client credentials grant for service-to-service auth."""
@@ -560,7 +522,7 @@ class TestTokenRevocation:
     async def test_revoke_access_token_breaks_userinfo(
         self,
         client_storage: MockStorage[MockClient],
-        auth_code_storage: MockStorage[MockAuthCode],
+        auth_code_storage: MockStorage[MockOAuthAuthorizationCode],
         token_endpoint: TokenEndpoint,
         userinfo_endpoint: UserInfoEndpoint,
         oauth_service: OAuthTokenService,

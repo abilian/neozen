@@ -21,7 +21,7 @@ class SampleModel(Model):
     name = fields.CharField(max_length=128)
     value = fields.IntField()
 
-    class Meta:
+    class Meta(Model.Meta):
         table = "sample_entity"
 
 

@@ -297,7 +297,7 @@ class TestOAuthClientService:
                 browser_state="expired-state",
             )
 
-        assert "expired" in str(exc_info.value.message)
+        assert "expired" in exc_info.value.message
 
     async def test_handle_callback_provider_mismatch(
         self,

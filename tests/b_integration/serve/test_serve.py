@@ -29,7 +29,11 @@ from neozen.serve import (
     generate_bootstrap_password,
 )
 from neozen.serve.bootstrap import format_bootstrap_notice
-from tests.b_integration.admin.conftest import SECRET_KEY, superadmin_client
+from tests.b_integration.admin.conftest import (
+    SECRET_KEY,
+    SuperadminClient,
+    superadmin_client,
+)
 
 # =============================================================================
 # ServeConfig
@@ -239,7 +243,7 @@ class TestFormatBootstrapNotice:
 
 
 @pytest.fixture
-def serve_client(db_url: str, tmp_path: Path) -> TestClient:
+def serve_client(db_url: str, tmp_path: Path) -> SuperadminClient:
     config = ServeConfig(
         db_url=db_url,
         session_dir=str(tmp_path / "sessions"),
@@ -250,14 +254,14 @@ def serve_client(db_url: str, tmp_path: Path) -> TestClient:
 
 
 class TestServeAppHealthChecks:
-    def test_healthz_returns_200(self, serve_client: TestClient) -> None:
+    def test_healthz_returns_200(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.get("/healthz")
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
 
     def test_readyz_returns_200_when_db_reachable(
-        self, serve_client: TestClient
+        self, serve_client: SuperadminClient
     ) -> None:
         with serve_client as client:
             response = client.get("/readyz")
@@ -266,7 +270,7 @@ class TestServeAppHealthChecks:
 
 
 class TestServeAppMountsAdmin:
-    def test_session_cookie_is_secure(self, serve_client: TestClient) -> None:
+    def test_session_cookie_is_secure(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.post(
                 "/login",
@@ -275,26 +279,26 @@ class TestServeAppMountsAdmin:
             )
         assert "secure" in response.headers.get("set-cookie", "").lower()
 
-    def test_admin_dashboard_reachable(self, serve_client: TestClient) -> None:
+    def test_admin_dashboard_reachable(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.get("/")
         assert response.status_code == 200
         # Dashboard polling partial should be in the response
         assert 'id="dashboard-stats"' in response.text
 
-    def test_admin_audit_reachable(self, serve_client: TestClient) -> None:
+    def test_admin_audit_reachable(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.get("/audit")
         assert response.status_code == 200
         assert 'id="audit-log-table"' in response.text
 
-    def test_admin_security_reachable(self, serve_client: TestClient) -> None:
+    def test_admin_security_reachable(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.get("/security")
         assert response.status_code == 200
         assert 'id="security-stats"' in response.text
 
-    def test_admin_users_export_reachable(self, serve_client: TestClient) -> None:
+    def test_admin_users_export_reachable(self, serve_client: SuperadminClient) -> None:
         with serve_client as client:
             response = client.post("/users/export")
         assert response.status_code == 200

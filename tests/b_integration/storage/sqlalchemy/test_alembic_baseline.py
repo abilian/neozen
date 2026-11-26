@@ -14,6 +14,8 @@ tests verify:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -37,13 +39,16 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    column,
     create_engine,
     event,
     func,
     inspect,
     select,
+    table,
     text,
 )
+from sqlalchemy.engine.interfaces import ReflectedColumn
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
@@ -132,7 +137,15 @@ class TestBaselineUpgrade:
                     "include_name": lambda name, *_: name != VERSION_TABLE,
                 },
             )
-            differences = compare_metadata(context, Base.metadata)
+            # Only PostgreSQL reads an index on expressions back, and MariaDB
+            # has none: the comparison says it skips the index.
+            skipped = (
+                nullcontext()
+                if conn.dialect.name == "postgresql"
+                else pytest.warns(Warning, match=_HELD_ONCE)
+            )
+            with skipped:
+                differences = compare_metadata(context, Base.metadata)
             if conn.dialect.name == "sqlite":
                 differences = [d for d in differences if not _added_in_place(d)]
             assert differences == []
@@ -199,7 +212,7 @@ class TestBaselineMetadata:
         assert f("postgresql://u:p@h/db") == "postgresql://u:p@h/db"
 
 
-def _code_columns(url: str) -> dict[str, dict]:
+def _code_columns(url: str) -> dict[str, ReflectedColumn]:
     engine = _engine(url)
     return {
         c["name"]: c for c in inspect(engine).get_columns("oauth_authorization_codes")
@@ -378,7 +391,7 @@ def test_upgrade_adds_a_missing_column(
     added = {c["name"]: c for c in inspect(engine).get_columns(table)}[column]
     assert isinstance(added["type"], column_type)
     assert added["nullable"]
-    if column_type is DateTime:
+    if isinstance(added["type"], DateTime):
         # SQLite and MariaDB have one datetime type, without a time zone.
         assert added["type"].timezone == (engine.dialect.name == "postgresql")
 
@@ -597,12 +610,27 @@ _HELD_ONCE = "uq_role_assignments_held_once"
 _BEFORE_SCOPED_ROLES = "0_13_groups_managed_by"
 
 
-def _assign(conn: Connection, *, expires: int | None = None, **values: str) -> None:
+_GLOBAL: Mapping[str, str] = {"scope_type": "GLOBAL"}
+
+
+def _assign(
+    conn: Connection,
+    *,
+    expires: int | None = None,
+    scope: Mapping[str, str] = _GLOBAL,
+    **values: str,
+) -> None:
     """An assignment, as the table is then; `expires` is a year."""
-    table = Table("role_assignments", MetaData(), autoload_with=conn)
-    row = {"subject_id": "s0", "role_id": "r1", "scope_type": "GLOBAL"} | values
+    row = {"subject_id": "s0", "role_id": "r1", **scope} | values
+    # Not reflected: SQLite warns it can't read the index on expressions.
+    assignments = table(
+        "role_assignments",
+        column("granted_at", DateTime()),
+        column("expires_at", DateTime()),
+        *map(column, row),
+    )
     conn.execute(
-        table.insert().values(
+        assignments.insert().values(
             granted_at=datetime(2026, 1, 1, tzinfo=UTC),
             expires_at=expires and datetime(expires, 1, 1, tzinfo=UTC),
             **row,
@@ -637,13 +665,13 @@ def test_upgrade_merges_assignments_stored_twice(
         _assign(conn, id="g-2027", expires=2027)
         _assign(conn, id="g-forever")
         _assign(conn, id="g-2028", expires=2028)
-        _assign(conn, id="t-2027", **_team("a"), expires=2027)
-        _assign(conn, id="t-2028", **_team("a"), expires=2028)
-        _assign(conn, id="t-2026", **_team("a"), expires=2026)
-        _assign(conn, id="e-1", **_team("e"))
-        _assign(conn, id="e-2", **_team("e"))
+        _assign(conn, id="t-2027", scope=_team("a"), expires=2027)
+        _assign(conn, id="t-2028", scope=_team("a"), expires=2028)
+        _assign(conn, id="t-2026", scope=_team("a"), expires=2026)
+        _assign(conn, id="e-1", scope=_team("e"))
+        _assign(conn, id="e-2", scope=_team("e"))
         # None of these is another's.
-        _assign(conn, id="other-team", **_team("b"))
+        _assign(conn, id="other-team", scope=_team("b"))
         _assign(conn, id="other-role", role_id="r2")
         _assign(conn, id="resource", scope_type="RESOURCE", scope_id="a")
 
@@ -709,7 +737,7 @@ def test_a_downgrade_doesnt_widen_a_role(
     command.upgrade(alembic_cfg, "head")
     with engine.begin() as conn:
         _assign(conn, id="global")
-        _assign(conn, id="scoped", **scope)
+        _assign(conn, id="scoped", scope=scope)
 
     with pytest.raises(RuntimeError, match="1 role assignments are in"):
         command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)

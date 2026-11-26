@@ -234,8 +234,6 @@ def litestar_server(
 def flask_page(page: Page, flask_server: str) -> Page:
     """Provide a Playwright page connected to the Flask server."""
     page.set_default_timeout(10000)  # 10 second timeout
-    # Store base URL for convenience
-    page.flask_base_url = flask_server  # type: ignore[attr-defined]
     return page
 
 
@@ -243,8 +241,6 @@ def flask_page(page: Page, flask_server: str) -> Page:
 def starlette_page(page: Page, starlette_server: str) -> Page:
     """Provide a Playwright page connected to the Starlette server."""
     page.set_default_timeout(10000)  # 10 second timeout
-    # Store base URL for convenience
-    page.starlette_base_url = starlette_server  # type: ignore[attr-defined]
     return page
 
 
@@ -252,8 +248,6 @@ def starlette_page(page: Page, starlette_server: str) -> Page:
 def litestar_page(page: Page, litestar_server: str) -> Page:
     """Provide a Playwright page connected to the Litestar server."""
     page.set_default_timeout(10000)  # 10 second timeout
-    # Store base URL for convenience
-    page.litestar_base_url = litestar_server  # type: ignore[attr-defined]
     return page
 
 

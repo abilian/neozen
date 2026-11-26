@@ -103,10 +103,9 @@ class Directory(socketserver.ThreadingTCPServer):
 class _Exchange(socketserver.BaseRequestHandler):
     """One client's connection: a request, its answers, until it leaves."""
 
-    server: Directory
-
     def handle(self) -> None:
         directory = self.server
+        assert isinstance(directory, Directory)
         directory.contacted = True
         client = self.request
         with contextlib.suppress(OSError):  # the client left

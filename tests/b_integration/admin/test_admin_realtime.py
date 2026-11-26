@@ -9,16 +9,15 @@ attributes that hook them up.
 from __future__ import annotations
 
 import pytest
-from litestar.testing import TestClient
 
 from neozen.admin.app import create_admin_app
 from neozen.admin.config import AdminConfig
 
-from .conftest import SECRET_KEY, superadmin_client
+from .conftest import SECRET_KEY, SuperadminClient, superadmin_client
 
 
 @pytest.fixture
-def admin_client(db_url: str) -> TestClient:
+def admin_client(db_url: str) -> SuperadminClient:
     config = AdminConfig(
         db_url=db_url,
         secret_key=SECRET_KEY,
@@ -32,7 +31,9 @@ def admin_client(db_url: str) -> TestClient:
 
 
 class TestAuditLogTail:
-    def test_tail_endpoint_returns_partial(self, admin_client: TestClient) -> None:
+    def test_tail_endpoint_returns_partial(
+        self, admin_client: SuperadminClient
+    ) -> None:
         with admin_client as client:
             response = client.get("/audit/tail")
         assert response.status_code == 200
@@ -48,7 +49,7 @@ class TestAuditLogTail:
         assert "Apply Filters" not in body
 
     def test_audit_list_page_enables_polling_when_no_filters(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.get("/audit")
@@ -59,7 +60,7 @@ class TestAuditLogTail:
         assert 'hx-get="audit/tail"' in body
 
     def test_audit_list_page_disables_polling_with_filters(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.get("/audit?event_type=auth")
@@ -70,7 +71,7 @@ class TestAuditLogTail:
         assert 'hx-get="audit/tail"' not in body
 
     def test_audit_list_page_disables_polling_on_page_2(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.get("/audit?page=2")
@@ -86,7 +87,9 @@ class TestAuditLogTail:
 
 
 class TestSecurityStats:
-    def test_stats_endpoint_returns_partial(self, admin_client: TestClient) -> None:
+    def test_stats_endpoint_returns_partial(
+        self, admin_client: SuperadminClient
+    ) -> None:
         with admin_client as client:
             response = client.get("/security/stats")
         assert response.status_code == 200
@@ -101,7 +104,7 @@ class TestSecurityStats:
         assert "MFA Adoption" in body
 
     def test_security_dashboard_includes_polling_partial(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.get("/security")
@@ -117,7 +120,9 @@ class TestSecurityStats:
 
 
 class TestDashboardStats:
-    def test_stats_endpoint_returns_partial(self, admin_client: TestClient) -> None:
+    def test_stats_endpoint_returns_partial(
+        self, admin_client: SuperadminClient
+    ) -> None:
         with admin_client as client:
             response = client.get("/dashboard/stats")
         assert response.status_code == 200
@@ -132,7 +137,7 @@ class TestDashboardStats:
         assert "Role Assignments" in body
 
     def test_main_dashboard_includes_polling_partial(
-        self, admin_client: TestClient
+        self, admin_client: SuperadminClient
     ) -> None:
         with admin_client as client:
             response = client.get("/")

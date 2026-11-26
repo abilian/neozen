@@ -6,9 +6,8 @@ so these tests run without external dependencies.
 
 from __future__ import annotations
 
-from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from ldap3 import MOCK_SYNC, OFFLINE_SLAPD_2_4, Connection, Server
@@ -92,9 +91,10 @@ def _populate_mock_server(server: Server) -> None:
 
 
 @pytest.fixture
-def mock_server() -> Generator[Server, None, None]:
+def mock_server() -> Server:
     """Create a mock ldap3 server pre-populated with test data."""
-    server = Server("ldap.test", get_info=OFFLINE_SLAPD_2_4)
+    # types-ldap3 leaves out the offline schemas that ldap3 takes.
+    server = Server("ldap.test", get_info=cast("Any", OFFLINE_SLAPD_2_4))
     _populate_mock_server(server)
     return server
 
@@ -447,11 +447,15 @@ class TestConnectionSecurity:
     "secure",
     [{"url": "ldaps://ldap.example.com"}, {"start_tls": True}, {"use_ssl": True}],
 )
-def test_a_password_is_sent_over_tls_only(secure: dict) -> None:
+def test_a_password_is_sent_over_tls_only(secure: dict[str, Any]) -> None:
     """Passwords used to cross the network in clear: the service account's
     by default, the users' at sign-in whenever the search was anonymous."""
-    insecure = {"url": "ldap://ldap.example.com", "bind_password": "secret"}
-    for config in (insecure, {"url": "ldap://ldap.example.com"}):
+    insecure: dict[str, Any] = {
+        "url": "ldap://ldap.example.com",
+        "bind_password": "secret",
+    }
+    anonymous: dict[str, Any] = {"url": "ldap://ldap.example.com"}
+    for config in (insecure, anonymous):
         with pytest.raises(ValueError, match="in clear"):
             LDAPConfig(**config)
     LDAPConfig(**(insecure | secure))
