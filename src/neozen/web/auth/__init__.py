@@ -9,6 +9,7 @@ from __future__ import annotations
 from neozen.web.auth.backend import (
     AuthBackendBase,
     SameSitePolicy,
+    SessionServiceProtocol,
     SubjectLoader,
     SubjectRolesProtocol,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "AuthBackendBase",
     "SameSitePolicy",
     "SubjectLoader",
+    "SessionServiceProtocol",
     "SubjectRolesProtocol",
     "check_user_permission",
     "check_user_permissions",

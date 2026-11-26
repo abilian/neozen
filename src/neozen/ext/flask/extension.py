@@ -10,14 +10,16 @@ from datetime import timedelta
 
 from flask import Flask, Response, flash, g, redirect, request, url_for
 
-from neozen.core.session import SessionError, SessionService
+from neozen.core.session import SessionError
 from neozen.core.sync import run_sync
-from neozen.web.auth.backend import SubjectRolesProtocol
+from neozen.web.auth.backend import SessionServiceProtocol, SubjectRolesProtocol
 from neozen.web.auth.redirects import login_url_with_next
 
 from .mixins import AnonymousUser
 
 if typing.TYPE_CHECKING:
+    from flask.typing import ResponseReturnValue
+
     from .mixins import FlaskSubject
 
 
@@ -51,7 +53,7 @@ class NeoZenState:
     """Internal state stored on Flask app."""
 
     extension: NeoZen
-    session_service: SessionService[typing.Any] | None = None
+    session_service: SessionServiceProtocol | None = None
 
 
 class NeoZen:
@@ -78,7 +80,7 @@ class NeoZen:
         self,
         app: Flask | None = None,
         *,
-        session_service: SessionService[typing.Any] | None = None,
+        session_service: SessionServiceProtocol | None = None,
         role_service: SubjectRolesProtocol | None = None,
         cookie_name: str = "neozen_session",
         cookie_max_age: timedelta | None = None,
@@ -127,7 +129,7 @@ class NeoZen:
 
         # Callbacks (stored on extension, not app state, so they can be set before init_app)
         self._subject_loader: SubjectLoader | None = None
-        self._unauthorized_callback: Callable[[], Response] | None = None
+        self._unauthorized_callback: Callable[[], ResponseReturnValue] | None = None
 
         if app is not None:
             self.init_app(app)
@@ -203,8 +205,8 @@ class NeoZen:
         return callback
 
     def unauthorized_handler(
-        self, callback: Callable[[], Response]
-    ) -> Callable[[], Response]:
+        self, callback: Callable[[], ResponseReturnValue]
+    ) -> Callable[[], ResponseReturnValue]:
         """Register custom unauthorized handler.
 
         This handler is called when an unauthenticated user tries to
@@ -297,7 +299,7 @@ class NeoZen:
 
         return response
 
-    def handle_unauthorized(self) -> Response:
+    def handle_unauthorized(self) -> ResponseReturnValue:
         """Handle unauthorized access.
 
         Returns a response for unauthenticated users trying to access
@@ -311,15 +313,12 @@ class NeoZen:
         if self.login_view:
             if self.login_message:
                 flash(self.login_message, self.login_message_category)
-            return typing.cast(
-                Response,
-                redirect(
-                    login_url_with_next(
-                        url_for(self.login_view),
-                        request.script_root + request.path,  # the mount too
-                        request.query_string.decode(),
-                    )
-                ),
+            return redirect(
+                login_url_with_next(
+                    url_for(self.login_view),
+                    request.script_root + request.path,  # the mount too
+                    request.query_string.decode(),
+                )
             )
 
         # Default: return 401

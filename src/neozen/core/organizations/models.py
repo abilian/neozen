@@ -152,7 +152,7 @@ class ResourcesIn(Protocol):
     """
 
     async def __call__(
-        self, organization_id: str, held: Collection[Scope]
+        self, organization_id: str, held: Collection[Scope], /
     ) -> Collection[Scope]: ...
 
 

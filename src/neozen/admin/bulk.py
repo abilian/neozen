@@ -105,7 +105,7 @@ class BulkImportResult:
             and row.status != BulkRowStatus.FAILED
         }
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, typing.Any]:
         return {
             "total_rows": self.total_rows,
             "created": self.created,

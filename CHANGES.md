@@ -23,6 +23,10 @@ Typing, for applications that check theirs:
 - The signed-in user is anything with an `id`: `SubjectLike`, in `neozen.core.subject`, for the subject loaders, `get_current_user`, `login_user` and `AuthorizationEndpoint`. They wanted a `neozen.core.subject.Subject`, which neither the application's models nor NeoZen's SQL `Subject` are. In Flask, it also has `is_authenticated` (`FlaskSubject`, which `UserMixin` provides), so `current_user.is_authenticated` checks.
 - `@login_required` and `@fresh_login_required`, with or without arguments, keep the view's type in Flask and Starlette; `@app.route` over them was refused.
 - `RegistrationEndpoint` and `collect_allowed_origins` take the client service of any client model; `ListResponse` says which resources it holds. SCIM's `create` and `replace` take any body, which they validate.
+- The extensions' `session_service` takes a `SessionServiceFactory`, as the guides pass it, and not only a `SessionService`: both are a `SessionServiceProtocol`, in `neozen.web.auth`.
+- A `ResourcesIn` callback may name its parameters as it likes.
+- `BulkImportResult.to_dict()` gives a `dict[str, Any]`, whose values can be read.
+- Flask's `unauthorized_handler` takes a handler that returns what a view may, such as `(response, 401)`, and not only a `Response`.
 
 ## [0.13.0] - 2026-11-25
 

@@ -16,7 +16,6 @@ from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
-    from neozen.core.session import SessionService
     from neozen.core.subject import SubjectLike
 
 SameSitePolicy = typing.Literal["lax", "strict", "none"]
@@ -32,6 +31,36 @@ class SubjectRolesProtocol(typing.Protocol):
     async def get_roles(self, subject_id: str) -> list[Role]:
         """The roles the subject holds, with their permissions."""
         ...
+
+
+class SessionServiceProtocol(typing.Protocol):
+    """What the framework extensions ask of the sessions.
+
+    `neozen.core.session.SessionService` implements it, and so does
+    `neozen.storage.sqlalchemy.SessionServiceFactory`, which makes one per
+    request. An invalid token raises `SessionError`, or gives None.
+    """
+
+    @property
+    def lifetime(self) -> timedelta: ...
+
+    async def create_session(
+        self,
+        subject_id: str,
+        *,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+    ) -> str: ...
+
+    async def validate_session(
+        self, token: str, *, update_activity: bool = True
+    ) -> SessionModel | None: ...
+
+    async def revoke_session_by_token(self, token: str) -> None: ...
+
+    async def revoke_all_sessions(
+        self, subject_id: str, *, except_token_hash: str | None = None
+    ) -> int: ...
 
 
 @dataclass
@@ -58,7 +87,7 @@ class AuthBackendBase:
             `has_permission`, `roles` and `permissions`.
     """
 
-    session_service: SessionService[typing.Any]
+    session_service: SessionServiceProtocol
     subject_loader: SubjectLoader
 
     # Cookie configuration
@@ -181,6 +210,7 @@ __all__ = [
     "FRESH_LOGIN_MAX_AGE",
     "AuthBackendBase",
     "SameSitePolicy",
+    "SessionServiceProtocol",
     "SubjectLoader",
     "signed_in_within",
 ]
