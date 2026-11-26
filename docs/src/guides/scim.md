@@ -242,9 +242,10 @@ How SCIM users map to subjects:
 
 - `id` is the subject's, a UUID.
 - `userName` is the subject's email, the address it signs in with; it must be an email address. `emails` is that one address.
-- `active` is the subject's `is_active`. A deactivated subject signs nobody in, by cookie or by token.
+- `active` is the subject's `is_active`. A deactivated subject signs nobody in, by cookie or by token, and its sessions end, as they do when it is reactivated. Its OAuth tokens are refused while it is inactive, by a token service given `subject_status`, as `neozen serve`'s is.
 - `DELETE` deactivates the subject: it stays, with its roles and history, and `GET` still finds it, inactive.
-- A `password`, if the identity provider sends one (Okta can), replaces the subject's; it is never returned.
+- A `password`, if the identity provider sends one (Okta can), replaces the subject's, and ends its sessions; it is never returned. The same password sent again changes nothing.
+- A new `userName` isn't a verified address: the subject's `is_verified` becomes false.
 - An account that administers the installation (`superuser`, `admin`, or a role granting `*:*`) can be deactivated, unless it is the last active superadmin. Its password, its email and its reactivation answer 403: whoever provisions could otherwise become an administrator, or bring one back. Change those in the console. A directory that syncs passwords gets that 403 for administrators at each sync.
 - Names, `externalId` and phone numbers have no column in NeoZen's subjects, and aren't kept.
 

@@ -9,9 +9,11 @@ a subject.
   with; `emails` is that one address.
 - `active` is `is_active`. DELETE deactivates the subject rather than
   deleting it, so its grants and history stay; a deactivated subject
-  signs nobody in, by cookie or by token.
+  signs nobody in, by cookie or by token. Its sessions end, and they end
+  again when it is reactivated.
 - A `password`, if the provider sends one, is hashed and replaces the
-  subject's.
+  subject's, and its sessions end; the same one again changes nothing.
+- A new address isn't verified.
 - An account that administers the installation can be deactivated,
   unless it is the last superadmin. Its password, its email and its
   reactivation are refused (403): whoever provisions could otherwise
@@ -39,6 +41,7 @@ from advanced_alchemy.exceptions import IntegrityError
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import CursorResult, exc, select, update
 
+from neozen.core.factors.password import verify_hash
 from neozen.core.groups import GroupService
 from neozen.core.groups.service import GroupAlreadyExistsError
 from neozen.core.scim.errors import (
@@ -57,7 +60,7 @@ from neozen.core.scim.models import (
 )
 from neozen.core.utils import ensure_utc, generate_id
 from neozen.storage.base import DoesNotExist
-from neozen.storage.sqlalchemy.models import Group, GroupMembership, Subject
+from neozen.storage.sqlalchemy.models import Group, GroupMembership, Session, Subject
 from neozen.storage.sqlalchemy.repositories import (
     MAX_IDS,
     GroupMembershipRepository,
@@ -136,15 +139,43 @@ class SCIMSubjectAdapter:
                 raise SCIMError(msg, status=403)
             if not active:
                 await self._let_go(subject)
+        password = await self._new_password(subject, user)
+        # Only a person active before and after keeps them: one reactivated
+        # before 0.13.1 could have kept them from its deactivation.
+        if password or not (active and subject.is_active):
+            await self._end_sessions(subject)
         updated = await self.subjects.update_obj(
-            subject, email=email, is_active=active, **self._password(user)
+            subject,
+            email=email,
+            is_active=active,
+            is_verified=subject.is_verified and email == subject.email,
+            **password,
         )
         return _to_scim(updated)
 
     async def delete(self, user_id: str) -> None:
         subject = await self._existing(user_id)
         await self._let_go(subject)
+        await self._end_sessions(subject)
         await self.subjects.update_obj(subject, is_active=False)
+
+    async def _new_password(self, subject: Subject, user: User) -> dict[str, Any]:
+        """The columns of the password sent, unless it is the one there is:
+        a directory may send it again at each sync."""
+        if user.password and subject.hashed_password is not None:
+            same, _ = await verify_hash(
+                self.hasher, user.password, subject.hashed_password
+            )
+            if same:
+                return {}
+        return self._password(user)
+
+    async def _end_sessions(self, subject: Subject) -> None:
+        await self.subjects.session.execute(
+            update(Session)
+            .where(Session.subject_id == subject.id, Session.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
 
     async def _administers(self, subject: Subject) -> bool:
         roles = await roles_in_force(self.subjects.session, subject.id)

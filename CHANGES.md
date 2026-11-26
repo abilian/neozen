@@ -4,6 +4,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+### Security
+
+- LDAP over `ldaps://`, or in clear with `allow_cleartext_bind`, didn't bind, from 0.10.0 to 0.13.0. `authenticate_user` and the repository's lookups always failed, so nobody signed in, and `bind_async` (in `neozen.storage.ldap.connection`, not exported) gave a connection for any password. StartTLS wasn't concerned. It binds again.
+- LDAP follows no referral. ldap3 followed them to any host, and bound there with the service account's password, in clear or without checking the server's certificate, in every version. A search that the server answers with a referral raises `LDAPConnectionError`; references among the results are left out, as before.
+- SCIM: deactivating someone (`active: false` or `DELETE`) or changing their password ends their sessions, as the console does, and reactivating them ends those left from an earlier deactivation. The same password sent again changes nothing. A new address isn't verified any more.
+
 ## [0.13.0] - 2026-11-25
 
 Organizations, with members, owners, roles that apply in them, and invitations; groups that a directory keeps, over SCIM.

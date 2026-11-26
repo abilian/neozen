@@ -98,6 +98,8 @@ if user is None:
 3. A successful bind means the password is correct
 4. The bound connection is then closed (no session is kept open)
 
+Referrals aren't followed: ldap3 would bind wherever one points, with the service account's password. A search that the server answers with a referral raises `LDAPConnectionError`; point `base_dn` at the server that holds the entries. References among the results (Active Directory adds some to a search from the root of a domain) are left out.
+
 ## Read-Only by Default
 
 Write operations (`create`, `update_obj`, `delete`) raise `NotImplementedError` by default. Many LDAP deployments are read-only from the application's perspective. To add write support, subclass `LDAPSubjectRepository` and implement the methods using ldap3's `add()`, `modify()`, and `delete()` operations.

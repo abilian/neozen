@@ -39,7 +39,7 @@ def _bind(config: LDAPConfig, dn: str | None, password: str | None) -> Any:
     Returns the connection on success, raises LDAPConnectionError otherwise.
     """
     from ldap3 import (  # ruff: ignore[import-outside-top-level]
-        AUTO_BIND_DEFAULT,
+        AUTO_BIND_NO_TLS,
         AUTO_BIND_TLS_BEFORE_BIND,
         Connection,
     )
@@ -51,10 +51,15 @@ def _bind(config: LDAPConfig, dn: str | None, password: str | None) -> Any:
             server,
             user=dn or None,
             password=password or None,
+            # Not AUTO_BIND_DEFAULT, which binds in a `with` block only: any
+            # password would do.
             auto_bind=(
-                AUTO_BIND_TLS_BEFORE_BIND if config.start_tls else AUTO_BIND_DEFAULT
+                AUTO_BIND_TLS_BEFORE_BIND if config.start_tls else AUTO_BIND_NO_TLS
             ),
             receive_timeout=int(config.receive_timeout),
+            # ldap3 follows them to any host, and binds there with this password,
+            # in clear or without a look at the certificate.
+            auto_referrals=False,
         )
     except LDAPException as e:
         msg = f"LDAP bind failed: {e}"
