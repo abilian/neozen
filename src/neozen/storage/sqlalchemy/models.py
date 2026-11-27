@@ -88,6 +88,11 @@ class Subject(AuditColumns, Base):
     # The time step of the last accepted code: a code is good only once.
     totp_last_counter: Mapped[int | None] = mapped_column(Integer(), nullable=True)
 
+    @property
+    def is_authenticated(self) -> bool:
+        """Signed in, as Flask's `current_user` asks: a loaded subject is."""
+        return True
+
     def __repr__(self) -> str:
         return f"<Subject id={self.id} email={self.email}>"
 

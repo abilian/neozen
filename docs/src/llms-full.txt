@@ -1743,6 +1743,8 @@ neozen = NeoZen(app, session_service=session_service)
 neozen.subject_loader(create_subject_loader(session_factory))
 ```
 
+`create_subject_loader` gives NeoZen's subjects. A loader of your own returns your user class, which needs `is_authenticated`: give it `UserMixin`, as below. Without it, `@login_required` raises `AttributeError`.
+
 ## Login
 
 ```python

@@ -18,6 +18,8 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Fixed
 
+- Flask, set up as the guides do, with `create_subject_loader`: `login_required` turned away whoever had signed in, in every published version, as NeoZen's `Subject` had no `is_authenticated`. It has one, always true.
+
 Typing, for applications that check theirs:
 
 - The signed-in user is anything with an `id`: `SubjectLike`, in `neozen.core.subject`, for the subject loaders, `get_current_user`, `login_user` and `AuthorizationEndpoint`. They wanted a `neozen.core.subject.Subject`, which neither the application's models nor NeoZen's SQL `Subject` are. In Flask, it also has `is_authenticated` (`FlaskSubject`, which `UserMixin` provides), so `current_user.is_authenticated` checks.

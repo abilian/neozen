@@ -32,7 +32,7 @@ from neozen.ext import (
     litestar as nz_litestar,
     starlette as nz_starlette,
 )
-from neozen.storage.sqlalchemy import SessionServiceFactory
+from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_loader
 from neozen.storage.sqlalchemy.base import Base, create_engine
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
@@ -154,7 +154,7 @@ class TestFlask:
         app = Flask(__name__)
         app.secret_key = "test-secret"
         neozen = nz_flask.NeoZen(app, session_service=sessions, cookie_secure=False)
-        neozen.subject_loader(_User)
+        neozen.subject_loader(create_subject_loader(db))  # as the guide does
 
         @app.post("/password")
         @nz_flask.login_required
