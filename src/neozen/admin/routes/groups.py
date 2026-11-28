@@ -43,10 +43,15 @@ async def list_groups(
     )
 
 
-@get("/groups/create", sync_to_thread=False)
-def create_group_form(request: Request) -> Response:
+@get("/groups/create")
+async def create_group_form(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
     """Show create group form."""
-    return render_template(request, "groups/create.html", {})
+    organizations = await service.list_organizations()
+    return render_template(
+        request, "groups/create.html", {"organizations": organizations}
+    )
 
 
 @post("/groups/create")
@@ -57,13 +62,16 @@ async def create_group(
     form_data = await request.form()
     name = form_data.get("name", "").strip()
     description = form_data.get("description", "").strip()
+    organization_id = form_data.get("organization_id", "").strip() or None
 
     if not name:
         flash(request, "Group name is required.", "error")
         return redirect(request, "/groups/create")
 
     try:
-        group = await service.create_group(name=name, description=description)
+        group = await service.create_group(
+            name=name, description=description, organization_id=organization_id
+        )
         await commit_audited(request, service, group_id=group.id, name=name)
         flash(request, f"Group '{name}' created successfully.", "success")
         return redirect(request, f"/groups/{group.id}")
@@ -98,6 +106,8 @@ async def group_detail(
         "groups/detail.html",
         {
             "group": group,
+            "organization": group.organization_id
+            and await service.get_organization(group.organization_id),
             "members": members,
             "assignments": assignments,
             # Held everywhere, in force: what "Add Role" would only renew.

@@ -424,10 +424,16 @@ class GroupRepository(NeoZenRepository[Group]):
         return await self.get_one_or_none(id=group_id)
 
     async def get_by_name(
-        self, name: str, managed_by: str | None = None
+        self,
+        name: str,
+        managed_by: str | None = None,
+        organization_id: str | None = None,
     ) -> Group | None:
-        """The first of that name and keeper (the console allows several)."""
-        found = await self.get_many_by(name=name, managed_by=managed_by, limit=1)
+        """The first of that name, keeper and organization (there may be
+        several, from before names were checked there)."""
+        found = await self.get_many_by(
+            name=name, managed_by=managed_by, organization_id=organization_id, limit=1
+        )
         return found[0] if found else None
 
     async def list_all(self) -> list[Group]:
@@ -463,6 +469,22 @@ class GroupMembershipRepository(NeoZenRepository[GroupMembership]):
 
     async def list_for_subject(self, subject_id: str) -> list[GroupMembership]:
         return await self.get_many_by(subject_id=subject_id)
+
+    async def leave_groups_of(self, organization_id: str, subject_id: str) -> None:
+        """Implements `neozen.core.organizations.GroupsOfOrganizations`."""
+        await self.session.execute(
+            sqlalchemy
+            .delete(GroupMembership)
+            .where(
+                GroupMembership.subject_id == subject_id,
+                GroupMembership.group_id.in_(
+                    sqlalchemy.select(Group.id).where(
+                        Group.organization_id == organization_id
+                    )
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
 
     async def change_members(
         self, group_id: str, *, add: Collection[str], remove: Collection[str]

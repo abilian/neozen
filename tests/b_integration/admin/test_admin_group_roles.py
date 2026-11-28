@@ -79,3 +79,21 @@ def test_the_group_page_says_where_until_when_and_who_adds(app: Litestar) -> Non
     form = page.split('name="role_name"', 1)[1].split("</select>", 1)[0]
     assert '<option value="reviewer">' in form
     assert '<option value="editor">' not in form
+
+
+def test_a_group_is_made_in_an_organization(app: Litestar) -> None:
+    """And its name is taken once there."""
+
+    async def agency(service: AdminService) -> str:
+        return (await service.create_organization("Agency", "agency")).id
+
+    with superadmin_client(app) as client:
+        org = _run(client, app, agency)
+        form = client.get("/groups/create").text
+        data = {"name": "Juniors", "organization_id": org}
+        made = client.post("/groups/create", data=data)
+        again = client.post("/groups/create", data=data)
+
+    assert f'<option value="{org}">Agency</option>' in form
+    assert f'href="organizations/{org}"' in made.text
+    assert "already exists" in again.text

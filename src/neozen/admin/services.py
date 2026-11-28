@@ -18,8 +18,9 @@ from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType, group_may_hold
 from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
 from neozen.core.groups.models import GroupRole
-from neozen.core.groups.service import require_keeper
+from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
+from neozen.core.organizations.exceptions import OrganizationNotFoundError
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.factories import organization_service
 from neozen.storage.sqlalchemy.functions import utc_date
@@ -1005,11 +1006,20 @@ class AdminService:
             name: Group name
             description: Group description
             parent_id: Parent group ID for nested groups
-            organization_id: Organization ID for multi-tenant
+            organization_id: The organization it is of; None for none
 
         Returns:
             The created group
+
+        Raises:
+            GroupAlreadyExistsError: The name is taken, in the organization.
+            OrganizationNotFoundError: There is no such organization.
         """
+        if organization_id is not None and not await self.organization_repo.lock(
+            organization_id
+        ):
+            raise OrganizationNotFoundError(organization_id)
+        await self._require_free_name(name, organization_id)
         group = Group(
             id=generate_id(),
             name=name,
@@ -1041,7 +1051,8 @@ class AdminService:
         """
         group = await self._own_group(group_id)
         updates: dict[str, Any] = {}
-        if name is not None:
+        if name is not None and name != group.name:
+            await self._require_free_name(name, group.organization_id)
             updates["name"] = name
         if description is not None:
             updates["description"] = description
@@ -1059,6 +1070,12 @@ class AdminService:
         """
         group = await self._own_group(group_id)
         await self.group_repo.delete(group)
+
+    async def _require_free_name(self, name: str, organization_id: str | None) -> None:
+        """Names are unique among administrators' groups, per organization."""
+        if await self.group_repo.get_by_name(name, None, organization_id):
+            msg = f"Group '{name}' already exists"
+            raise GroupAlreadyExistsError(msg)
 
     async def _own_group(self, group_id: str) -> Group:
         """A group administrators keep, so may change here.
@@ -1102,7 +1119,11 @@ class AdminService:
         if role not in set(GroupRole):
             msg = f"Unknown membership role {role!r}: owner, admin or member"
             raise ValueError(msg)
-        await self._own_group(group_id)
+        group = await self._own_group(group_id)
+        if group.organization_id is not None:
+            await self.organization_service.require_member(
+                group.organization_id, subject_id
+            )
         # Already a member: the new role replaces the old one.
         existing = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
@@ -1151,7 +1172,14 @@ class AdminService:
 
     async def lock_group(self, group_id: str) -> None:
         """Hold the group until the transaction ends: a role given to it waits
-        for a member being added, whose check read its roles."""
+        for a member being added, whose check read its roles.
+
+        Its organization first, as `OrganizationService` locks them: in one
+        order, two changes don't wait for each other.
+        """
+        group = await self.group_repo.get_by_id(group_id)
+        if group is not None and group.organization_id is not None:
+            await self.organization_repo.lock(group.organization_id)
         await self.group_repo.lock(group_id)
 
     async def get_group_roles(self, group_id: str) -> list[Role]:

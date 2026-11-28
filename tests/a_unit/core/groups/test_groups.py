@@ -76,10 +76,17 @@ class MockGroupRepository:
         return None
 
     async def get_by_name(
-        self, name: str, managed_by: str | None = None
+        self,
+        name: str,
+        managed_by: str | None = None,
+        organization_id: str | None = None,
     ) -> MockGroup | None:
         for g in self._groups:
-            if (g.name, g.managed_by) == (name, managed_by):
+            if (g.name, g.managed_by, g.organization_id) == (
+                name,
+                managed_by,
+                organization_id,
+            ):
                 return g
         return None
 

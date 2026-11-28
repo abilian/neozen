@@ -57,6 +57,7 @@ from neozen.storage.sqlalchemy.models import (
     Subject,
 )
 from neozen.storage.sqlalchemy.repositories import (
+    GroupMembershipRepository,
     GroupRepository,
     GroupRoleAssignmentRepository,
     InvitationGrantRepository,
@@ -311,6 +312,7 @@ def organization_service(
             roles,
         ),
         groups=GroupRepository(session=session),
+        group_memberships=GroupMembershipRepository(session=session),
     )
 
 

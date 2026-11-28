@@ -62,6 +62,14 @@
                 <dt class="text-sm font-medium text-gray-500">Roles</dt>
                 <dd class="mt-1 text-sm text-gray-900 font-medium">{{ assignments|length }}</dd>
             </div>
+            {% if group.organization_id %}
+            <div>
+                <dt class="text-sm font-medium text-gray-500">Organization</dt>
+                <dd class="mt-1 text-sm font-medium">
+                    <a href="organizations/{{ group.organization_id }}" class="text-indigo-600 hover:text-indigo-900">{{ organization.name if organization else group.organization_id }}</a>
+                </dd>
+            </div>
+            {% endif %}
             <div>
                 <dt class="text-sm font-medium text-gray-500">Created</dt>
                 <dd class="mt-1 text-sm text-gray-900">

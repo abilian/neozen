@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Collection
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 from neozen.core.groups.models import (
     Group,
@@ -14,8 +15,12 @@ from neozen.core.groups.models import (
     GroupRole,
     MembersChange,
 )
+from neozen.core.organizations.exceptions import OrganizationNotFoundError
 from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
+
+if TYPE_CHECKING:
+    from neozen.core.organizations.service import OrganizationService
 
 
 class GroupError(Exception):
@@ -76,6 +81,10 @@ class GroupService[G: Group, M: GroupMembership]:
     application's that `managed_by` names. Only its keeper changes it, with
     `managed_by=`: it has plain members, no owner.
 
+    A group of an organization (`organization_id`) has members of the
+    organization only, who leave it with the organization. Its name is
+    unique there; elsewhere, among its keeper's groups without one.
+
     Example:
         service = GroupService(
             group_repository=group_repo,
@@ -95,9 +104,20 @@ class GroupService[G: Group, M: GroupMembership]:
         self,
         group_repository: GroupRepository[G],
         membership_repository: GroupMembershipRepository[M],
+        *,
+        organizations: OrganizationService[Any, Any] | None = None,
     ) -> None:
+        """Initialize the service.
+
+        Args:
+            group_repository: The groups
+            membership_repository: Who is in them
+            organizations: Who belongs to the organizations, for their groups;
+                None if no group is an organization's
+        """
         self.group_repository = group_repository
         self.membership_repository = membership_repository
+        self.organizations = organizations
 
     @staticmethod
     def _new_id(prefix: str) -> str:
@@ -113,17 +133,35 @@ class GroupService[G: Group, M: GroupMembership]:
         owner_id: str | None = None,
         managed_by: str | None = None,
         external_id: str | None = None,
+        organization_id: str | None = None,
     ) -> G:
         """Create a new group.
 
         If `owner_id` is given, the creator is added as the OWNER. With
         `managed_by`, the directory or rule of that name keeps the group,
         which has no owner; `external_id` is the directory's id for it.
+        With `organization_id`, it is that organization's, and its owner a
+        member of it.
+
+        Raises:
+            GroupAlreadyExistsError: The name is taken, in the organization.
+            GroupError: An owner, or an organization, for a kept group.
+            NotAMemberError: The owner doesn't belong to the organization.
+            OrganizationNotFoundError: There is no such organization.
         """
         if managed_by is not None and owner_id is not None:
             msg = f"A group kept by {managed_by} has no owner"
             raise GroupError(msg)
-        existing = await self.group_repository.get_by_name(name, managed_by)
+        if managed_by is not None and organization_id is not None:
+            msg = f"A group kept by {managed_by} is no organization's"
+            raise GroupError(msg)
+        if organization_id is not None:
+            await self._lock_organization(organization_id)
+            if owner_id is not None:
+                await self._organizations().require_member(organization_id, owner_id)
+        existing = await self.group_repository.get_by_name(
+            name, managed_by, organization_id
+        )
         if existing is not None:
             msg = f"Group '{name}' already exists"
             raise GroupAlreadyExistsError(msg)
@@ -137,6 +175,7 @@ class GroupService[G: Group, M: GroupMembership]:
             created_by=owner_id,
             managed_by=managed_by,
             external_id=external_id or None,
+            organization_id=organization_id,
         )
 
         if owner_id is not None:
@@ -157,9 +196,15 @@ class GroupService[G: Group, M: GroupMembership]:
         return group
 
     async def get_group_by_name(
-        self, name: str, *, managed_by: str | None = None
+        self,
+        name: str,
+        *,
+        managed_by: str | None = None,
+        organization_id: str | None = None,
     ) -> G | None:
-        return await self.group_repository.get_by_name(name, managed_by)
+        return await self.group_repository.get_by_name(
+            name, managed_by, organization_id
+        )
 
     async def list_groups(self) -> list[G]:
         return await self.group_repository.list_all()
@@ -177,7 +222,9 @@ class GroupService[G: Group, M: GroupMembership]:
         group = await self._kept_group(group_id, managed_by)
         updates: dict[str, str | None] = {}
         if name is not None:
-            existing = await self.group_repository.get_by_name(name, managed_by)
+            existing = await self.group_repository.get_by_name(
+                name, managed_by, group.organization_id
+            )
             if existing is not None and existing.id != group_id:
                 msg = f"Group '{name}' already exists"
                 raise GroupAlreadyExistsError(msg)
@@ -217,8 +264,16 @@ class GroupService[G: Group, M: GroupMembership]:
 
         The actor must be an admin or owner, and only an owner grants
         ownership. `actor_id=None` means the application itself, not a user.
+
+        Raises:
+            NotAMemberError: Of an organization's group, the subject doesn't
+                belong to the organization (`neozen.core.organizations`).
         """
-        await self._kept_group(group_id)
+        group = await self._kept_group(group_id)
+        if group.organization_id is not None:
+            await self._organizations().require_member(
+                group.organization_id, subject_id
+            )
 
         if actor_id is not None:
             await self._require_admin(group_id, actor_id)
@@ -385,6 +440,17 @@ class GroupService[G: Group, M: GroupMembership]:
         if membership is None:
             return None
         return GroupRole(membership.role)
+
+    def _organizations(self) -> OrganizationService[Any, Any]:
+        if self.organizations is None:
+            msg = "This GroupService has no organizations: pass organizations="
+            raise TypeError(msg)
+        return self.organizations
+
+    async def _lock_organization(self, organization_id: str) -> None:
+        repository = self._organizations().organization_repository
+        if not await repository.lock(organization_id):
+            raise OrganizationNotFoundError(organization_id)
 
     async def _kept_group(self, group_id: str, managed_by: str | None = None) -> G:
         """The group, if `managed_by` keeps it (None: administrators)."""

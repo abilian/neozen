@@ -143,6 +143,15 @@ class OrganizationMembershipRepository[M: OrganizationMembership](
         ...
 
 
+class GroupsOfOrganizations(Protocol):
+    """The memberships of organizations' groups, which end with the
+    membership of the organization."""
+
+    async def leave_groups_of(self, organization_id: str, subject_id: str) -> None:
+        """Take the subject out of the organization's groups."""
+        ...
+
+
 class ResourcesIn(Protocol):
     """Which of these resources belong to the organization?
 
@@ -161,6 +170,7 @@ __all__ = [
     "Actor",
     "Application",
     "Grant",
+    "GroupsOfOrganizations",
     "Invited",
     "Organization",
     "OrganizationMembership",

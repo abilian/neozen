@@ -37,6 +37,7 @@ from neozen.core.organizations.exceptions import (
 )
 from neozen.core.organizations.models import (
     Actor,
+    GroupsOfOrganizations,
     Invited,
     Organization,
     OrganizationMembership,
@@ -125,6 +126,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         resources_in: ResourcesIn,
         invitation_grants: InvitationGrants | None = None,
         groups: GroupRepository[Any] | None = None,
+        group_memberships: GroupsOfOrganizations | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -139,6 +141,8 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             invitation_grants: What pending invitations give, to be withdrawn
                 with a scope; None if none of them gives any
             groups: The groups, to give them roles; None without groups
+            group_memberships: Who is in the organizations' groups, which
+                they leave with the organization; None if no group is one's
         """
         self.organization_repository = organization_repository
         self.membership_repository = membership_repository
@@ -147,6 +151,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         self.resources_in = resources_in
         self.invitation_grants = invitation_grants
         self.groups = groups
+        self.group_memberships = group_memberships
 
     # ----- Organizations -----
 
@@ -260,6 +265,20 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         )
 
     # ----- Owners -----
+
+    async def require_member(self, organization_id: str, subject_id: str) -> None:
+        """Refuse someone who doesn't belong to the organization.
+
+        It stays locked until the transaction ends, so that their membership
+        doesn't end meanwhile: as before adding them to its group.
+
+        Raises:
+            NotAMemberError: They don't belong to it.
+            OrganizationNotFoundError: There is no such organization.
+        """
+        await self._lock(organization_id)
+        if await self._membership(organization_id, subject_id) is None:
+            raise NotAMemberError(subject_id, organization_id)
 
     async def owners(self, organization_id: str) -> frozenset[str]:
         """The ids of the owners, active or not."""
@@ -649,6 +668,10 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
                 membership.organization_id, membership.subject_id
             )
         await self._delete_assignments(held)
+        if self.group_memberships is not None:
+            await self.group_memberships.leave_groups_of(
+                membership.organization_id, membership.subject_id
+            )
         await self.membership_repository.delete(membership)
 
     async def _delete_assignments(self, assignments: list[Any]) -> None:

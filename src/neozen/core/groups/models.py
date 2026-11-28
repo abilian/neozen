@@ -104,8 +104,14 @@ class GroupRepository[G: Group](Protocol):
 
     async def get_by_id(self, group_id: str) -> G | None: ...
 
-    async def get_by_name(self, name: str, managed_by: str | None = None) -> G | None:
-        """The group of that name kept by `managed_by`, None for administrators."""
+    async def get_by_name(
+        self,
+        name: str,
+        managed_by: str | None = None,
+        organization_id: str | None = None,
+    ) -> G | None:
+        """The group of that name kept by `managed_by` (None for
+        administrators), in that organization (None for none)."""
         ...
 
     async def list_all(self) -> list[G]: ...
