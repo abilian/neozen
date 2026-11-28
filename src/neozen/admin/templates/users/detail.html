@@ -381,6 +381,23 @@
         <p class="mt-1 text-sm text-gray-500">Assign a role above to grant permissions.</p>
     </div>
     {% endif %}
+
+    {% if group_roles %}
+    <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
+        <div class="px-4 py-5 sm:p-6">
+            <h4 class="text-sm font-semibold text-gray-900">Through groups</h4>
+            <p class="mt-1 text-sm text-gray-500">They count as the roles above, while this user is in the group. Change them on the group's page.</p>
+            <ul class="mt-3 divide-y divide-gray-100">
+                {% for group, role in group_roles %}
+                <li class="flex items-center justify-between py-2 text-sm">
+                    <span class="font-medium text-gray-900">{{ role.name }}</span>
+                    <a href="groups/{{ group.id }}?tab=roles" class="text-indigo-600 hover:text-indigo-900">{{ group.name }}</a>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endif %}
 

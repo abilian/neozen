@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ColumnElement, or_, select
 
 from neozen.core.authz.models import Permission, ScopeType
-from neozen.storage.sqlalchemy.models import Role, RoleAssignment, Subject
+from neozen.storage.sqlalchemy.models import (
+    Group,
+    GroupRoleAssignment,
+    Role,
+    RoleAssignment,
+    Subject,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
@@ -33,18 +39,34 @@ def in_force() -> list[ColumnElement[bool]]:
     The console's views, the analyzer and the rules below read roles
     through it, so they can't disagree with `has_permission`.
     """
-    return [RoleAssignment.scope_type == ScopeType.GLOBAL, _not_expired()]
+    return [RoleAssignment.scope_type == ScopeType.GLOBAL, _not_expired(RoleAssignment)]
+
+
+def groups_in_force() -> list[ColumnElement[bool]]:
+    """A group's assignment enforcement counts, as `in_force`: of an active
+    group, global, and not expired. What a group can't hold is the caller's
+    to leave out (`group_may_hold`)."""
+    return [
+        Group.is_active.is_(True),
+        GroupRoleAssignment.scope_type == ScopeType.GLOBAL,
+        _not_expired(GroupRoleAssignment),
+    ]
 
 
 def in_organizations() -> list[ColumnElement[bool]]:
     """An assignment in an organization, and not expired."""
-    return [RoleAssignment.scope_type == ScopeType.ORGANIZATION, _not_expired()]
+    return [
+        RoleAssignment.scope_type == ScopeType.ORGANIZATION,
+        _not_expired(RoleAssignment),
+    ]
 
 
-def _not_expired() -> ColumnElement[bool]:
+def _not_expired(
+    assignments: type[RoleAssignment | GroupRoleAssignment],
+) -> ColumnElement[bool]:
     return or_(
-        RoleAssignment.expires_at.is_(None),
-        RoleAssignment.expires_at > datetime.now(UTC),
+        assignments.expires_at.is_(None),
+        assignments.expires_at > datetime.now(UTC),
     )
 
 
@@ -100,6 +122,7 @@ async def keep_a_superadmin(session: AnySession, leaving_subject_id: str) -> Non
 __all__ = [
     "SUPERUSER_ROLE",
     "LastSuperadminError",
+    "groups_in_force",
     "in_force",
     "in_organizations",
     "keep_a_superadmin",

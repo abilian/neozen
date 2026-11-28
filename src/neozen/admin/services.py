@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
-from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
+from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType, group_may_hold
 from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
@@ -50,6 +50,7 @@ from neozen.storage.sqlalchemy.security_models import AuditLog
 from neozen.storage.sqlalchemy.security_repositories import AuditLogRepository
 from neozen.storage.sqlalchemy.superadmins import (
     SUPERUSER_ROLE,
+    groups_in_force,
     in_force,
     in_organizations,
     keep_a_superadmin,
@@ -751,15 +752,7 @@ class AdminService:
                     })
                     seen_permissions.add(perm)
 
-        # Roles held through the subject's groups
-        stmt = (
-            select(Group, Role)
-            .join(GroupMembership, GroupMembership.group_id == Group.id)
-            .join(GroupRoleAssignment, GroupRoleAssignment.group_id == Group.id)
-            .join(Role, Role.id == GroupRoleAssignment.role_id)
-            .where(GroupMembership.subject_id == subject_id)
-        )
-        for group, role in await self.session.execute(stmt):
+        for group, role in await self.get_roles_through_groups(subject_id):
             for perm in role.get_permissions_list():
                 if perm not in seen_permissions:
                     result.append({
@@ -771,6 +764,33 @@ class AdminService:
                     seen_permissions.add(perm)
 
         return result
+
+    async def get_roles_through_groups(
+        self, subject_id: str
+    ) -> list[tuple[Group, Role]]:
+        """The roles a subject holds through its groups, as enforcement counts
+        them: global and in force, of active groups, and none a group can't
+        hold."""
+        stmt = (
+            select(Group, Role)
+            .join(GroupMembership, GroupMembership.group_id == Group.id)
+            .join(GroupRoleAssignment, GroupRoleAssignment.group_id == Group.id)
+            .join(Role, Role.id == GroupRoleAssignment.role_id)
+            .where(GroupMembership.subject_id == subject_id, *groups_in_force())
+            .order_by(Group.name, Role.name)
+        )
+        return [
+            (group, role)
+            for group, role in await self.session.execute(stmt)
+            if self._group_may_hold(role)
+        ]
+
+    def _group_may_hold(self, role: Role) -> bool:
+        return group_may_hold(
+            role.name,
+            role.get_permissions_list(),
+            self.role_service.withheld_from_groups,
+        )
 
     async def get_subjects_with_permission(
         self, permission: str
@@ -787,15 +807,18 @@ class AdminService:
         seen_subjects: set[str] = set()
 
         # Wildcards are matched here, so the roles are filtered in Python.
-        names = {
-            role.id: role.name
+        granting = [
+            role
             for role in await self.list_roles()
             if _role_has_permission(role.get_permissions_list(), permission)
-        }
+        ]
+        names = {role.id: role.name for role in granting}
         if names:
-            role_ids = list(names)
-            await self._add_role_subjects(role_ids, names, result, seen_subjects)
-            await self._add_group_role_subjects(role_ids, names, result, seen_subjects)
+            await self._add_role_subjects(list(names), names, result, seen_subjects)
+            for_groups = [r.id for r in granting if self._group_may_hold(r)]
+            await self._add_group_role_subjects(
+                for_groups, names, result, seen_subjects
+            )
         return result
 
     async def _add_role_subjects(
@@ -839,7 +862,11 @@ class AdminService:
             .join(GroupMembership, GroupMembership.subject_id == Subject.id)
             .join(Group, Group.id == GroupMembership.group_id)
             .join(GroupRoleAssignment, GroupRoleAssignment.group_id == Group.id)
-            .where(GroupRoleAssignment.role_id.in_(role_ids))
+            .where(
+                GroupRoleAssignment.role_id.in_(role_ids),
+                Subject.is_active.is_(True),
+                *groups_in_force(),
+            )
             .order_by(GroupRoleAssignment.granted_at, GroupMembership.added_at)
         )
         for member, group_name, role_id in (await self.session.execute(stmt)).all():
@@ -1108,6 +1135,19 @@ class AdminService:
         )
         for m in memberships:
             await self.group_membership_repo.delete(m)
+
+    async def get_group_role_assignments(
+        self, group_id: str
+    ) -> list[tuple[GroupRoleAssignment, Role]]:
+        """What the group was given, where, and until when: expired too, for
+        an administrator to renew."""
+        stmt = (
+            select(GroupRoleAssignment, Role)
+            .join(Role, Role.id == GroupRoleAssignment.role_id)
+            .where(GroupRoleAssignment.group_id == group_id)
+            .order_by(Role.name, GroupRoleAssignment.scope_id)
+        )
+        return [(given, role) for given, role in await self.session.execute(stmt)]
 
     async def lock_group(self, group_id: str) -> None:
         """Hold the group until the transaction ends: a role given to it waits

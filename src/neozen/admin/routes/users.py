@@ -96,6 +96,7 @@ async def user_detail(
     try:
         user = await service.get_subject(user_id)
         roles = await service.get_subject_roles(user_id)
+        group_roles = await service.get_roles_through_groups(user_id)
         sessions = await service.get_subject_sessions(user_id, active_only=True)
         all_roles = await service.list_roles()
 
@@ -105,6 +106,7 @@ async def user_detail(
             {
                 "user": user,
                 "roles": roles,
+                "group_roles": group_roles,
                 "sessions": sessions,
                 "all_roles": all_roles,
                 "active_tab": tab,

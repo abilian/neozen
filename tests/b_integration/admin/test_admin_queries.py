@@ -7,12 +7,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from neozen.admin.services import AdminService, UserListFilters
+from neozen.core.authz.models import ScopeType
 from neozen.core.authz.services import AuthorizationService
 from neozen.storage.sqlalchemy.base import Base
+from neozen.storage.sqlalchemy.models import Group, GroupRoleAssignment, Subject
 
 pytestmark = pytest.mark.anyio
 
@@ -169,6 +171,91 @@ async def test_permission_sources(service: AdminService) -> None:
     assert [(e["permission"], e["source_name"]) for e in effective] == [
         ("doc:*", "writers (reviewer)")
     ]
+
+
+async def _group_counts(group: Group, given: GroupRoleAssignment, bob: Subject) -> None:
+    del group, given, bob
+
+
+async def _inactive_group(
+    group: Group, given: GroupRoleAssignment, bob: Subject
+) -> None:
+    del given, bob
+    group.is_active = False
+
+
+async def _expired(group: Group, given: GroupRoleAssignment, bob: Subject) -> None:
+    del group, bob
+    given.expires_at = datetime.now(UTC) - timedelta(days=1)
+
+
+async def _in_an_organization(
+    group: Group, given: GroupRoleAssignment, bob: Subject
+) -> None:
+    del group, bob
+    given.scope_type, given.scope_id = ScopeType.ORGANIZATION, "agency"
+
+
+async def _inactive_person(
+    group: Group, given: GroupRoleAssignment, bob: Subject
+) -> None:
+    del group, given
+    bob.is_active = False
+
+
+@pytest.mark.parametrize(
+    ("change", "counts"),
+    [
+        (_group_counts, True),
+        (_inactive_group, False),
+        (_expired, False),
+        (_in_an_organization, False),
+        (_inactive_person, False),
+    ],
+)
+async def test_the_analyzer_counts_what_checks_count(
+    service: AdminService,
+    change: Callable[[Group, GroupRoleAssignment, Subject], Awaitable[None]],
+    counts: bool,
+) -> None:
+    """Global checks: a role in an organization counts there, not everywhere."""
+    await service.create_role("editor", ["doc:write"])
+    bob = await service.create_subject(email="bob@x.org")
+    group = await service.create_group("writers")
+    await service.assign_role_to_group(group.id, "editor")
+    await service.add_group_member(group.id, bob.id)
+    given = (await service.session.scalars(select(GroupRoleAssignment))).one()
+    await change(group, given, bob)
+    await service.session.flush()
+
+    holders = await service.get_subjects_with_permission("doc:write")
+    effective = await service.get_effective_permissions(bob.id)
+    checked = await AuthorizationService(service.role_service).has_permission(
+        bob.id, "doc:write"
+    )
+
+    assert bool(holders) is counts
+    # An inactive person's own roles are shown as theirs too; the checks leave
+    # them to the subject loader.
+    if change is not _inactive_person:
+        assert checked is counts
+        assert bool(effective) is counts
+
+
+async def test_the_analyzer_leaves_out_what_a_group_cant_hold(
+    service: AdminService,
+) -> None:
+    """Given before 0.14, or a role that gained everything since."""
+    await service.create_role("ops", ["doc:write"])
+    bob = await service.create_subject(email="bob@x.org")
+    group = await service.create_group("ops")
+    await service.assign_role_to_group(group.id, "ops")
+    await service.add_group_member(group.id, bob.id)
+    await service.role_service.update_role("ops", permissions=["*:*"])
+
+    assert await service.get_subjects_with_permission("doc:write") == []
+    assert await service.get_effective_permissions(bob.id) == []
+    assert await service.get_roles_through_groups(bob.id) == []
 
 
 async def test_login_activity_counts_per_day(service: AdminService) -> None:

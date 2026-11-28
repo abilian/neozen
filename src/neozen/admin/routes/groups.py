@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from litestar import Request, Response, get, post
 from litestar.di import NamedDependency
 from litestar.params import FromPath
@@ -21,6 +23,8 @@ from neozen.admin.web import (
     redirect,
     render_template,
 )
+from neozen.core.authz.models import ScopeType
+from neozen.core.utils import ensure_utc
 
 # -----------------------------------------------------------------------------
 # Group Management
@@ -76,26 +80,41 @@ async def group_detail(
     tab = request.query_params.get("tab", "members")
     try:
         group = await service.get_group(group_id)
-        members = await service.get_group_members(group_id)
-        roles = await service.get_group_roles(group_id)
-        all_roles = await service.list_roles()
-        all_users = await service.list_subjects(limit=100)
-
-        return render_template(
-            request,
-            "groups/detail.html",
-            {
-                "group": group,
-                "members": members,
-                "roles": roles,
-                "all_roles": all_roles,
-                "all_users": all_users,
-                "active_tab": tab,
-            },
-        )
     except ADMIN_ERRORS:
         flash(request, f"Group not found: {group_id}", "error")
         return redirect(request, "/groups")
+    members = await service.get_group_members(group_id)
+    now = datetime.now(UTC)
+    assignments = [
+        (
+            given,
+            role,
+            given.expires_at is not None and ensure_utc(given.expires_at) <= now,
+        )
+        for given, role in await service.get_group_role_assignments(group_id)
+    ]
+    return render_template(
+        request,
+        "groups/detail.html",
+        {
+            "group": group,
+            "members": members,
+            "assignments": assignments,
+            # Held everywhere, in force: what "Add Role" would only renew.
+            "held_names": {
+                role.name
+                for given, role, expired in assignments
+                if given.scope_type == ScopeType.GLOBAL and not expired
+            },
+            # They add whom they like, and the newcomer holds the roles.
+            "in_charge": [
+                subject for subject, role in members if role in {"owner", "admin"}
+            ],
+            "all_roles": await service.list_roles(),
+            "all_users": await service.list_subjects(limit=100),
+            "active_tab": tab,
+        },
+    )
 
 
 @post("/groups/{group_id:str}/members/add")

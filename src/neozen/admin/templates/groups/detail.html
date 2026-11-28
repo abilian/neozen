@@ -60,7 +60,7 @@
             </div>
             <div>
                 <dt class="text-sm font-medium text-gray-500">Roles</dt>
-                <dd class="mt-1 text-sm text-gray-900 font-medium">{{ roles|length }}</dd>
+                <dd class="mt-1 text-sm text-gray-900 font-medium">{{ assignments|length }}</dd>
             </div>
             <div>
                 <dt class="text-sm font-medium text-gray-500">Created</dt>
@@ -91,8 +91,8 @@
         <a href="groups/{{ group.id }}?tab=roles"
            class="{% if active_tab == 'roles' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
             Roles
-            {% if roles %}
-            <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ roles|length }}</span>
+            {% if assignments %}
+            <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ assignments|length }}</span>
             {% endif %}
         </a>
     </nav>
@@ -227,6 +227,12 @@
         <p class="text-sm text-gray-500">Roles assigned to this group are inherited by all members.</p>
     </div>
 
+    {% if in_charge %}
+    <div class="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        Its owners and admins add whom they like, and whoever they add holds its roles: {% for subject in in_charge %}<strong>{{ subject.email }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
+    </div>
+    {% endif %}
+
     <!-- Add role form -->
     <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
@@ -238,7 +244,7 @@
                             class="mt-2 block w-full rounded-md border-0 py-1.5 pl-3 pr-10 text-gray-900 ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm sm:leading-6">
                         <option value="">Select a role...</option>
                         {% for role in all_roles %}
-                        {% if role not in roles %}
+                        {% if role.name not in held_names %}
                         <option value="{{ role.name }}">{{ role.name }}</option>
                         {% endif %}
                         {% endfor %}
@@ -251,13 +257,15 @@
         </div>
     </div>
 
-    {% if roles %}
+    {% if assignments %}
     <div class="overflow-hidden bg-white shadow ring-1 ring-black ring-opacity-5 sm:rounded-lg">
         <table class="min-w-full divide-y divide-gray-300">
             <thead class="bg-gray-50">
                 <tr>
                     <th scope="col" class="py-3.5 pl-4 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 sm:pl-6">Role</th>
                     <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Type</th>
+                    <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Where</th>
+                    <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Until</th>
                     <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Permissions</th>
                     <th scope="col" class="relative py-3.5 pl-3 pr-4 sm:pr-6">
                         <span class="sr-only">Actions</span>
@@ -265,8 +273,8 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200 bg-white">
-                {% for role in roles %}
-                <tr class="hover:bg-gray-50 transition-colors">
+                {% for given, role, expired in assignments %}
+                <tr class="hover:bg-gray-50 transition-colors{% if expired %} opacity-60{% endif %}">
                     <td class="whitespace-nowrap py-4 pl-4 pr-3 sm:pl-6">
                         <div class="flex items-center">
                             <svg class="h-5 w-5 text-gray-400 mr-2" viewBox="0 0 20 20" fill="currentColor">
@@ -287,6 +295,18 @@
                         <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-800">Custom</span>
                         {% endif %}
                     </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500">
+                        {% if given.scope_type.name == 'GLOBAL' %}Everywhere{% else %}{{ given.resource_type or given.scope_type.value }} {{ given.scope_id }}{% endif %}
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm">
+                        {% if expired %}
+                        <span class="text-red-700">Expired: add it again to renew</span>
+                        {% elif given.expires_at %}
+                        <span class="text-gray-500">{{ given.expires_at.strftime('%Y-%m-%d') }}</span>
+                        {% else %}
+                        <span class="text-gray-500">No end</span>
+                        {% endif %}
+                    </td>
                     <td class="px-3 py-4 text-sm text-gray-500">
                         <div class="flex flex-wrap gap-1 max-w-md">
                             {% for perm in role.get_permissions_list()[:3] %}
@@ -298,10 +318,12 @@
                         </div>
                     </td>
                     <td class="relative whitespace-nowrap py-4 pl-3 pr-4 text-right text-sm font-medium sm:pr-6">
+                        {% if given.scope_type.name == 'GLOBAL' %}
                         <form action="groups/{{ group.id }}/roles/{{ role.name }}/remove" method="POST" class="inline">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="text-red-600 hover:text-red-900">Remove</button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
