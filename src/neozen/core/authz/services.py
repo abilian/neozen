@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime
 
 from neozen.core.authz.exceptions import (
@@ -25,6 +25,7 @@ from neozen.core.authz.models import (
     Role,
     Scope,
     ScopeType,
+    group_may_hold,
 )
 from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
@@ -62,14 +63,8 @@ class RoleModelProtocol(typing.Protocol):
         ...
 
 
-class RoleAssignmentModelProtocol(typing.Protocol):
-    """Protocol for role assignment storage models."""
-
-    @property
-    def id(self) -> str: ...
-
-    @property
-    def subject_id(self) -> str: ...
+class HeldRoleProtocol(typing.Protocol):
+    """A role held somewhere until some time: a subject's, or a group's."""
 
     @property
     def role_id(self) -> str: ...
@@ -81,13 +76,30 @@ class RoleAssignmentModelProtocol(typing.Protocol):
     def scope_id(self) -> str | None: ...
 
     @property
+    def expires_at(self) -> datetime | None: ...
+
+
+class GroupRoleAssignmentProtocol(HeldRoleProtocol, typing.Protocol):
+    """A role given to a group, which its members hold."""
+
+    @property
+    def group_id(self) -> str: ...
+
+
+class RoleAssignmentModelProtocol(HeldRoleProtocol, typing.Protocol):
+    """Protocol for role assignment storage models."""
+
+    @property
+    def id(self) -> str: ...
+
+    @property
+    def subject_id(self) -> str: ...
+
+    @property
     def granted_by(self) -> str | None: ...
 
     @property
     def granted_at(self) -> datetime: ...
-
-    @property
-    def expires_at(self) -> datetime | None: ...
 
 
 @typing.runtime_checkable
@@ -101,6 +113,20 @@ class ScopedAssignmentLookup[A: RoleAssignmentModelProtocol](typing.Protocol):
         self, subject_id: str, scopes: Collection[Scope]
     ) -> list[A]:
         """The subject's global assignments, and those in any of the scopes."""
+        ...
+
+
+@typing.runtime_checkable
+class GroupRoleLookup(typing.Protocol):
+    """A role assignment repository that also finds the roles of groups.
+
+    NeoZen's SQL repository is one. For another, groups give no roles.
+    """
+
+    async def get_through_groups(
+        self, subject_id: str
+    ) -> Sequence[GroupRoleAssignmentProtocol]:
+        """The roles of the active groups the subject is a member of."""
         ...
 
 
@@ -129,19 +155,19 @@ def _place(scope: Scope | None, scope_type: ScopeType, scope_id: str | None) -> 
     return _Place(scope.type, scope.id, scope.resource_type)
 
 
-def _resource_type(assignment: RoleAssignmentModelProtocol) -> str | None:
+def _resource_type(assignment: HeldRoleProtocol) -> str | None:
     """None on a model from before resources had types, which has no column."""
     return getattr(assignment, "resource_type", None)
 
 
-def assignment_scope(assignment: RoleAssignmentModelProtocol) -> Scope | None:
+def assignment_scope(assignment: HeldRoleProtocol) -> Scope | None:
     """Where an assignment is; None for everywhere."""
     if assignment.scope_type == ScopeType.GLOBAL or assignment.scope_id is None:
         return None
     return Scope(assignment.scope_type, assignment.scope_id, _resource_type(assignment))
 
 
-def in_force[A: RoleAssignmentModelProtocol](assignments: Iterable[A]) -> list[A]:
+def in_force[A: HeldRoleProtocol](assignments: Iterable[A]) -> list[A]:
     """The assignments that haven't expired."""
     now = datetime.now(UTC)
     return [
@@ -152,7 +178,10 @@ def in_force[A: RoleAssignmentModelProtocol](assignments: Iterable[A]) -> list[A
 class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
     """Service for managing roles.
 
-    Provides CRUD operations for roles and role assignments.
+    Provides CRUD operations for roles and role assignments. The roles a
+    subject holds are its own and those of its active groups, if the
+    assignment repository finds them (`GroupRoleLookup`), but for those a
+    group can't hold (`group_may_hold`).
     """
 
     def __init__(
@@ -161,6 +190,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         role_assignment_repository: RepositoryProtocol[A],
         *,
         id_generator: typing.Callable[[], str] | None = None,
+        withheld_from_groups: Collection[str] = (),
     ) -> None:
         """Initialize the role service.
 
@@ -168,10 +198,13 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             role_repository: Repository for role storage
             role_assignment_repository: Repository for role assignments
             id_generator: Function to generate unique IDs (defaults to token generator)
+            withheld_from_groups: Roles that don't count through a group, besides
+                NeoZen's own: the console's `require_role`
         """
         self.role_repository = role_repository
         self.role_assignment_repository = role_assignment_repository
         self._id_generator = id_generator or (lambda: generate_token(prefix="role_"))
+        self.withheld_from_groups = frozenset(withheld_from_groups)
 
     # -------------------------------------------------------------------------
     # Role CRUD
@@ -446,12 +479,19 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Args:
             subject_id: The subject
             scopes: The scopes
-            lasting: Leave out those held until a date
+            lasting: Leave out those held until a date, and those held through
+                a group, which end when the subject leaves it
         """
-        found = in_force(await self._in_scopes(subject_id, frozenset(scopes)))
+        scopes = frozenset(scopes)
+        found = in_force(await self._in_scopes(subject_id, scopes))
         if lasting:
-            found = [a for a in found if a.expires_at is None]
-        return await self._roles(found)
+            return await self._roles([a for a in found if a.expires_at is None])
+        through = [
+            a
+            for a in in_force(await self._through_groups(subject_id))
+            if a.scope_type == ScopeType.GLOBAL or assignment_scope(a) in scopes
+        ]
+        return await self._roles(found, through)
 
     async def _in_scopes(self, subject_id: str, scopes: Collection[Scope]) -> list[A]:
         repository = self.role_assignment_repository
@@ -486,15 +526,13 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             resource_type: The kind of resource listed
         """
         required = Permission.parse(permission)
-        assignments = in_force(
-            await self.role_assignment_repository.get_many_by(subject_id=subject_id)
+        counted = await self._counted(
+            in_force(
+                await self.role_assignment_repository.get_many_by(subject_id=subject_id)
+            ),
+            in_force(await self._through_groups(subject_id)),
         )
-        granting = {
-            role.id
-            for role in await self._roles(assignments)
-            if role.has_permission(required)
-        }
-        held = [a for a in assignments if a.role_id in granting]
+        held = [a for a, role in counted if role.has_permission(required)]
         return GrantedScopes(
             everywhere=any(a.scope_type == ScopeType.GLOBAL for a in held),
             organizations=frozenset(
@@ -519,7 +557,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         scope_id: str | None = None,
         include_expired: bool = False,
     ) -> list[Role]:
-        """Get all roles assigned to a subject.
+        """Get all roles assigned to a subject, or to its active groups.
 
         Args:
             subject_id: The subject ID
@@ -533,52 +571,90 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Returns:
             List of roles assigned to the subject
         """
-        filters: dict[str, typing.Any] = {"subject_id": subject_id}
+        place: dict[str, typing.Any] = {}
         if scope_type is not None:
-            filters["scope_type"] = scope_type
+            place["scope_type"] = scope_type
         if scope_id is not None:
-            filters["scope_id"] = scope_id
+            place["scope_id"] = scope_id
 
-        assignments = await self.role_assignment_repository.get_many_by(**filters)
+        assignments: list[HeldRoleProtocol] = list(
+            await self.role_assignment_repository.get_many_by(
+                subject_id=subject_id, **place
+            )
+        )
+        through = [
+            a
+            for a in await self._through_groups(subject_id)
+            if all(getattr(a, name) == value for name, value in place.items())
+        ]
         if scope_type == ScopeType.RESOURCE and scope_id is not None:
             # A role on the document 42 isn't one on any other 42.
             assignments = [a for a in assignments if _resource_type(a) is None]
-        return await self._roles(
-            assignments if include_expired else in_force(assignments)
-        )
+            through = [a for a in through if _resource_type(a) is None]
+        if not include_expired:
+            assignments, through = in_force(assignments), in_force(through)
+        return await self._roles(assignments, through)
 
-    async def _roles(self, assignments: list[A]) -> list[Role]:
-        """The role of each assignment."""
-        if not assignments:
+    async def _through_groups(
+        self, subject_id: str
+    ) -> list[GroupRoleAssignmentProtocol]:
+        repository = self.role_assignment_repository
+        if not isinstance(repository, GroupRoleLookup):
             return []
+        return list(await repository.get_through_groups(subject_id))
 
-        # One query for the roles, whatever the number of assignments.
+    async def _roles(
+        self,
+        assignments: Iterable[HeldRoleProtocol],
+        through_groups: Iterable[HeldRoleProtocol] = (),
+    ) -> list[Role]:
+        """The role of each assignment, the subject's own or its groups'."""
+        return [role for _, role in await self._counted(assignments, through_groups)]
+
+    async def _counted(
+        self,
+        assignments: Iterable[HeldRoleProtocol],
+        through_groups: Iterable[HeldRoleProtocol],
+    ) -> list[tuple[HeldRoleProtocol, Role]]:
+        """Each assignment that counts, with its role: not one of a deleted
+        role, nor one a group can't hold."""
+        assignments, through_groups = list(assignments), list(through_groups)
+        if not assignments and not through_groups:
+            return []
+        roles = await self._role_table()
+        return [(a, roles[a.role_id]) for a in assignments if a.role_id in roles] + [
+            (a, roles[a.role_id])
+            for a in through_groups
+            if self._group_may_hold(roles.get(a.role_id))
+        ]
+
+    async def _role_table(self) -> dict[str, Role]:
+        """Every role, by id: one query, whatever the number of assignments."""
         # ponytail: loads every role; filter by id when the repository
         # protocol grows an "in" lookup, if role tables get large.
-        role_models = {r.id: r for r in await self.role_repository.get_many_by()}
-        roles: list[Role] = []
-        for assignment in assignments:
-            role_model = role_models.get(assignment.role_id)
-            if role_model is None:  # deleted role, dangling assignment
-                continue
-            roles.append(
-                Role(
-                    id=role_model.id,
-                    name=role_model.name,
-                    permissions=frozenset(role_model.get_permissions_list()),
-                    description=role_model.description,
-                    is_system=role_model.is_system,
-                    created_at=role_model.created_at,
-                )
+        return {
+            r.id: Role(
+                id=r.id,
+                name=r.name,
+                permissions=frozenset(r.get_permissions_list()),
+                description=r.description,
+                is_system=r.is_system,
+                created_at=r.created_at,
             )
+            for r in await self.role_repository.get_many_by()
+        }
 
-        return roles
+    def _group_may_hold(self, role: Role | None) -> bool:
+        """Not a deleted role, nor one a group can't hold."""
+        return role is not None and group_may_hold(
+            role.name, role.permissions, self.withheld_from_groups
+        )
 
     async def get_subject_role_assignments(
         self,
         subject_id: str,
     ) -> list[A]:
-        """Get all role assignments for a subject.
+        """Get all role assignments for a subject: its own, not its groups'.
 
         Args:
             subject_id: The subject ID
@@ -587,6 +663,17 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             List of role assignments
         """
         return await self.role_assignment_repository.get_many_by(subject_id=subject_id)
+
+    async def get_group_role_assignments(
+        self, subject_id: str
+    ) -> list[GroupRoleAssignmentProtocol]:
+        """The roles the subject holds through its active groups, expired or
+        not, but for those a group can't hold."""
+        through = await self._through_groups(subject_id)
+        if not through:
+            return []
+        roles = await self._role_table()
+        return [a for a in through if self._group_may_hold(roles.get(a.role_id))]
 
     # -------------------------------------------------------------------------
     # Built-in Role Management

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from neozen.core.authz.exceptions import (
     AuthorizationError,
+    GroupRoleError,
     PermissionDenied,
     RoleAlreadyExists,
     RoleAssignmentNotFound,
@@ -15,6 +16,7 @@ from neozen.core.authz.exceptions import (
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    GROUPS_CANT_HOLD,
     OWNER_ROLE,
     GrantedScopes,
     Permission,
@@ -22,6 +24,7 @@ from neozen.core.authz.models import (
     RoleAssignment,
     Scope,
     ScopeType,
+    group_may_hold,
     organization,
     resource,
 )
@@ -39,6 +42,7 @@ from neozen.core.authz.services import (
 __all__ = [
     # Models
     "BUILTIN_ROLES",
+    "GROUPS_CANT_HOLD",
     "OWNER_ROLE",
     "GrantedScopes",
     "Permission",
@@ -46,10 +50,12 @@ __all__ = [
     "RoleAssignment",
     "Scope",
     "ScopeType",
+    "group_may_hold",
     "organization",
     "resource",
     # Exceptions
     "AuthorizationError",
+    "GroupRoleError",
     "PermissionDenied",
     "RoleAlreadyExists",
     "RoleAssignmentNotFound",

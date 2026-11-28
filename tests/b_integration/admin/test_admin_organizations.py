@@ -119,7 +119,7 @@ def test_ownership_isnt_given_as_a_role(app: Litestar) -> None:
         assert _run(client, app, lambda s: _roles_held(s, bob)) == [1]
         assert _run(client, app, roles_of_group) == []
     assert "Cannot assign system role" in to_bob.text
-    assert "Cannot assign system role" in to_group.text
+    assert "A group can&#39;t hold the role" in to_group.text
 
 
 async def _owners(service: AdminService, agency: str) -> frozenset[str]:

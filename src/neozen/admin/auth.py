@@ -258,7 +258,7 @@ async def reload_admin(
     """
     state = connection.app.state
     async with state.session_factory() as session:
-        service = AdminService(session)
+        service = AdminService(session, require_role=state.config.require_role)
         try:
             subject = await service.subject_repo.get_one_by(id=admin_data["id"])
         except DoesNotExist:

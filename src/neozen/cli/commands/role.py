@@ -136,6 +136,9 @@ async def _list_subject_roles(session: AsyncSession, subject_id: str) -> list[di
     roles = {role.id: role for role in await service.list_roles()}
     now = datetime.now(UTC)
 
+    held = [
+        (None, a) for a in await service.get_subject_role_assignments(subject_id)
+    ] + [(a.group_id, a) for a in await service.get_group_role_assignments(subject_id)]
     return [
         {
             "id": role.id,
@@ -144,9 +147,10 @@ async def _list_subject_roles(session: AsyncSession, subject_id: str) -> list[di
             "is_system": role.is_system,
             "scope_type": str(assignment.scope_type),
             "scope_id": assignment.scope_id,
-            "resource_type": assignment.resource_type,
+            "resource_type": getattr(assignment, "resource_type", None),
+            "group_id": group_id,
         }
-        for assignment in await service.get_subject_role_assignments(subject_id)
+        for group_id, assignment in held
         if assignment.expires_at is None or ensure_utc(assignment.expires_at) > now
         if (role := roles.get(assignment.role_id)) is not None
     ]
@@ -293,7 +297,8 @@ def show_subject(args: argparse.Namespace) -> int:
             else:
                 for r in roles:
                     system = " (system)" if r["is_system"] else ""
-                    print(f"  - {r['name']}{system}{_where(r)}")
+                    group = f", through group {r['group_id']}" if r["group_id"] else ""
+                    print(f"  - {r['name']}{system}{_where(r)}{group}")
                     print(f"    Permissions: {', '.join(r['permissions'])}")
             print()
             print(f"Total: {len(roles)} role(s)")

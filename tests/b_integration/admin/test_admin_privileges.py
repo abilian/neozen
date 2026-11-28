@@ -11,6 +11,8 @@ from neozen.admin.auth import SUPERUSER_ROLE
 from neozen.admin.config import AdminConfig
 from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
+from neozen.core.utils import generate_id
+from neozen.storage.sqlalchemy.models import GroupRoleAssignment
 
 from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
@@ -231,7 +233,13 @@ def test_admin_cannot_join_a_group_whose_roles_they_could_not_grant(
         async with app.state.session_factory() as session:
             service = AdminService(session)
             group = await service.create_group("bosses")
-            await service.assign_role_to_group(group.id, SUPERUSER_ROLE)
+            # Stored before 0.14, which didn't refuse it.
+            superuser = await service.get_role(SUPERUSER_ROLE)
+            service.session.add(
+                GroupRoleAssignment(
+                    id=generate_id(), group_id=group.id, role_id=superuser.id
+                )
+            )
             await session.commit()
             return group.id
 

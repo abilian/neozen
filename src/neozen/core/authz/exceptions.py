@@ -59,6 +59,17 @@ class RoleAssignmentNotFound(AuthorizationError):
         super().__init__(f"Role '{role_name}' not assigned to subject '{subject_id}'")
 
 
+class GroupRoleError(AuthorizationError):
+    """A role that a group can't hold (`group_may_hold`)."""
+
+    def __init__(self, role_name: str) -> None:
+        self.role_name = role_name
+        super().__init__(
+            f"A group can't hold the role '{role_name}': it gives power over "
+            "the installation or an organization"
+        )
+
+
 class SystemRoleError(AuthorizationError):
     """Raised when trying to modify a system role."""
 

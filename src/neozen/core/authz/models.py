@@ -299,3 +299,26 @@ BUILTIN_ROLES = {
         is_system=True,
     ),
 }
+
+
+# What a group can't hold, wherever it is given: power over the installation,
+# or over an organization. Whoever keeps the group, a directory say, would
+# otherwise appoint administrators.
+GROUPS_CANT_HOLD = frozenset({"superuser", "admin", OWNER_ROLE})
+_EVERYTHING = Permission.parse("*:*")
+
+
+def group_may_hold(
+    name: str, permissions: Iterable[str], withheld: Collection[str] = ()
+) -> bool:
+    """Whether a group may hold the role of that name and permissions.
+
+    Not one of `GROUPS_CANT_HOLD`, nor one granting ``*:*`` (which a role can
+    gain after it was given), nor one of `withheld`: the console's
+    `require_role`, which can change after it was given.
+    """
+    return (
+        name not in GROUPS_CANT_HOLD
+        and name not in withheld
+        and not any(Permission.parse(p).matches(_EVERYTHING) for p in permissions)
+    )

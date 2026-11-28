@@ -16,7 +16,8 @@ from neozen.admin.auth import SUPERUSER_ROLE, admin_for_subject
 from neozen.admin.bulk import import_subjects_from_csv
 from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
-from neozen.storage.sqlalchemy.models import Session
+from neozen.core.utils import generate_id
+from neozen.storage.sqlalchemy.models import GroupRoleAssignment, Session
 from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
@@ -316,7 +317,13 @@ class TestGroupsUnderAPlainAdmin:
         async def group(service: AdminService) -> str:
             await service.ensure_builtin_roles()
             created = await service.create_group(name="root")
-            await service.assign_role_to_group(created.id, "superuser")
+            # Stored before 0.14, which didn't refuse it.
+            superuser = await service.get_role("superuser")
+            service.session.add(
+                GroupRoleAssignment(
+                    id=generate_id(), group_id=created.id, role_id=superuser.id
+                )
+            )
             return created.id
 
         return _run(client, app, group)

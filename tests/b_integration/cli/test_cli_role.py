@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.database import in_session
 from neozen.cli.main import main
-from neozen.storage.sqlalchemy import Subject
+from neozen.storage.sqlalchemy import Subject, role_service
+from neozen.storage.sqlalchemy.models import Group, GroupMembership, GroupRoleAssignment
 
 from .conftest import run_json
 
@@ -164,3 +165,25 @@ def test_the_table_shortens_long_permission_lists(
     main(["role", "list"])
 
     assert "(+2 more)" in capsys.readouterr().out
+
+
+def test_roles_through_a_group_say_which(capsys: pytest.CaptureFixture[str]) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+    main(["role", "init"])
+
+    async def through_sales(session: AsyncSession) -> int:
+        session.add(Group(id="sales", name="Sales"))
+        await session.flush()
+        session.add(GroupMembership(id="m1", group_id="sales", subject_id="s1"))
+        for role in ("editor", "superuser"):  # a group can't hold the second
+            role_id = (await role_service(session).get_role(role)).id
+            session.add(GroupRoleAssignment(id=role, group_id="sales", role_id=role_id))
+        return 0
+
+    in_session(through_sales)
+    capsys.readouterr()
+
+    [editor] = run_json(capsys, "role", "show-subject", "s1")["roles"]
+    assert (editor["name"], editor["group_id"]) == ("editor", "sales")
+    assert main(["role", "show-subject", "s1"]) == 0
+    assert "editor, through group sales" in capsys.readouterr().out

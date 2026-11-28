@@ -8,6 +8,9 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ### Changed
 
+- **Roles given to a group count for its members**, while the group is active and the role in force, in its scope: in `has_permission` and `require_permission`, `roles_applying`, `scopes_granting` and `get_subject_roles`, hence in the framework decorators, Flask's `has_role`, and the console's sign-in. They had given nothing since 0.9.0, whatever the console showed. A role held through a group lets one take that role from someone, not give it, as one held until a date does (`roles_applying(lasting=True)` leaves both out). Only NeoZen's SQL storage finds them (`GroupRoleLookup`): another changes nothing. `neozen role show-subject` lists them, with the group.
+- **A group can't hold** `superuser`, `admin`, `organization:owner`, a role granting `*:*`, or the console's `require_role` (`GROUPS_CANT_HOLD`, `group_may_hold`). The console refuses them (`GroupRoleError`), and they don't count if a group holds one: given earlier, or a role that gained `*:*` since, or a `require_role` that changed. Pass yours with `RoleService(withheld_from_groups=…)`; `AdminService` takes `require_role`.
+- The console's "add a role to a group" renews it when the group already holds it, expired or not. It used to leave it as it was.
 - Roles of groups take a scope and an expiry, as a subject's own, and a group holds a role once in a scope: one migration, `0_14_group_roles`. Until now they gave nothing. So that nobody gains a permission when they start to count, the migration expires those already there, for an administrator to renew, and keeps one of a role given twice. `neozen data restore` expires those of an older dump in the same way, and says how many. The downgrade is refused while a group holds a role in a scope.
 
 ## [0.13.1] - 2026-11-26

@@ -14,8 +14,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
-from neozen.core.authz.exceptions import SystemRoleError
-from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
+from neozen.core.authz.exceptions import GroupRoleError
+from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType, group_may_hold
 from neozen.core.authz.services import RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
@@ -243,7 +243,11 @@ class AdminService:
     """
 
     def __init__(
-        self, session: AsyncSession, *, resources_in: ResourcesIn = resources_unknown
+        self,
+        session: AsyncSession,
+        *,
+        resources_in: ResourcesIn = resources_unknown,
+        require_role: str = "admin",
     ) -> None:
         """Initialize admin service with database session.
 
@@ -251,6 +255,8 @@ class AdminService:
             session: SQLAlchemy async session
             resources_in: Which of the resources someone holds a role on are
                 an organization's (`AdminConfig.resources_in`)
+            require_role: The role that opens the console
+                (`AdminConfig.require_role`), which a group can't hold
         """
         self.session = session
         self.subject_repo = SubjectRepository(session=session)
@@ -268,7 +274,9 @@ class AdminService:
         self.role_service = RoleService(
             role_repository=self.role_repo,
             role_assignment_repository=self.role_assignment_repo,
+            withheld_from_groups=[require_role],
         )
+        self.require_role = require_role
 
     # -------------------------------------------------------------------------
     # Dashboard
@@ -1125,18 +1133,29 @@ class AdminService:
             granted_by: ID of admin granting the role
 
         Returns:
-            The group role assignment
+            The group role assignment: a new one, or the one there, renewed
+
+        Raises:
+            GroupRoleError: A role a group can't hold, the console's
+                `require_role` among them
         """
         await self._own_group(group_id)
-        if role_name == OWNER_ROLE:
-            raise SystemRoleError(role_name, "assign")
         role = await self.get_role(role_name)
+        if not group_may_hold(
+            role.name, role.get_permissions_list(), [self.require_role]
+        ):
+            raise GroupRoleError(role_name)
 
         existing = await self.group_role_assignment_repo.get_many_by(
-            group_id=group_id, role_id=role.id
+            group_id=group_id, role_id=role.id, scope_type=ScopeType.GLOBAL
         )
-        if existing:
-            return existing[0]
+        if existing:  # expired by the migration, say
+            return await self.group_role_assignment_repo.update_obj(
+                existing[0],
+                granted_by=granted_by,
+                granted_at=datetime.now(UTC),
+                expires_at=None,
+            )
 
         assignment = GroupRoleAssignment(
             id=generate_id(),

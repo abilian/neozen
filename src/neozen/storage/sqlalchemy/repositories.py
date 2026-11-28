@@ -282,6 +282,17 @@ class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
         )
         return list(await self.session.scalars(statement))
 
+    async def get_through_groups(self, subject_id: str) -> list[GroupRoleAssignment]:
+        """The roles of the active groups the subject is a member of."""
+        statement = (
+            sqlalchemy
+            .select(GroupRoleAssignment)
+            .join(Group, Group.id == GroupRoleAssignment.group_id)
+            .join(GroupMembership, GroupMembership.group_id == Group.id)
+            .where(GroupMembership.subject_id == subject_id, Group.is_active.is_(True))
+        )
+        return list(await self.session.scalars(statement))
+
 
 class PasswordHistoryRepository(NeoZenRepository[PasswordHistory]):
     """Repository for PasswordHistory model."""
