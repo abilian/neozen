@@ -24,6 +24,7 @@ from neozen.core.authz.models import (
     group_may_hold,
 )
 from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
+from neozen.core.deprecation import deprecated
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
@@ -153,6 +154,10 @@ def _subject_order(sort_by: str, sort_order: str) -> Any:
     """SQL ordering for the user list: by email or by creation date."""
     column = func.lower(Subject.email) if sort_by == "email" else Subject.created_at
     return column.desc() if sort_order == "desc" else column.asc()
+
+
+# Organization.plan, which NeoZen never read.
+_PLAN_INSTEAD = "the application's own record of what an organization pays for"
 
 
 def _role_has_permission(role_permissions: list[str], permission: str) -> bool:
@@ -1027,6 +1032,8 @@ class AdminService:
         ):
             raise OrganizationNotFoundError(organization_id)
         await self._require_free_name(name, organization_id)
+        if parent_id is not None:
+            deprecated("create_group(parent_id=…)", "nothing: a sync flattens groups")
         group = Group(
             id=generate_id(),
             name=name,
@@ -1316,6 +1323,8 @@ class AdminService:
         Returns:
             The created organization
         """
+        if plan != "free":
+            deprecated("Organization.plan", _PLAN_INSTEAD)
         org = Organization(
             id=generate_id(),
             name=name,
@@ -1353,6 +1362,7 @@ class AdminService:
         if domain is not None:
             updates["domain"] = domain or None
         if plan is not None:
+            deprecated("Organization.plan", _PLAN_INSTEAD)
             updates["plan"] = plan
         if updates:
             return await self.organization_repo.update_obj(org, **updates)

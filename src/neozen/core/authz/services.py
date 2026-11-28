@@ -28,6 +28,7 @@ from neozen.core.authz.models import (
     Scope,
     ScopeType,
     group_may_hold,
+    warn_of_teams,
 )
 from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
@@ -155,6 +156,9 @@ def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> Non
     if scope_type not in {None, ScopeType.GLOBAL} and scope_id is None:
         msg = f"A {scope_type} scope needs a scope_id"
         raise ValueError(msg)
+    if scope_type == ScopeType.TEAM:
+        # Whoever called `assign_role`, `revoke_role` or `has_permission`.
+        warn_of_teams(stacklevel=6)
 
 
 class _Place(typing.NamedTuple):

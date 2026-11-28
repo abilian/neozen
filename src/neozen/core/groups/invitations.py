@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from neozen.core.authz.exceptions import AuthorizationError, PermissionDenied
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
+from neozen.core.deprecation import deprecated
 from neozen.core.groups.models import GroupRepository
 from neozen.core.groups.service import require_keeper
 from neozen.core.organizations.exceptions import OrganizationError
@@ -326,6 +327,11 @@ class InvitationService[I: Invitation]:
         if organization_id is not None and not invited:
             msg = "Say what the invitation gives: a membership, or grants"
             raise ValueError(msg)
+        if group_ids:
+            deprecated(
+                "create_invitation(group_ids=…)",
+                "invite to an organization, and add to its groups on acceptance",
+            )
         if self.group_repository is not None:
             for group_id in group_ids or []:
                 group = await self.group_repository.get_by_id(group_id)

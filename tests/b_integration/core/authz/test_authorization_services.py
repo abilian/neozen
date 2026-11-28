@@ -22,6 +22,7 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
     RoleRepository,
 )
+from tests.conftest import USES_WHAT_GOES
 
 
 @pytest.fixture
@@ -220,6 +221,7 @@ class TestRoleServiceAssignments:
         assert assignment.subject_id == "user123"
         assert assignment.scope_type == ScopeType.GLOBAL
 
+    @USES_WHAT_GOES
     @pytest.mark.anyio
     async def test_assign_role_with_scope(self, role_service: RoleService) -> None:
         """Test assigning a role with team scope."""
@@ -311,6 +313,7 @@ class TestRoleServiceAssignments:
 
         assert await role_service.get_subject_roles("user123") == []
 
+    @USES_WHAT_GOES
     @pytest.mark.anyio
     @pytest.mark.parametrize("scope_type", [ScopeType.TEAM, ScopeType.RESOURCE])
     async def test_a_scoped_grant_needs_its_scope_id(

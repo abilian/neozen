@@ -258,4 +258,4 @@ A SCIM group is a NeoZen group that the directory keeps. `neozen serve` calls th
 - The directory sees and changes its own groups only. The console shows them, with their keeper's name, and changes nothing of them.
 - `DELETE` deletes the group. If the directory sends it again, it is another group, with another id.
 - `excludedAttributes=members` is heeded on reads, as Entra ID sends it.
-- These groups can't be given roles, and permission checks don't read them. An application reads them for its own access control: [Principals](groups.md#principals).
+- Administrators give these groups roles in the console: global ones, or on resources outside organizations. Nobody is in charge of them but the directory. An application with access control of its own reads them as [principals](groups.md#principals).

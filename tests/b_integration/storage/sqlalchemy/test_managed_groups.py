@@ -27,6 +27,7 @@ from neozen.storage.sqlalchemy.repositories import (
 )
 from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter
 from tests.concurrency import at_once
+from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -121,6 +122,7 @@ async def test_two_lists_at_the_same_time_leave_one_of_them(
     assert await _members(session_factory, group_id) in ({"ann", "bob"}, {"eve", "zoe"})
 
 
+@USES_WHAT_GOES
 async def test_principals(session_factory: Sessions) -> None:
     await _subjects(session_factory, "ann", "bob")
     await _subjects(session_factory, "disabled", active=False)

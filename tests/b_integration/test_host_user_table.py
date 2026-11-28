@@ -31,7 +31,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.pool import NullPool
 
 import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import resource
 from neozen.core.exceptions import NeoZenException
 from neozen.core.factors.password import create_password_factor
 from neozen.core.identifiers.email import create_email_identifier
@@ -138,8 +138,8 @@ async def provider(database_url: str) -> AsyncIterator[Provider]:
         user = await get_current_user(request)
         assert isinstance(user, User)
         async with session_factory() as db:
-            roles = await role_service(db).get_subject_roles(
-                user.subject_id, scope_type=ScopeType.TEAM, scope_id=account_id
+            roles = await role_service(db).roles_applying(
+                user.subject_id, [resource("account", account_id)]
             )
         if "owner" not in {role.name for role in roles}:
             raise PermissionDeniedException
@@ -177,7 +177,7 @@ async def _add_user(provider: Provider, *, account_id: str, owner: bool) -> str:
             roles = role_service(db)
             await roles.create_role("owner", ["account:manage"])
             await roles.assign_role(
-                subject.id, "owner", scope_type=ScopeType.TEAM, scope_id=account_id
+                subject.id, "owner", scope=resource("account", account_id)
             )
         await db.commit()
         return subject.id

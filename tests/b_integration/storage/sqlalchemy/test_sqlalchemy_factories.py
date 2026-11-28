@@ -39,6 +39,7 @@ from neozen.storage.sqlalchemy.repositories import (
 )
 from neozen.storage.sqlalchemy.security_models import LoginAttempt, RateLimitLock
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
+from tests.conftest import USES_WHAT_GOES
 
 # Seconds between the test's clock and the service's.
 SLACK = timedelta(seconds=5)
@@ -289,6 +290,7 @@ class TestRoleServiceFactory:
             {"scope_type": ScopeType.TEAM, "scope_id": "team-1"},
         ],
     )
+    @USES_WHAT_GOES
     async def test_has_role_counts_only_global_live_assignments(
         self,
         session_factory: async_sessionmaker,

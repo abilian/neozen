@@ -52,8 +52,8 @@ NeoZen provides four system roles:
 
 A role applies everywhere (global), or within a scope: an organization, or one of your resources ([below](#scopes)).
 
-!!! note "Roles assigned to groups"
-    The admin console can assign a role to a group, and its permission views count it, but `has_permission` and the guards ignore it: only roles assigned to the subject itself are checked.
+!!! note "Roles of groups"
+    A role given to a group counts for its members, as their own does, in the scope it was given: every check below reads both. A group can't hold `superuser`, `admin`, `organization:owner` or a role granting `*:*`, and what someone holds through a group isn't theirs to give on. See [Roles of a Group](groups.md#roles-of-a-group).
 
 ```python
 from neozen.core.authz.models import RoleAssignment, ScopeType
@@ -144,7 +144,9 @@ Policies aren't applied, as they look at one resource at a time: if yours deny, 
 
 ### Teams, and Resources Without a Type
 
-`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. They keep working. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else. `TEAM` is nothing but an id of yours: for new code, use an organization.
+`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
+
+`ScopeType.TEAM` goes in 0.15, and warns when it is given or checked: use an organization, or a resource with its type. Your own migration converts the assignments, an update of their `scope_type` (and `resource_type`), as only you know what their ids are. 0.15's migration stops while any remain.
 
 ## Using the Role Service
 

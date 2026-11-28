@@ -17,6 +17,7 @@ from neozen.core.authz.exceptions import (
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
     GROUPS_CANT_HOLD,
+    MANAGE_GROUP,
     OWNER_ROLE,
     GrantedScopes,
     Permission,
@@ -25,6 +26,7 @@ from neozen.core.authz.models import (
     Scope,
     ScopeType,
     group_may_hold,
+    group_scope,
     organization,
     resource,
 )
@@ -43,6 +45,7 @@ __all__ = [
     # Models
     "BUILTIN_ROLES",
     "GROUPS_CANT_HOLD",
+    "MANAGE_GROUP",
     "OWNER_ROLE",
     "GrantedScopes",
     "Permission",
@@ -51,6 +54,7 @@ __all__ = [
     "Scope",
     "ScopeType",
     "group_may_hold",
+    "group_scope",
     "organization",
     "resource",
     # Exceptions

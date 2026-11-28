@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from neozen.admin.services import AdminService
 from neozen.core.groups import GroupService
 from neozen.core.groups.service import GroupAlreadyExistsError, GroupError
-from neozen.core.organizations import OrganizationService
+from neozen.core.organizations import APPLICATION, OrganizationService
 from neozen.core.organizations.exceptions import (
     NotAMemberError,
     OrganizationNotFoundError,
@@ -21,6 +21,7 @@ from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
 )
+from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -55,6 +56,7 @@ class TestCreating:
         with pytest.raises(GroupAlreadyExistsError):
             await groups.create_group("Engineering", organization_id=agency)
 
+    @USES_WHAT_GOES
     async def test_its_owner_belongs_to_it(
         self, groups: GroupService[Any, Any], agency: str
     ) -> None:
@@ -109,9 +111,9 @@ class TestMembers:
     ) -> None:
         juniors = await groups.create_group("Juniors", organization_id=agency)
 
-        await groups.add_member(juniors.id, "bob", actor_id=None)
+        await groups.add_member(juniors.id, "bob", actor_id=APPLICATION)
         with pytest.raises(NotAMemberError):
-            await groups.add_member(juniors.id, "guest", actor_id=None)
+            await groups.add_member(juniors.id, "guest", actor_id=APPLICATION)
 
         assert await _groups_of(session, "bob") == {juniors.id}
         assert await _groups_of(session, "guest") == set()
@@ -127,7 +129,7 @@ class TestMembers:
         juniors = await groups.create_group("Juniors", organization_id=agency)
         readers = await groups.create_group("Readers")
         for group in (juniors, readers):
-            await groups.add_member(group.id, "bob", actor_id=None)
+            await groups.add_member(group.id, "bob", actor_id=APPLICATION)
 
         await service.remove_member(agency, "bob", actor_id="ann")
 

@@ -211,6 +211,13 @@ class MockStorage[Model](RepositoryProtocol[Model]):
         self._data.remove(obj)
 
 
+# A test of what NeoZen 0.15 removes, used on purpose until then. Each warning
+# itself is checked by `tests/b_integration/core/test_deprecation.py`.
+USES_WHAT_GOES = pytest.mark.filterwarnings(
+    "ignore:.*goes in NeoZen 0.15:DeprecationWarning"
+)
+
+
 class RepositoryWrapper[Model](RepositoryProtocol[Model]):
     """Another repository, for a stub that changes one of its methods."""
 

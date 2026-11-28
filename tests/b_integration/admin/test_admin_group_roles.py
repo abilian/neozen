@@ -13,6 +13,8 @@ from neozen.admin import AdminConfig, create_admin_app
 from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
 from neozen.core.groups import GroupService
+from neozen.core.organizations import APPLICATION
+from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, superadmin_client
 
@@ -42,7 +44,7 @@ async def _writers(service: AdminService) -> tuple[str, str]:
     owner = await service.create_subject(email="owner@x.org")
     groups = GroupService(service.group_repo, service.group_membership_repo)
     group = await groups.create_group("writers", owner_id=owner.id)
-    await groups.add_member(group.id, bob.id, actor_id=None)
+    await groups.add_member(group.id, bob.id, actor_id=APPLICATION)
     for role in ("editor", "reviewer", "agent"):
         await service.assign_role_to_group(group.id, role)
     for given, role in await service.get_group_role_assignments(group.id):
@@ -53,6 +55,7 @@ async def _writers(service: AdminService) -> tuple[str, str]:
     return group.id, bob.id
 
 
+@USES_WHAT_GOES
 def test_the_user_page_lists_what_groups_give(app: Litestar) -> None:
     with superadmin_client(app) as client:
         _, bob = _run(client, app, _writers)
@@ -65,6 +68,7 @@ def test_the_user_page_lists_what_groups_give(app: Litestar) -> None:
     assert "agent" not in through  # in an organization, not everywhere
 
 
+@USES_WHAT_GOES
 def test_the_group_page_says_where_until_when_and_who_adds(app: Litestar) -> None:
     with superadmin_client(app) as client:
         group, _ = _run(client, app, _writers)

@@ -213,7 +213,7 @@ def test_a_directory_keeps_its_groups(directory: Directory) -> None:
 
 def test_administrators_groups_arent_the_directorys(directory: Directory) -> None:
     async def ours(session: AsyncSession) -> str:
-        return (await _service(session).create_group("Sales", owner_id="alice")).id
+        return (await _service(session).create_group("Sales")).id
 
     group_id = directory.run(ours)
 

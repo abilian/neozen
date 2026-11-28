@@ -199,6 +199,8 @@ filterwarnings = [
     # Advanced Alchemy 1.12, the latest, still decorates its mixins with
     # declarative_mixin, a no-op since SQLAlchemy 2.1.
     "ignore:The declarative_mixin decorator:sqlalchemy.exc.SADeprecationWarning:advanced_alchemy",
+    # NeoZen's own code uses nothing that 0.15 removes; tests of it may.
+    "error:.*goes in NeoZen 0.15:DeprecationWarning:neozen",
 ]
 
 #

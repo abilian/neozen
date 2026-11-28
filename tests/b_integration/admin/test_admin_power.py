@@ -19,6 +19,7 @@ from neozen.core.authz.models import ScopeType
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import GroupRoleAssignment, Session
 from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
+from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
 
@@ -97,6 +98,7 @@ _OTHER_SUPERADMIN: dict[str, tuple[bool, dict[str, Any]]] = {
 }
 
 
+@USES_WHAT_GOES
 @pytest.mark.anyio
 @pytest.mark.parametrize("case", _OTHER_SUPERADMIN)
 async def test_last_superadmin_rule_counts_who_gets_into_the_console(

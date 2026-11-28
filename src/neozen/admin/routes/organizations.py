@@ -63,16 +63,13 @@ async def create_organization(
     name = form_data.get("name", "").strip()
     slug = form_data.get("slug", "").strip()
     domain = form_data.get("domain", "").strip() or None
-    plan = form_data.get("plan", "free").strip()
 
     if not name or not slug:
         flash(request, "Name and slug are required.", "error")
         return redirect(request, "/organizations/create")
 
     try:
-        org = await service.create_organization(
-            name=name, slug=slug, domain=domain, plan=plan
-        )
+        org = await service.create_organization(name=name, slug=slug, domain=domain)
         await commit_audited(request, service, organization_id=org.id, slug=slug)
         flash(request, f"Organization '{name}' created successfully.", "success")
         return redirect(request, f"/organizations/{org.id}")
@@ -119,10 +116,9 @@ async def update_organization(
     form_data = await request.form()
     name = form_data.get("name", "").strip() or None
     domain = form_data.get("domain", "").strip()  # empty: cleared
-    plan = form_data.get("plan", "").strip() or None
 
     try:
-        await service.update_organization(org_id, name=name, domain=domain, plan=plan)
+        await service.update_organization(org_id, name=name, domain=domain)
         await commit_audited(request, service)
         flash(request, "Organization updated successfully.", "success")
     except ADMIN_ERRORS as e:

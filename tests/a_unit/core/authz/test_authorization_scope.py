@@ -10,7 +10,7 @@ import pytest
 from neozen.core.authz.models import Role, Scope, ScopeType
 from neozen.core.authz.policy import PolicyResult
 from neozen.core.authz.services import AuthorizationService, RoleService
-from tests.conftest import MockStorage
+from tests.conftest import USES_WHAT_GOES, MockStorage
 
 
 class StubRoles(RoleService[Any, Any]):
@@ -67,12 +67,14 @@ class TestScope:
         service = _service({TEAM_A: [_admin()]})
         assert not await service.has_permission("s", "user:delete")
 
+    @USES_WHAT_GOES
     async def test_a_scoped_role_applies_in_its_scope(self) -> None:
         service = _service({TEAM_A: [_admin()]})
         assert await service.has_permission(
             "s", "user:delete", scope_type=TEAM_A[0], scope_id=TEAM_A[1]
         )
 
+    @USES_WHAT_GOES
     async def test_not_in_another_scope(self) -> None:
         service = _service({TEAM_A: [_admin()]})
         assert not await service.has_permission(
@@ -87,6 +89,7 @@ class TestScope:
         with pytest.raises(ValueError, match="scope_id"):
             await service.require_permission("s", "user:delete", scope_type=TEAM_A[0])
 
+    @USES_WHAT_GOES
     async def test_a_global_role_applies_in_any_scope(self) -> None:
         service = _service({(ScopeType.GLOBAL, None): [_admin()]})
         assert await service.has_permission(

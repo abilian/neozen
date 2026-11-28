@@ -13,6 +13,7 @@ from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import GroupRoleAssignment
+from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
@@ -184,6 +185,7 @@ def test_admin_still_manages_ordinary_users(db_url: str) -> None:
 __all__ = ["SuperadminClient"]
 
 
+@USES_WHAT_GOES
 def test_a_role_held_on_a_team_is_still_granted_globally(db_url: str) -> None:
     """A team-scoped grant counted as "already assigned": nothing was saved,
     and the console reported success."""

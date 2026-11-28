@@ -19,6 +19,17 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 - The `Group` protocol has `organization_id`; the `GroupRepository` protocol has `lock`, and its `get_by_name` takes `organization_id`. `RoleAssignmentNotFound` takes `holder=`, to say "group".
 - Roles of groups take a scope and an expiry, as a subject's own, and a group holds a role once in a scope: one migration, `0_14_group_roles`. Until now they gave nothing. So that nobody gains a permission when they start to count, the migration expires those already there, for an administrator to renew, and keeps one of a role given twice. `neozen data restore` expires those of an older dump in the same way, and says how many. The downgrade is refused while a group holds a role in a scope.
 
+### Deprecated
+
+Each warns (`DeprecationWarning`), and says what to write instead; 0.15 removes them.
+
+- A group's owners and admins: `GroupRole`, `add_member(role=…)`, `change_role`, `get_member_role`, `create_group(owner_id=…)`. Put someone in charge of the group with `group:manage` on it, or make a workspace an organization: `neozen group to-organization GROUP --slug SLUG [--admins-as ROLE]` creates one with the group's members, its owners as owners and its admins with that role, and lists the group's roles and pending invitations to redo. The group stays as it was.
+- `actor_id=None` for the application, in `GroupService`: `actor_id=APPLICATION`, as in organizations, where `None` is refused since 0.13.
+- `create_invitation(group_ids=…)`: an organization's invitation.
+- The console's `create_group(parent_id=…)`: nothing, as a sync flattens groups.
+- `ScopeType.TEAM`, given or checked: `ScopeType.ORGANIZATION`, or a resource with its type. Your own migration converts the assignments, as only you know what their ids are. `neozen role assign --scope-type team` says so too.
+- `Organization.plan`: the application's own. The console's organization forms no longer have it.
+
 ## [0.13.1] - 2026-11-26
 
 ### Security

@@ -74,9 +74,10 @@ def test_a_scoped_assignment_carries_its_scope(
         == 0
     )
 
-    out = capsys.readouterr().out
+    out, err = capsys.readouterr()
     assert "team" in out
     assert "Scope ID: t1" in out
+    assert "--scope-type team goes in NeoZen 0.15" in err
 
 
 def _cli(action: str, *options: str) -> int:

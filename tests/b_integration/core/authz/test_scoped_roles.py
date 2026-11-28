@@ -31,7 +31,7 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleRepository,
 )
 from tests.concurrency import at_once
-from tests.conftest import RepositoryWrapper
+from tests.conftest import USES_WHAT_GOES, RepositoryWrapper
 
 pytestmark = pytest.mark.anyio
 
@@ -130,6 +130,7 @@ class TestChecks:
         )
         assert not await _may(authorization, organization("42"))
 
+    @USES_WHAT_GOES
     async def test_a_role_in_a_team_doesnt_count_in_an_organization(
         self, roles: RoleService, authorization: AuthorizationService
     ) -> None:

@@ -29,6 +29,7 @@ from neozen.storage.sqlalchemy.repositories import (
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyEmailOTPCodeRepository,
 )
+from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -50,6 +51,7 @@ def _groups(session: AsyncSession) -> GroupService[Any, Any]:
     )
 
 
+@USES_WHAT_GOES
 async def test_a_group_and_its_members(session_factory: Sessions) -> None:
     await _subjects(session_factory, "alice", "bob")
     async with session_factory() as session:
@@ -91,6 +93,7 @@ def _invitations(session: AsyncSession) -> InvitationService[Any]:
     )
 
 
+@USES_WHAT_GOES
 async def test_an_invitation_is_accepted_once(session_factory: Sessions) -> None:
     await _subjects(session_factory, "alice", "carol")
     async with session_factory() as session:

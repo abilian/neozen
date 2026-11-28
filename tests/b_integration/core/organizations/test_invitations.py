@@ -46,6 +46,7 @@ from neozen.storage.sqlalchemy.repositories import (
     OrganizationRepository,
 )
 from tests.concurrency import at_once
+from tests.conftest import USES_WHAT_GOES
 
 from .conftest import P1, P2, Sessions, members_of, roles_held
 
@@ -222,6 +223,7 @@ class TestAccepting:
         assert await roles_held(session, "guest") == {("resource", "p1")}
         assert await members_of(service, agency) == {"ann", "bob", "guest"}
 
+    @USES_WHAT_GOES
     async def test_the_applications_groups_and_roles_come_with_it(
         self, invitations: InvitationService[Any], invite: Invite
     ) -> None:
@@ -347,6 +349,7 @@ class TestWhoMayInvite:
             with pytest.raises(SystemRoleError):
                 await invite(Grant(role, scope), invited_by=by)
 
+    @USES_WHAT_GOES
     async def test_what_makes_no_sense(
         self, invitations: InvitationService[Any], invite: Invite, ids: dict[str, str]
     ) -> None:

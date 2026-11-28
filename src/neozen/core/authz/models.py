@@ -16,6 +16,8 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Self
 
+from neozen.core.deprecation import deprecated
+
 
 class ScopeType(StrEnum):
     """Scope types for role assignments."""
@@ -52,6 +54,19 @@ class Scope:
             msg = f"A scope of type {self.type} has no resource_type"
             raise ValueError(msg)
         _require_text(self.id)
+        if self.type == ScopeType.TEAM:
+            warn_of_teams(stacklevel=5)  # whoever makes the scope
+
+
+def warn_of_teams(*, stacklevel: int) -> None:
+    """`ScopeType.TEAM`, given or checked, goes in 0.15."""
+    deprecated("ScopeType.TEAM", _INSTEAD_OF_TEAMS, stacklevel=stacklevel)
+
+
+_INSTEAD_OF_TEAMS = (
+    "ScopeType.ORGANIZATION, or a resource with its type; your own migration "
+    "converts the assignments, as only you know what their ids are"
+)
 
 
 def _require_text(scope_id: object) -> None:
