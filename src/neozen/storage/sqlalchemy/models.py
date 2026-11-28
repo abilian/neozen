@@ -137,6 +137,42 @@ class Session(Base):
         return f"<Session token_hash={self.token_hash[:8]}... subject_id={self.subject_id}>"
 
 
+class ApiToken(Base):
+    """A person's API token: implements `ApiTokenModel`."""
+
+    __tablename__ = "api_tokens"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    subject_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("subjects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    hint: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The application's own names, separated by spaces.
+    scopes: Mapped[str] = mapped_column(Text(), nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    def __repr__(self) -> str:
+        return f"<ApiToken id={self.id} hint={self.hint} subject_id={self.subject_id}>"
+
+
 class _EmailTokenColumns:
     """A single-use token sent to an email address, for a subject."""
 
@@ -795,6 +831,7 @@ class OrganizationMembership(Base):
 
 
 __all__ = [
+    "ApiToken",
     "BackupCode",
     "EmailChangeToken",
     "EmailVerificationToken",

@@ -22,6 +22,7 @@ from neozen.core.groups.models import MembersChange
 from neozen.core.utils import generate_id
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
+    ApiToken,
     BackupCode,
     EmailChangeToken,
     EmailVerificationToken,
@@ -208,6 +209,12 @@ class SubjectRepository(NeoZenRepository[Subject]):
     """Repository for Subject model."""
 
     model_type = Subject
+
+
+class ApiTokenRepository(NeoZenRepository[ApiToken]):
+    """Repository for personal API tokens."""
+
+    model_type = ApiToken
 
 
 class SessionRepository(NeoZenRepository[Session]):
@@ -723,6 +730,7 @@ class OrganizationMembershipRepository(NeoZenRepository[OrganizationMembership])
 
 
 __all__ = [
+    "ApiTokenRepository",
     "BackupCodeRepository",
     "EmailChangeTokenRepository",
     "EmailVerificationTokenRepository",

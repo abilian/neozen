@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
 
+from neozen.core.api_tokens.service import ApiTokenService
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import (
@@ -57,6 +58,7 @@ from neozen.storage.sqlalchemy.models import (
     Subject,
 )
 from neozen.storage.sqlalchemy.repositories import (
+    ApiTokenRepository,
     GroupMembershipRepository,
     GroupRepository,
     GroupRoleAssignmentRepository,
@@ -69,6 +71,7 @@ from neozen.storage.sqlalchemy.repositories import (
     SessionRepository,
     SubjectRepository,
 )
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyAuditRecorder
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -275,6 +278,19 @@ class SessionServiceFactory:
             )
             await db_session.commit()
             return count
+
+
+def api_token_service(session: AsyncSession, *, prefix: str) -> ApiTokenService[Any]:
+    """An `ApiTokenService` on the SQLAlchemy repository, in one session.
+
+    Issuing and revoking write to `audit_logs` in the same session. Nothing
+    is committed: the caller commits.
+    """
+    return ApiTokenService(
+        ApiTokenRepository(session=session),
+        prefix=prefix,
+        audit=SQLAlchemyAuditRecorder(session),
+    )
 
 
 def role_service(session: AnySession) -> RoleService[Any, Any]:
@@ -487,6 +503,7 @@ async def get_subject_roles(
 __all__ = [
     "RoleServiceFactory",
     "SessionServiceFactory",
+    "api_token_service",
     "create_subject_loader",
     "get_subject_roles",
     "role_service",

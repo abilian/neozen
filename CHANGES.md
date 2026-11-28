@@ -6,6 +6,10 @@ Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed f
 
 ## [Unreleased]
 
+### Added
+
+- **Personal API tokens**, for a program that calls an API in a person's name: `ApiTokenService` in `neozen.core.api_tokens`, and `api_token_service(session, prefix=…)` on the SQL storage, in a new table, `api_tokens` (migration `0_14_api_tokens`). `issue` returns the token and its secret, which is shown once: the host's prefix, which is required, then `generate_token`'s characters. Only the SHA-256 of the secret is stored, without a key, so tokens that an application hashed the same way move as they are, with or without a prefix. The caller chooses the expiry: `None` never expires. Scopes are the application's own names, stored and returned (`token_scopes`). `validate` refuses unknown, revoked and expired tokens, and writes `last_used_at` once a minute at most. `list_tokens`, `revoke` and `revoke_all` list and end them. Issuing and revoking write to the audit log, through an `AuditRecorder` (`SQLAlchemyAuditRecorder`). `neozen db purge` deletes expired and revoked tokens.
+
 ### Changed
 
 - **Roles given to a group count for its members**, while the group is active and the role in force, in its scope: in `has_permission` and `require_permission`, `roles_applying`, `scopes_granting` and `get_subject_roles`, hence in the framework decorators, Flask's `has_role`, and the console's sign-in. They had given nothing since 0.9.0, whatever the console showed. A role held through a group lets one take that role from someone, not give it, as one held until a date does (`roles_applying(lasting=True)` leaves both out). Only NeoZen's SQL storage finds them (`HeldRoleLookup`): another changes nothing. A check is one query, the roles' own columns included, where it was two. `neozen role show-subject` lists them, with the group.

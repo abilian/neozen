@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import typing
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from neozen.core.audit.types import AuditLogEntry
 from neozen.core.security.rate_limit_store import MAX_IDLE, RateLimitEntry
 from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy.repositories import NeoZenRepository
@@ -64,6 +66,34 @@ class AuditLogRepository(NeoZenRepository[AuditLog]):
     """Repository for audit logs."""
 
     model_type = AuditLog
+
+
+class SQLAlchemyAuditRecorder:
+    """An `AuditRecorder` on `audit_logs`, in the caller's session."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def record(self, entry: AuditLogEntry) -> None:
+        """Add the entry's row; the caller commits."""
+        self.session.add(
+            AuditLog(
+                id=entry.id,
+                timestamp=entry.timestamp,
+                event_type=entry.event_type,
+                action=entry.action,
+                outcome=entry.outcome,
+                subject_id=entry.subject_id,
+                actor_id=entry.actor_id,
+                ip_address=entry.ip_address,
+                user_agent=entry.user_agent,
+                resource_type=entry.resource_type,
+                resource_id=entry.resource_id,
+                details=json.dumps(entry.details) if entry.details else None,
+                request_id=entry.request_id,
+            )
+        )
+        await self.session.flush()
 
 
 class PasswordResetTokenRepository(NeoZenRepository[PasswordResetToken]):
@@ -396,6 +426,7 @@ __all__ = [
     "LoginAttemptRepository",
     "MagicLinkTokenRepository",
     "PasswordResetTokenRepository",
+    "SQLAlchemyAuditRecorder",
     "SQLAlchemyEmailOTPCodeRepository",
     "SQLAlchemyMagicLinkTokenRepository",
     "SQLAlchemyPasswordResetTokenRepository",

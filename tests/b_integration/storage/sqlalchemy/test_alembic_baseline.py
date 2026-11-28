@@ -921,3 +921,25 @@ def test_a_downgrade_doesnt_make_a_group_role_global(
     with engine.connect() as conn:
         kept = set(conn.scalars(text("SELECT id FROM group_role_assignments")))
     assert kept == {"first", "other"}
+
+
+def test_api_tokens_come_and_go(alembic_db_url: str, alembic_cfg: Config) -> None:
+    """The downgrade drops the tokens: the version before has none."""
+    command.upgrade(alembic_cfg, "head")
+    _add_subjects(alembic_db_url, "alice@example.com")
+    engine = _engine(alembic_db_url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO api_tokens (id, subject_id, name, token_hash, hint, "
+                "scopes, created_at) VALUES ('t', 's0', 'ci', 'h', 'nzt_', '', "
+                "'2026-11-28')"
+            )
+        )
+
+    command.downgrade(alembic_cfg, "0_14_group_roles")
+
+    assert not inspect(_engine(alembic_db_url)).has_table("api_tokens")
+    command.upgrade(alembic_cfg, "head")
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM api_tokens")) == 0

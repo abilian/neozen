@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol
 
 
 class AuditOutcome:
@@ -121,6 +121,10 @@ class AuditActions:
     ADMIN_IMPERSONATE = "admin_impersonate"
     ADMIN_IMPERSONATE_END = "admin_impersonate_end"
 
+    # Personal API tokens
+    API_TOKEN_ISSUE = "api_token_issue"
+    API_TOKEN_REVOKE = "api_token_revoke"
+
 
 @dataclass
 class AuditLogEntry:
@@ -157,8 +161,17 @@ class AuditLogEntry:
     request_id: str | None = None
 
 
+class AuditRecorder(Protocol):
+    """Where a service writes what it did."""
+
+    async def record(self, entry: AuditLogEntry) -> None:
+        """Write an entry, in the caller's transaction."""
+        ...
+
+
 __all__ = [
     "AuditActions",
     "AuditLogEntry",
     "AuditOutcome",
+    "AuditRecorder",
 ]
