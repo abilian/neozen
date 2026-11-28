@@ -15,7 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
-from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType, group_may_hold
+from neozen.core.authz.models import (
+    GROUP_RESOURCE,
+    MANAGE_GROUP,
+    OWNER_ROLE,
+    Permission,
+    ScopeType,
+    group_may_hold,
+)
 from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
@@ -1169,6 +1176,29 @@ class AdminService:
             .order_by(Role.name, GroupRoleAssignment.scope_id)
         )
         return [(given, role) for given, role in await self.session.execute(stmt)]
+
+    async def get_group_keepers(self, group_id: str) -> list[Subject]:
+        """Who holds `group:manage` on the group itself, and so chooses its
+        members: whoever they add holds the group's roles."""
+        stmt = (
+            select(Subject, Role)
+            .join(RoleAssignment, RoleAssignment.subject_id == Subject.id)
+            .join(Role, Role.id == RoleAssignment.role_id)
+            .where(
+                RoleAssignment.scope_type == ScopeType.RESOURCE,
+                RoleAssignment.scope_id == group_id,
+                RoleAssignment.resource_type == GROUP_RESOURCE,
+                or_(
+                    RoleAssignment.expires_at.is_(None),
+                    RoleAssignment.expires_at > datetime.now(UTC),
+                ),
+            )
+        )
+        return [
+            subject
+            for subject, role in await self.session.execute(stmt)
+            if _role_has_permission(role.get_permissions_list(), MANAGE_GROUP)
+        ]
 
     async def lock_group(self, group_id: str) -> None:
         """Hold the group until the transaction ends: a role given to it waits

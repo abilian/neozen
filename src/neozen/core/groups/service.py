@@ -7,6 +7,7 @@ from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from neozen.core.authz.models import MANAGE_GROUP, group_scope
 from neozen.core.groups.models import (
     Group,
     GroupMembership,
@@ -20,6 +21,7 @@ from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
 
 if TYPE_CHECKING:
+    from neozen.core.authz.services import AuthorizationService
     from neozen.core.organizations.service import OrganizationService
 
 
@@ -106,6 +108,7 @@ class GroupService[G: Group, M: GroupMembership]:
         membership_repository: GroupMembershipRepository[M],
         *,
         organizations: OrganizationService[Any, Any] | None = None,
+        authorization: AuthorizationService | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -114,10 +117,15 @@ class GroupService[G: Group, M: GroupMembership]:
             membership_repository: Who is in them
             organizations: Who belongs to the organizations, for their groups;
                 None if no group is an organization's
+            authorization: Who holds `group:manage` on a group, and so chooses
+                its members; that of `organizations` without it
         """
         self.group_repository = group_repository
         self.membership_repository = membership_repository
         self.organizations = organizations
+        self.authorization = authorization or (
+            organizations.authorization if organizations is not None else None
+        )
 
     @staticmethod
     def _new_id(prefix: str) -> str:
@@ -276,7 +284,7 @@ class GroupService[G: Group, M: GroupMembership]:
             )
 
         if actor_id is not None:
-            await self._require_admin(group_id, actor_id)
+            await self._require_in_charge(group, actor_id)
             if role == GroupRole.OWNER:
                 await self._require_owner(group_id, actor_id)
 
@@ -304,11 +312,11 @@ class GroupService[G: Group, M: GroupMembership]:
         Only an owner removes another owner. `actor_id=None` means the
         application itself, not a user.
         """
-        await self._kept_group(group_id)
+        group = await self._kept_group(group_id)
         # A user removing someone else, rather than themselves.
         other_actor = actor_id if actor_id != subject_id else None
         if other_actor is not None:
-            await self._require_admin(group_id, other_actor)
+            await self._require_in_charge(group, other_actor)
 
         membership = await self.membership_repository.get_membership(
             group_id, subject_id
@@ -466,6 +474,16 @@ class GroupService[G: Group, M: GroupMembership]:
         if await self.get_member_role(group_id, subject_id) != GroupRole.OWNER:
             msg = "Operation requires the owner role"
             raise InsufficientPermissionsError(msg)
+
+    async def _require_in_charge(self, group: G, actor_id: str) -> None:
+        """An owner or admin of the group (until 0.15), or someone who holds
+        `group:manage` on it: given on the group, whose roles were checked
+        then (`OrganizationService.grant`), or everywhere."""
+        if self.authorization is not None and await self.authorization.has_permission(
+            actor_id, MANAGE_GROUP, scopes=[group_scope(group.id)]
+        ):
+            return
+        await self._require_admin(group.id, actor_id)
 
     async def _require_admin(self, group_id: str, subject_id: str) -> None:
         role = await self.get_member_role(group_id, subject_id)

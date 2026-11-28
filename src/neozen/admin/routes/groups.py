@@ -117,9 +117,15 @@ async def group_detail(
                 if given.scope_type == ScopeType.GLOBAL and not expired
             },
             # They add whom they like, and the newcomer holds the roles.
-            "in_charge": [
-                subject for subject, role in members if role in {"owner", "admin"}
-            ],
+            "in_charge": list(
+                {
+                    subject.id: subject
+                    for subject in [
+                        *(s for s, role in members if role in {"owner", "admin"}),
+                        *await service.get_group_keepers(group_id),
+                    ]
+                }.values()
+            ),
             "all_roles": await service.list_roles(),
             "all_users": await service.list_subjects(limit=100),
             "active_tab": tab,

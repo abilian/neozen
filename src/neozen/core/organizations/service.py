@@ -13,6 +13,8 @@ from neozen.core.authz.exceptions import (
     SystemRoleError,
 )
 from neozen.core.authz.models import (
+    GROUP_RESOURCE,
+    MANAGE_GROUP,
     OWNER_ROLE,
     Permission,
     Scope,
@@ -29,6 +31,7 @@ from neozen.core.authz.services import (
 from neozen.core.organizations.exceptions import (
     ForeignGroupError,
     GroupNotFoundError,
+    KeptGroupError,
     LastOwnerError,
     NotAMemberError,
     OrganizationExistsError,
@@ -359,6 +362,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             actor_id, INVITE if _is_organization(scope) else GRANT, place
         )
         await self._require_power_to_give(actor_id, role_name, place)
+        await self._require_power_over_group(actor_id, role_name, scope)
         await self.roles.assign_role(
             subject_id, role_name, scope=scope, granted_by=subject_of(actor_id)
         )
@@ -507,6 +511,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
                 place = [grant.scope, *its]
                 await self._require(actor_id, GRANT, place)
                 await self._require_power_to_give(actor_id, grant.role, place)
+                await self._require_power_over_group(actor_id, grant.role, grant.scope)
 
     async def admit(
         self, subject_id: str, invited: Invited, *, invited_by: str | None
@@ -578,6 +583,18 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         role = await self.roles.get_role(role_name)
         if role.is_system:
             raise SystemRoleError(role_name, "grant")
+        await self._require_holds(
+            actor_id, role.get_permissions_list(), scopes, lasting=lasting
+        )
+
+    async def _require_holds(
+        self,
+        actor_id: Actor,
+        permissions: Collection[str],
+        scopes: Collection[Scope],
+        *,
+        lasting: bool,
+    ) -> None:
         actor = subject_of(actor_id)
         if actor is None:
             return
@@ -589,9 +606,39 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
             for mine in await self.roles.roles_applying(actor, scopes, lasting=lasting)
             for permission in mine.permissions
         ]
-        wanted = map(Permission.parse, role.get_permissions_list())
+        wanted = map(Permission.parse, permissions)
         if (missing := first_not_held(wanted, held)) is not None:
             raise PermissionDenied(str(missing), actor)
+
+    async def _require_power_over_group(
+        self, actor_id: Actor, role_name: str, scope: Scope
+    ) -> None:
+        """Whoever is put in charge of a group chooses who holds its roles:
+        who puts them there holds those, where the group holds them.
+
+        Nobody is in charge of a group that a directory keeps.
+        """
+        if scope.resource_type != GROUP_RESOURCE:
+            return
+        role = await self.roles.get_role(role_name)
+        grants = [Permission.parse(p) for p in role.get_permissions_list()]
+        if first_not_held([Permission.parse(MANAGE_GROUP)], grants) is not None:
+            return
+        group = await self.groups.get_by_id(scope.id) if self.groups else None
+        if group is None:
+            raise GroupNotFoundError(scope.id)
+        if group.managed_by is not None:
+            raise KeptGroupError(group.name, group.managed_by)
+        given = self.roles.group_role_repository
+        for its in await given.get_many_by(group_id=group.id) if given else []:
+            its_role = await self.roles.get_role_by_id(its.role_id)
+            where = assignment_scope(its)
+            await self._require_holds(
+                actor_id,
+                its_role.get_permissions_list(),
+                [where] if where else [],
+                lasting=True,
+            )
 
     async def _keep_an_owner(self, organization_id: str, leaving: str) -> None:
         active = await self.membership_repository.active_members(organization_id)

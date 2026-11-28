@@ -237,7 +237,7 @@
 
     {% if in_charge %}
     <div class="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-        Its owners and admins add whom they like, and whoever they add holds its roles: {% for subject in in_charge %}<strong>{{ subject.email }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
+        Those in charge of it, its owners and admins and whoever holds <code>group:manage</code> on it, add whom they like, and whoever they add holds its roles: {% for subject in in_charge %}<strong>{{ subject.email }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
     </div>
     {% endif %}
 

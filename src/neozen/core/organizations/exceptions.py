@@ -42,6 +42,15 @@ class ForeignGroupError(OrganizationError):
         )
 
 
+class KeptGroupError(OrganizationError):
+    """Raised when someone would be put in charge of a group a directory keeps."""
+
+    def __init__(self, name: str, keeper: str) -> None:
+        super().__init__(
+            f"Nobody is in charge of the group '{name}': {keeper} keeps it"
+        )
+
+
 class GroupNotFoundError(OrganizationError):
     """Raised when there is no such group."""
 

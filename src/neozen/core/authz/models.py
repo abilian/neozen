@@ -265,6 +265,17 @@ def first_not_held(
     return None
 
 
+# What puts someone in charge of a group, given on its scope (`group_scope`):
+# they choose its members, who hold its roles.
+MANAGE_GROUP = "group:manage"
+GROUP_RESOURCE = "group"
+
+
+def group_scope(group_id: str) -> Scope:
+    """The scope of one group, as a resource."""
+    return resource(GROUP_RESOURCE, group_id)
+
+
 # Who owns an organization. Only `OrganizationService` gives and takes it.
 OWNER_ROLE = "organization:owner"
 
