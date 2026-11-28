@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions 0.1.0 to 0.8.0 were never tagged or published. They are reconstructed from the commit history, one per development milestone.
 
+## [Unreleased]
+
+### Changed
+
+- Roles of groups take a scope and an expiry, as a subject's own, and a group holds a role once in a scope: one migration, `0_14_group_roles`. Until now they gave nothing. So that nobody gains a permission when they start to count, the migration expires those already there, for an administrator to renew, and keeps one of a role given twice. `neozen data restore` expires those of an older dump in the same way, and says how many. The downgrade is refused while a group holds a role in a scope.
+
 ## [0.13.1] - 2026-11-26
 
 ### Security

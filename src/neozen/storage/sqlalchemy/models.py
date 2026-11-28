@@ -663,10 +663,22 @@ class InvitationGrant(Base):
 class GroupRoleAssignment(Base):
     """SQLAlchemy model for assigning roles to groups.
 
-    All members of the group inherit these roles.
+    All members of the group inherit these roles, in the scope given and
+    until it expires, as a subject's own (`RoleAssignment`).
     """
 
     __tablename__ = "group_role_assignments"
+    __table_args__ = (
+        Index(
+            "uq_group_role_assignments_held_once",
+            "group_id",
+            "role_id",
+            "scope_type",
+            text("coalesce(scope_id, '')"),
+            text("coalesce(resource_type, '')"),
+            unique=True,
+        ).ddl_if(callable_=_indexes_expressions),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     group_id: Mapped[str] = mapped_column(
@@ -689,6 +701,23 @@ class GroupRoleAssignment(Base):
     granted_by: Mapped[str | None] = mapped_column(
         String(64),
         ForeignKey("subjects.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    scope_type: Mapped[ScopeType] = mapped_column(
+        Enum(ScopeType),
+        default=ScopeType.GLOBAL,
+        # The migration adds the column to rows already there.
+        server_default=ScopeType.GLOBAL.name,
+        nullable=False,
+    )
+    scope_id: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+    )
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
         nullable=True,
     )
 

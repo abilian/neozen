@@ -55,6 +55,7 @@ from sqlalchemy.pool import NullPool
 
 # Ensure all model modules are imported so Base.metadata sees every table
 import neozen.storage.sqlalchemy  # ruff: ignore[unused-import]  side-effect: registers every table
+from neozen.core.utils import ensure_utc
 from neozen.storage.sqlalchemy.base import Base, create_engine as neozen_engine
 from neozen.storage.sqlalchemy.schema import (
     MIGRATIONS,
@@ -142,7 +143,7 @@ class TestBaselineUpgrade:
             skipped = (
                 nullcontext()
                 if conn.dialect.name == "postgresql"
-                else pytest.warns(Warning, match=_HELD_ONCE)
+                else pytest.warns(Warning, match="_held_once")
             )
             with skipped:
                 differences = compare_metadata(context, Base.metadata)
@@ -824,3 +825,99 @@ def test_invitations_from_before_grants_stay(
     assert left == {"before", "to-o2"}
     assert not inspect(_engine(alembic_db_url)).has_table("invitation_grants")
     command.upgrade(alembic_cfg, "head")
+
+
+_BEFORE_GROUP_ROLES = "0_13_downgrade_check"
+
+
+def _with_group_roles(url: str, cfg: Config) -> Engine:
+    """A 0.13 database: a group whose roles r1 and r2 gave nothing."""
+    engine = _with_a_role(url, cfg)
+    command.upgrade(cfg, _BEFORE_GROUP_ROLES)
+    with engine.begin() as conn:
+        conn.execute(text(f"INSERT INTO groups {_ROWS['groups']}"))
+        for assignment, role, granted in [
+            ("first", "r1", "2026-01-01"),
+            ("again", "r1", "2026-02-01"),
+            ("other", "r2", "2026-03-01"),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO group_role_assignments (id, group_id, role_id, "
+                    "granted_at) VALUES (:id, 'g1', :role, :granted)"
+                ),
+                {"id": assignment, "role": role, "granted": granted},
+            )
+    return engine
+
+
+def test_the_upgrade_expires_the_roles_of_groups(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """They start to give rights: nobody gains one by the upgrade."""
+    engine = _with_group_roles(alembic_db_url, alembic_cfg)
+    upgraded_at = datetime.now(UTC)
+
+    command.upgrade(alembic_cfg, "head")
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            select(
+                column("id"),
+                column("scope_type"),
+                column("expires_at", DateTime(timezone=True)),
+            )
+            .select_from(table("group_role_assignments"))
+            .order_by(column("id"))
+        ).all()
+    assert [(i, scope) for i, scope, _ in rows] == [
+        ("first", "GLOBAL"),
+        ("other", "GLOBAL"),
+    ]
+    assert all(
+        upgraded_at <= ensure_utc(expires) <= datetime.now(UTC) for *_, expires in rows
+    )
+    if engine.dialect.name in {"sqlite", "postgresql"}:
+        with (
+            pytest.raises(IntegrityError, match="uq_group_role_assignments"),
+            engine.begin() as conn,
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO group_role_assignments (id, group_id, role_id, "
+                    "granted_at) VALUES ('twice', 'g1', 'r1', '2026-04-01')"
+                )
+            )
+
+
+def test_a_downgrade_doesnt_make_a_group_role_global(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    engine = _with_group_roles(alembic_db_url, alembic_cfg)
+    command.upgrade(alembic_cfg, "head")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO group_role_assignments (id, group_id, role_id, "
+                "granted_at, scope_type, scope_id) "
+                "VALUES ('scoped', 'g1', 'r1', '2026-04-01', 'ORGANIZATION', 'o1')"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match="1 group role assignments are in"):
+        command.downgrade(alembic_cfg, _BEFORE_GROUP_ROLES)
+
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM group_role_assignments WHERE id = 'scoped'"))
+    command.downgrade(alembic_cfg, _BEFORE_GROUP_ROLES)
+    columns = {
+        c["name"]
+        for c in inspect(_engine(alembic_db_url)).get_columns("group_role_assignments")
+    }
+    assert "expires_at" not in columns
+    assert "scope_type" not in columns
+    command.upgrade(alembic_cfg, "head")  # and back
+
+    with engine.connect() as conn:
+        kept = set(conn.scalars(text("SELECT id FROM group_role_assignments")))
+    assert kept == {"first", "other"}

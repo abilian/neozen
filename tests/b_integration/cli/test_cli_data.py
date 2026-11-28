@@ -21,6 +21,7 @@ from neozen.storage.sqlalchemy.models import (
     BackupCode,
     Group,
     GroupMembership,
+    GroupRoleAssignment,
     Role,
     RoleAssignment,
     Subject,
@@ -117,6 +118,7 @@ async def _seed(session: AsyncSession) -> None:
             granted_at=now,
         ),
         GroupMembership(id="m1", group_id="g1", subject_id="s1", joined_at=now),
+        GroupRoleAssignment(id="ga1", group_id="g1", role_id="r1", granted_at=now),
     ])
 
 
@@ -171,6 +173,29 @@ def test_a_version_1_dump_still_restores(tmp_path: Path) -> None:
     tables = _dump(tmp_path, "dump.json")["tables"]
     assert [s["email"] for s in tables["subjects"]] == ["s1@example.com"]
     assert tables["role_assignments"][0]["scope_type"] == "global"
+
+
+def test_roles_of_groups_dumped_by_0_13_come_back_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """They gave nothing then: restored as they were, they would."""
+    in_session(_seed)
+    dumped = _dump(tmp_path, "dump.json")
+    for row in dumped["tables"]["group_role_assignments"]:
+        for column in ("scope_type", "scope_id", "resource_type", "expires_at"):
+            del row[column]
+    (tmp_path / "0.13.json").write_text(json.dumps(dumped))
+    restored_at = datetime.now(UTC)
+
+    _use_an_empty_database(monkeypatch, tmp_path)
+    assert main(["data", "restore", "--input", str(tmp_path / "0.13.json")]) == 0
+
+    assert "1 roles of groups from before 0.14 restored expired" in (
+        capsys.readouterr().out
+    )
+    [role] = _dump(tmp_path, "again.json")["tables"]["group_role_assignments"]
+    assert role["scope_type"] == "global"
+    assert restored_at <= datetime.fromisoformat(role["expires_at"])
 
 
 class TestRestoreRefuses:

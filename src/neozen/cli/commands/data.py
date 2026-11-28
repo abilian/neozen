@@ -130,6 +130,23 @@ def _unusable_secrets(subjects: list[dict[str, Any]]) -> list[str]:
     return problems
 
 
+def _expire_roles_of_groups(dumped: dict[str, Any]) -> int:
+    """A dump of 0.13, whose roles of groups gave nothing: restored, they would.
+
+    They come back expired, as the upgrade leaves them, for an administrator
+    to renew.
+    """
+    before = [
+        row
+        for row in dumped.get("group_role_assignments", [])
+        if "expires_at" not in row
+    ]
+    expired = datetime.now(UTC).isoformat()
+    for row in before:
+        row["expires_at"] = expired
+    return len(before)
+
+
 def restore(args: argparse.Namespace) -> int:
     """Restore a dump, adding the rows the database doesn't have."""
     input_path = Path(args.input)
@@ -156,6 +173,7 @@ def restore(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    expired = _expire_roles_of_groups(dumped)
 
     async def run(session: AsyncSession) -> int:
         added = {
@@ -168,6 +186,11 @@ def restore(args: argparse.Namespace) -> int:
             f"Restored {sum(added.values())} new rows in {len(added)} tables "
             "(rows already there skipped)"
         )
+        if expired:
+            print(
+                f"{expired} roles of groups from before 0.14 restored expired: "
+                "renew those that should count"
+            )
         return 0
 
     return in_session(run)
