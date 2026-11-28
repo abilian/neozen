@@ -34,6 +34,7 @@ class Group(Protocol):
         managed_by: The directory, or the application's rule, that keeps the
             group; None for administrators
         external_id: The directory's own id for it
+        organization_id: The organization it belongs to, if any
     """
 
     @property
@@ -56,6 +57,9 @@ class Group(Protocol):
 
     @property
     def external_id(self) -> str | None: ...
+
+    @property
+    def organization_id(self) -> str | None: ...
 
 
 class GroupMembership(Protocol):

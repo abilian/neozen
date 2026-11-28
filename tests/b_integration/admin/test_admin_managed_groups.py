@@ -54,8 +54,10 @@ def test_the_pages_name_the_keeper_and_have_no_form(app: Litestar) -> None:
     for page in (members, roles):
         assert "kept by <strong>hr-directory</strong>" in page
         assert f"groups/{group_id}/delete" not in page
-        assert f'action="groups/{group_id}/' not in page
+    assert f'action="groups/{group_id}/' not in members
     assert "ann@example.com" in members
+    # Its roles are the administrators'.
+    assert f'action="groups/{group_id}/roles/add"' in roles
 
 
 def test_a_request_sent_anyway_is_refused_with_the_reason(app: Litestar) -> None:
@@ -68,7 +70,6 @@ def test_a_request_sent_anyway_is_refused_with_the_reason(app: Litestar) -> None
                 # Already a member: the role would change.
                 ("members/add", {"subject_id": ann, "role": "owner"}),
                 (f"members/{ann}/remove", {}),
-                ("roles/add", {"role_name": "user"}),
                 ("delete", {}),
             ]
         ]

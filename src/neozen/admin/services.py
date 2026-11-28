@@ -14,9 +14,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
-from neozen.core.authz.exceptions import GroupRoleError
-from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType, group_may_hold
-from neozen.core.authz.services import RoleService
+from neozen.core.authz.exceptions import RoleAssignmentNotFound
+from neozen.core.authz.models import OWNER_ROLE, Permission, ScopeType
+from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
 from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
@@ -274,9 +274,9 @@ class AdminService:
         self.role_service = RoleService(
             role_repository=self.role_repo,
             role_assignment_repository=self.role_assignment_repo,
+            group_role_repository=self.group_role_assignment_repo,
             withheld_from_groups=[require_role],
         )
-        self.require_role = require_role
 
     # -------------------------------------------------------------------------
     # Dashboard
@@ -1124,8 +1124,8 @@ class AdminService:
         role_name: str,
         *,
         granted_by: str | None = None,
-    ) -> GroupRoleAssignment:
-        """Assign a role to a group.
+    ) -> GroupRoleAssignmentProtocol:
+        """Give a group a role everywhere, a directory's group too.
 
         Args:
             group_id: The group ID
@@ -1139,46 +1139,20 @@ class AdminService:
             GroupRoleError: A role a group can't hold, the console's
                 `require_role` among them
         """
-        await self._own_group(group_id)
-        role = await self.get_role(role_name)
-        if not group_may_hold(
-            role.name, role.get_permissions_list(), [self.require_role]
-        ):
-            raise GroupRoleError(role_name)
-
-        existing = await self.group_role_assignment_repo.get_many_by(
-            group_id=group_id, role_id=role.id, scope_type=ScopeType.GLOBAL
+        await self.get_group(group_id)
+        return await self.role_service.assign_role_to_group(
+            group_id, role_name, granted_by=granted_by
         )
-        if existing:  # expired by the migration, say
-            return await self.group_role_assignment_repo.update_obj(
-                existing[0],
-                granted_by=granted_by,
-                granted_at=datetime.now(UTC),
-                expires_at=None,
-            )
-
-        assignment = GroupRoleAssignment(
-            id=generate_id(),
-            group_id=group_id,
-            role_id=role.id,
-            granted_by=granted_by,
-            granted_at=datetime.now(UTC),
-        )
-        return await self.group_role_assignment_repo.add(assignment)
 
     async def remove_role_from_group(self, group_id: str, role_name: str) -> None:
-        """Remove a role from a group.
+        """Take a role that a group holds everywhere; nothing if it doesn't.
 
         Args:
             group_id: The group ID
             role_name: The role name
         """
-        role = await self.get_role(role_name)
-        assignments = await self.group_role_assignment_repo.get_many_by(
-            group_id=group_id, role_id=role.id
-        )
-        for a in assignments:
-            await self.group_role_assignment_repo.delete(a)
+        with contextlib.suppress(RoleAssignmentNotFound):
+            await self.role_service.revoke_role_from_group(group_id, role_name)
 
     # -------------------------------------------------------------------------
     # Organization Management

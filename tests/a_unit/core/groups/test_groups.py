@@ -48,6 +48,7 @@ class MockGroup:
     created_by: str | None
     managed_by: str | None = None
     external_id: str | None = None
+    organization_id: str | None = None
 
 
 @dataclass

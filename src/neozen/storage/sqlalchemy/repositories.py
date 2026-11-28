@@ -56,8 +56,8 @@ if typing.TYPE_CHECKING:
 MAX_IDS = 10_000
 # A row read before is read again: another transaction may have changed it.
 _AS_NOW = {"populate_existing": True}
-# What makes a role assignment the same one.
-_HELD_ONCE = ("subject_id", "role_id", "scope_type", "scope_id", "resource_type")
+# What makes a role assignment the same one, but for its holder.
+_PLACE = ("role_id", "scope_type", "scope_id", "resource_type")
 
 
 @asynccontextmanager
@@ -235,12 +235,12 @@ class RoleRepository(NeoZenRepository[Role]):
     model_type = Role
 
 
-class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
-    """Repository for RoleAssignment model."""
+class _HeldOnceRepository[Model: ModelProtocol](NeoZenRepository[Model]):
+    """Assignments of roles, each held once in a scope by its `holder`."""
 
-    model_type = RoleAssignment
+    holder: typing.ClassVar[str]
 
-    async def create(self, **data: typing.Any) -> RoleAssignment:
+    async def create(self, **data: typing.Any) -> Model:
         """Assign a role, held once in a scope: if another transaction has just
         assigned it, this assignment renews that one."""
         # What the model would default, for the terms to be this one's.
@@ -255,12 +255,20 @@ class RoleAssignmentRepository(NeoZenRepository[RoleAssignment]):
             async with savepoint(self.session):
                 return await super().create(**data)
         except IntegrityError:
-            place: dict[str, typing.Any] = {name: data.get(name) for name in _HELD_ONCE}
+            same = (self.holder, *_PLACE)
+            place: dict[str, typing.Any] = {name: data.get(name) for name in same}
             held = await self.get_many_by(**place)
             if not held:  # it wasn't that constraint
                 raise
-            terms = {name: data[name] for name in data.keys() - {"id", *_HELD_ONCE}}
+            terms = {name: data[name] for name in data.keys() - {"id", *same}}
             return await self.update_obj(held[0], **terms)
+
+
+class RoleAssignmentRepository(_HeldOnceRepository[RoleAssignment]):
+    """Repository for RoleAssignment model."""
+
+    model_type = RoleAssignment
+    holder = "subject_id"
 
     async def get_in_scopes(
         self, subject_id: str, scopes: Collection[Scope]
@@ -543,10 +551,11 @@ class InvitationGrantRepository(NeoZenRepository[InvitationGrant]):
         return [grant for grant in grants if grant.invitation_id in pending]
 
 
-class GroupRoleAssignmentRepository(NeoZenRepository[GroupRoleAssignment]):
+class GroupRoleAssignmentRepository(_HeldOnceRepository[GroupRoleAssignment]):
     """Repository for GroupRoleAssignment model."""
 
     model_type = GroupRoleAssignment
+    holder = "group_id"
 
 
 class OrganizationRepository(NeoZenRepository[Organization]):

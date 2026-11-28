@@ -11,6 +11,7 @@ from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime
 
 from neozen.core.authz.exceptions import (
+    GroupRoleError,
     PermissionDenied,
     RoleAlreadyExists,
     RoleAssignmentNotFound,
@@ -190,6 +191,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         role_assignment_repository: RepositoryProtocol[A],
         *,
         id_generator: typing.Callable[[], str] | None = None,
+        group_role_repository: RepositoryProtocol[typing.Any] | None = None,
         withheld_from_groups: Collection[str] = (),
     ) -> None:
         """Initialize the role service.
@@ -198,12 +200,15 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             role_repository: Repository for role storage
             role_assignment_repository: Repository for role assignments
             id_generator: Function to generate unique IDs (defaults to token generator)
+            group_role_repository: Where the roles given to groups are written;
+                None for a storage without them
             withheld_from_groups: Roles that don't count through a group, besides
                 NeoZen's own: the console's `require_role`
         """
         self.role_repository = role_repository
         self.role_assignment_repository = role_assignment_repository
         self._id_generator = id_generator or (lambda: generate_token(prefix="role_"))
+        self.group_role_repository = group_role_repository
         self.withheld_from_groups = frozenset(withheld_from_groups)
 
     # -------------------------------------------------------------------------
@@ -458,6 +463,96 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             raise RoleAssignmentNotFound(subject_id, role_name)
         for assignment in held:  # a storage without the index could have copies
             await self.role_assignment_repository.delete(assignment)
+
+    async def assign_role_to_group(
+        self,
+        group_id: str,
+        role_name: str,
+        *,
+        scope: Scope | None = None,
+        granted_by: str | None = None,
+        expires_at: datetime | None = None,
+    ) -> GroupRoleAssignmentProtocol:
+        """Give a role to a group: its active members hold it.
+
+        It checks no permission, as `assign_role` doesn't:
+        `OrganizationService.grant_to_group` does. A group holds a role once
+        per scope: giving it again renews it.
+
+        Args:
+            group_id: The group
+            role_name: The role
+            scope: The organization or resource it applies in; everywhere
+                without one
+            granted_by: Who gives it
+            expires_at: When it ends
+
+        Raises:
+            GroupRoleError: A role a group can't hold (`group_may_hold`).
+            RoleNotFound: There is no such role.
+            SystemRoleError: A system role in an organization.
+        """
+        groups = self._group_role_writes()
+        place = _place(scope, ScopeType.GLOBAL, None)
+        role = await self.get_role(role_name)
+        if not group_may_hold(
+            role.name, role.get_permissions_list(), self.withheld_from_groups
+        ):
+            raise GroupRoleError(role_name)
+        if role.is_system and place.scope_type == ScopeType.ORGANIZATION:
+            raise SystemRoleError(role_name, "assign in an organization the")
+        grant = {
+            "granted_by": granted_by,
+            "granted_at": datetime.now(UTC),
+            "expires_at": None if expires_at is None else ensure_utc(expires_at),
+        }
+        if held := await self._group_assignments(group_id, role.id, place):
+            return await groups.update_obj(held[0], **grant)
+        return await groups.create(
+            id=self._id_generator(),
+            group_id=group_id,
+            role_id=role.id,
+            scope_type=place.scope_type,
+            scope_id=place.scope_id,
+            resource_type=place.resource_type,
+            **grant,
+        )
+
+    async def revoke_role_from_group(
+        self, group_id: str, role_name: str, *, scope: Scope | None = None
+    ) -> None:
+        """Take a role from a group, in exactly that scope.
+
+        Raises:
+            RoleAssignmentNotFound: The group doesn't hold it there.
+            RoleNotFound: There is no such role.
+        """
+        groups = self._group_role_writes()
+        role = await self.get_role(role_name)
+        place = _place(scope, ScopeType.GLOBAL, None)
+        held = await self._group_assignments(group_id, role.id, place)
+        if not held:
+            raise RoleAssignmentNotFound(group_id, role_name, holder="group")
+        for assignment in held:
+            await groups.delete(assignment)
+
+    def _group_role_writes(self) -> RepositoryProtocol[typing.Any]:
+        if self.group_role_repository is None:
+            msg = "This RoleService has no group_role_repository"
+            raise TypeError(msg)
+        return self.group_role_repository
+
+    async def _group_assignments(
+        self, group_id: str, role_id: str, place: _Place
+    ) -> list[typing.Any]:
+        """The group's assignments of the role in exactly this scope."""
+        found = await self._group_role_writes().get_many_by(
+            group_id=group_id,
+            role_id=role_id,
+            scope_type=place.scope_type,
+            scope_id=place.scope_id,
+        )
+        return [a for a in found if _resource_type(a) == place.resource_type]
 
     async def _assignments(
         self, subject_id: str, role_id: str, place: _Place

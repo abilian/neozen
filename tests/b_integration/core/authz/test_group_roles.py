@@ -404,3 +404,29 @@ async def test_the_console_renews_an_expired_role(session: AsyncSession) -> None
     assert await authorization.has_permission(ANN, READ)
     [renewed] = await session.scalars(select(GroupRoleAssignment))
     assert renewed.expires_at is None
+
+
+async def test_the_console_gives_a_role_to_a_directorys_group(
+    session: AsyncSession,
+) -> None:
+    """It counts now: refusing it would leave a directory's groups without rights."""
+    group = await session.get_one(Group, SALES)
+    group.managed_by = "scim"
+    await session.commit()
+
+    await AdminService(session).assign_role_to_group(SALES, "viewer")
+    await session.commit()
+
+    assert await AuthorizationService(role_service(session)).has_permission(ANN, READ)
+
+
+async def test_the_console_removes_the_global_one_only(session: AsyncSession) -> None:
+    await _to_group(session, "viewer")
+    await _to_group(session, "viewer", scope=AGENCY)
+
+    await AdminService(session).remove_role_from_group(SALES, "viewer")
+    await AdminService(session).remove_role_from_group(SALES, "viewer")  # gone: nothing
+    await session.commit()
+
+    [left] = await session.scalars(select(GroupRoleAssignment))
+    assert (left.scope_type, left.scope_id) == (ScopeType.ORGANIZATION, AGENCY.id)

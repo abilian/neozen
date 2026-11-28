@@ -27,6 +27,8 @@ from neozen.core.authz.services import (
     in_force,
 )
 from neozen.core.organizations.exceptions import (
+    ForeignGroupError,
+    GroupNotFoundError,
     LastOwnerError,
     NotAMemberError,
     OrganizationExistsError,
@@ -48,6 +50,7 @@ from neozen.core.utils import generate_id
 
 if TYPE_CHECKING:
     from neozen.core.groups.grants import InvitationGrants
+    from neozen.core.groups.models import GroupRepository
 
 DELETE = "organization:delete"
 OWN = "organization:own"
@@ -121,6 +124,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         *,
         resources_in: ResourcesIn,
         invitation_grants: InvitationGrants | None = None,
+        groups: GroupRepository[Any] | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -134,6 +138,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
                 role on resources
             invitation_grants: What pending invitations give, to be withdrawn
                 with a scope; None if none of them gives any
+            groups: The groups, to give them roles; None without groups
         """
         self.organization_repository = organization_repository
         self.membership_repository = membership_repository
@@ -141,6 +146,7 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         self.roles = authorization.role_service
         self.resources_in = resources_in
         self.invitation_grants = invitation_grants
+        self.groups = groups
 
     # ----- Organizations -----
 
@@ -358,6 +364,71 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         await self._require_power_over(actor_id, role_name, place)
         await self.roles.revoke_role(subject_id, role_name, scope=scope)
 
+    async def grant_to_group(
+        self,
+        scope: Scope,
+        group_id: str,
+        role_name: str,
+        *,
+        actor_id: Actor,
+        within: Collection[Scope] = (),
+    ) -> None:
+        """Give a group a role in an organization, or on a resource.
+
+        As `grant`. Its members hold it while they belong to the group, so it
+        goes to people to come. A role in an organization, or on a resource
+        that `within` places in one, goes to that organization's groups only:
+        leaving the organization then takes it, as it takes direct roles. A
+        resource outside every organization takes any group.
+
+        Raises:
+            ForeignGroupError: The group isn't the organization's.
+            GroupNotFoundError: There is no such group.
+            GroupRoleError: A role a group can't hold.
+            PermissionDenied: As for `grant`.
+            SystemRoleError: A built-in role.
+        """
+        place = await self._lock_place(scope, within)
+        await self._require_its_group(group_id, place)
+        await self._require(
+            actor_id, INVITE if _is_organization(scope) else GRANT, place
+        )
+        await self._require_power_to_give(actor_id, role_name, place)
+        await self.roles.assign_role_to_group(
+            group_id, role_name, scope=scope, granted_by=subject_of(actor_id)
+        )
+
+    async def revoke_from_group(
+        self,
+        scope: Scope,
+        group_id: str,
+        role_name: str,
+        *,
+        actor_id: Actor,
+        within: Collection[Scope] = (),
+    ) -> None:
+        """Take a role from a group in an organization, or on a resource.
+
+        As `revoke`.
+        """
+        place = await self._lock_place(scope, within)
+        await self._require(
+            actor_id, REMOVE if _is_organization(scope) else REVOKE, place
+        )
+        await self._require_power_over(actor_id, role_name, place)
+        await self.roles.revoke_role_from_group(group_id, role_name, scope=scope)
+
+    async def _require_its_group(self, group_id: str, place: Collection[Scope]) -> None:
+        if self.groups is None:
+            msg = "This OrganizationService has no groups"
+            raise TypeError(msg)
+        group = await self.groups.get_by_id(group_id)
+        if group is None:
+            raise GroupNotFoundError(group_id)
+        for scope in place:
+            if _is_organization(scope) and group.organization_id != scope.id:
+                raise ForeignGroupError(group_id, scope.id)
+
     async def withdraw_in(self, scope: Scope) -> None:
         """Take what is pending in a scope off the invitations.
 
@@ -380,6 +451,13 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         await self._delete_assignments([
             a for a in found if assignment_scope(a) == scope
         ])
+        if (groups := self.roles.group_role_repository) is not None:
+            for given in await groups.get_many_by(
+                scope_type=scope.type, scope_id=scope.id
+            ):
+                if assignment_scope(given) == scope:
+                    with suppress(DoesNotExist):  # taken meanwhile: it is gone
+                        await groups.delete(given)
 
     # ----- Invitations -----
 

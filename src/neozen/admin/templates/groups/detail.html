@@ -37,7 +37,7 @@
 {% block content %}
 {% if group.managed_by %}
 <div class="mb-6 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-    This group is kept by <strong>{{ group.managed_by }}</strong>, which alone changes its members, its name or deletes it. It can't be given roles.
+    This group is kept by <strong>{{ group.managed_by }}</strong>, which alone changes its members, its name or deletes it. Its roles are given here.
 </div>
 {% endif %}
 <!-- Group info card -->
@@ -227,7 +227,6 @@
         <p class="text-sm text-gray-500">Roles assigned to this group are inherited by all members.</p>
     </div>
 
-    {% if not group.managed_by %}
     <!-- Add role form -->
     <div class="overflow-hidden bg-white shadow ring-1 ring-gray-900/5 sm:rounded-lg">
         <div class="px-4 py-5 sm:p-6">
@@ -251,7 +250,6 @@
             </form>
         </div>
     </div>
-    {% endif %}
 
     {% if roles %}
     <div class="overflow-hidden bg-white shadow ring-1 ring-black ring-opacity-5 sm:rounded-lg">
@@ -316,7 +314,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
         </svg>
         <h3 class="mt-2 text-sm font-medium text-gray-900">No roles assigned</h3>
-        <p class="mt-1 text-sm text-gray-500">{% if group.managed_by %}A group kept by {{ group.managed_by }} can't be given roles.{% else %}Assign a role above to grant permissions to all group members.{% endif %}</p>
+        <p class="mt-1 text-sm text-gray-500">Assign a role above to grant permissions to all group members.</p>
     </div>
     {% endif %}
 </div>

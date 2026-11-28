@@ -32,6 +32,23 @@ class NotAMemberError(OrganizationError):
         )
 
 
+class ForeignGroupError(OrganizationError):
+    """Raised when a role in an organization goes to another's group."""
+
+    def __init__(self, group_id: str, organization_id: str) -> None:
+        super().__init__(
+            f"A role in the organization '{organization_id}' goes to its own "
+            f"groups: '{group_id}' isn't one"
+        )
+
+
+class GroupNotFoundError(OrganizationError):
+    """Raised when there is no such group."""
+
+    def __init__(self, group_id: str) -> None:
+        super().__init__(f"Group not found: '{group_id}'")
+
+
 class LastOwnerError(OrganizationError):
     """Raised when the change would leave an organization without an owner."""
 

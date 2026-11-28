@@ -53,10 +53,12 @@ class RoleAlreadyExists(AuthorizationError):
 class RoleAssignmentNotFound(AuthorizationError):
     """Raised when a role assignment does not exist."""
 
-    def __init__(self, subject_id: str, role_name: str) -> None:
+    def __init__(
+        self, subject_id: str, role_name: str, *, holder: str = "subject"
+    ) -> None:
         self.subject_id = subject_id
         self.role_name = role_name
-        super().__init__(f"Role '{role_name}' not assigned to subject '{subject_id}'")
+        super().__init__(f"Role '{role_name}' not assigned to {holder} '{subject_id}'")
 
 
 class GroupRoleError(AuthorizationError):
