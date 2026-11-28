@@ -35,7 +35,8 @@ from neozen.core.oauth.client_service import OAuthClientService
 from neozen.core.oauth.services import OAuthTokenService
 from neozen.core.scim.models import Email, User
 from neozen.core.scim.service import SCIMUserService
-from neozen.storage.sqlalchemy import Base
+from neozen.storage.sqlalchemy import Base, role_service
+from neozen.storage.sqlalchemy.models import Group, GroupMembership, Subject
 from neozen.storage.sqlalchemy.oauth_repositories import (
     OAuthAccessTokenRepository,
     OAuthAuthorizationCodeRepository,
@@ -297,6 +298,35 @@ async def permission_check(sessions: async_sessionmaker[AsyncSession]) -> Operat
     return operation
 
 
+async def permission_through_groups(
+    sessions: async_sessionmaker[AsyncSession],
+) -> Operation:
+    """`has_permission` for a subject in three groups of two roles each, the
+    match in the last group's."""
+    async with sessions() as session:
+        roles = role_service(session)
+        session.add(Subject(id="user-1", email="user-1@example.com"))
+        for g in range(3):
+            session.add(Group(id=f"g{g}", name=f"group {g}"))
+        await session.flush()
+        for g in range(3):
+            session.add(
+                GroupMembership(id=f"m{g}", group_id=f"g{g}", subject_id="user-1")
+            )
+            for r in range(2):
+                name = f"r{g}{r}"
+                await roles.create_role(name, [f"thing{'abc'[g]}{'ab'[r]}:read"])
+                await roles.assign_role_to_group(f"g{g}", name)
+        await session.commit()
+
+    async def operation() -> None:
+        async with sessions() as session:
+            authz = AuthorizationService(role_service(session))
+            assert await authz.has_permission("user-1", "thingcb:read")
+
+    return operation
+
+
 BENCHMARKS: dict[
     str, tuple[Callable[[async_sessionmaker[AsyncSession]], Awaitable[Operation]], int]
 ] = {
@@ -306,6 +336,7 @@ BENCHMARKS: dict[
     "oauth_code_flow": (oauth_code_flow, 200),
     "scim_list": (scim_list, 200),
     "permission_check": (permission_check, 500),
+    "permission_through_groups": (permission_through_groups, 500),
 }
 
 

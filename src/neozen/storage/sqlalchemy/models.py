@@ -210,9 +210,7 @@ class Role(AuditColumns, Base):
 
     def get_permissions_list(self) -> list[str]:
         """Return permissions as a list."""
-        if not self.permissions:
-            return []
-        return [p.strip() for p in self.permissions.split(",") if p.strip()]
+        return permissions_list(self.permissions)
 
     def set_permissions_list(self, permissions: list[str]) -> None:
         """Set permissions from a list."""
@@ -222,6 +220,13 @@ class Role(AuditColumns, Base):
 def _indexes_expressions(*_: Any, dialect: Dialect, **__: Any) -> bool:
     """Whether the database has indexes on expressions (MariaDB doesn't)."""
     return dialect.name in {"sqlite", "postgresql"}
+
+
+def permissions_list(permissions: str | None) -> list[str]:
+    """A role's permissions, stored comma-separated."""
+    if not permissions:
+        return []
+    return [p.strip() for p in permissions.split(",") if p.strip()]
 
 
 class RoleAssignment(Base):

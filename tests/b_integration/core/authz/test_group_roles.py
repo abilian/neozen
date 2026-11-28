@@ -12,8 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import anyio
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from neozen.admin.auth import AdminRole, admin_for_subject, require_power_over_group
 from neozen.admin.services import AdminService
@@ -359,7 +359,7 @@ async def test_a_role_through_a_group_is_for_taking_not_giving(
 
 
 async def test_another_storage_finds_no_roles_of_groups(session: AsyncSession) -> None:
-    """Without `get_through_groups`, nothing changes."""
+    """Without `get_held`, groups give nothing."""
     await _to_group(session, "viewer")
     sql = RoleAssignmentRepository(session=session)
     roles = RoleService(RoleRepository(session=session), RepositoryWrapper(sql))
@@ -464,3 +464,22 @@ async def test_a_role_given_while_a_member_is_added_waits(
     await at_once(add_bob, give_a_role)
 
     assert done == ["added", "given"]
+
+
+@pytest.mark.parametrize("scopes", [None, [AGENCY, PROJECT]], ids=["global", "scoped"])
+async def test_a_check_is_one_query(
+    session: AsyncSession, async_engine: AsyncEngine, scopes: list[Scope] | None
+) -> None:
+    """Direct roles, the groups', and the roles themselves."""
+    await _to_ann(session, "viewer")
+    await _to_group(session, "viewer", scope=AGENCY)
+    authorization = AuthorizationService(role_service(session))
+    queries: list[str] = []
+    event.listen(
+        async_engine.sync_engine,
+        "before_cursor_execute",
+        lambda *args: queries.append(args[2]),
+    )
+
+    assert await authorization.has_permission(ANN, READ, scopes=scopes)
+    assert len(queries) == 1

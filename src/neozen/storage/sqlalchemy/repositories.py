@@ -12,10 +12,11 @@ from advanced_alchemy.base import ModelProtocol
 from advanced_alchemy.exceptions import IntegrityError, NotFoundError
 from advanced_alchemy.filters import LimitOffset, OrderBy
 from advanced_alchemy.repository import SQLAlchemyAsyncRepository
-from sqlalchemy.orm import class_mapper
+from sqlalchemy.orm import QueryableAttribute, class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import Role as AuthzRole, ScopeType
+from neozen.core.authz.services import HeldRole
 from neozen.core.groups.invitations import InvitationStatus
 from neozen.core.groups.models import MembersChange
 from neozen.core.utils import generate_id
@@ -40,6 +41,7 @@ from neozen.storage.sqlalchemy.models import (
     Subject,
     WebAuthnChallenge,
     WebAuthnCredential,
+    permissions_list,
 )
 
 if typing.TYPE_CHECKING:
@@ -290,16 +292,90 @@ class RoleAssignmentRepository(_HeldOnceRepository[RoleAssignment]):
         )
         return list(await self.session.scalars(statement))
 
-    async def get_through_groups(self, subject_id: str) -> list[GroupRoleAssignment]:
-        """The roles of the active groups the subject is a member of."""
-        statement = (
-            sqlalchemy
-            .select(GroupRoleAssignment)
+    async def get_held(
+        self, subject_id: str, scopes: Collection[Scope] | None = None
+    ) -> list[HeldRole]:
+        """The subject's roles and its active groups', with the roles
+        themselves, in one query: all of them, or what is global or in one
+        of the scopes."""
+        own = (
+            _held(RoleAssignment, sqlalchemy.null())
+            .where(RoleAssignment.subject_id == subject_id)
+            .where(*_placed(RoleAssignment, scopes))
+        )
+        through_groups = (
+            _held(GroupRoleAssignment, GroupRoleAssignment.group_id)
             .join(Group, Group.id == GroupRoleAssignment.group_id)
             .join(GroupMembership, GroupMembership.group_id == Group.id)
             .where(GroupMembership.subject_id == subject_id, Group.is_active.is_(True))
+            .where(*_placed(GroupRoleAssignment, scopes))
         )
-        return list(await self.session.scalars(statement))
+        rows = await self.session.execute(sqlalchemy.union_all(own, through_groups))
+        return [
+            HeldRole(
+                role=AuthzRole(
+                    id=row.id,
+                    name=row.name,
+                    permissions=frozenset(permissions_list(row.permissions)),
+                    description=row.description,
+                    is_system=row.is_system,
+                    created_at=row.created_at,
+                ),
+                scope_type=row.scope_type,
+                scope_id=row.scope_id,
+                resource_type=row.resource_type,
+                expires_at=row.expires_at,
+                group_id=row.group_id,
+            )
+            for row in rows
+        ]
+
+
+def _held(
+    assignments: type[RoleAssignment | GroupRoleAssignment],
+    group_id: sqlalchemy.ColumnElement[typing.Any] | QueryableAttribute[str],
+) -> sqlalchemy.Select[*tuple[typing.Any, ...]]:
+    """The columns of a `HeldRole`, from one kind of assignment."""
+    return (
+        sqlalchemy
+        .select(
+            Role.id,
+            Role.name,
+            Role.permissions,
+            Role.description,
+            Role.is_system,
+            Role.created_at,
+            assignments.scope_type,
+            assignments.scope_id,
+            assignments.resource_type,
+            assignments.expires_at,
+            sqlalchemy.cast(group_id, sqlalchemy.String(64)).label("group_id"),
+        )
+        .select_from(assignments)
+        .join(Role, Role.id == assignments.role_id)
+    )
+
+
+def _placed(
+    assignments: type[RoleAssignment | GroupRoleAssignment],
+    scopes: Collection[Scope] | None,
+) -> list[sqlalchemy.ColumnElement[bool]]:
+    """Global, or in one of the scopes; anywhere without them."""
+    if scopes is None:
+        return []
+    return [
+        sqlalchemy.or_(
+            assignments.scope_type == ScopeType.GLOBAL,
+            *(
+                sqlalchemy.and_(
+                    assignments.scope_type == scope.type,
+                    assignments.scope_id == scope.id,
+                    assignments.resource_type == scope.resource_type,
+                )
+                for scope in scopes
+            ),
+        )
+    ]
 
 
 class PasswordHistoryRepository(NeoZenRepository[PasswordHistory]):
