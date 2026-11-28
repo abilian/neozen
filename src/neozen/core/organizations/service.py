@@ -422,8 +422,9 @@ class OrganizationService[O: Organization, M: OrganizationMembership]:
         if self.groups is None:
             msg = "This OrganizationService has no groups"
             raise TypeError(msg)
+        # Its members change one at a time with its roles (`GroupRepository`).
         group = await self.groups.get_by_id(group_id)
-        if group is None:
+        if group is None or not await self.groups.lock(group_id):
             raise GroupNotFoundError(group_id)
         for scope in place:
             if _is_organization(scope) and group.organization_id != scope.id:

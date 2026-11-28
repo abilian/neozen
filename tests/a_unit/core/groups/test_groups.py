@@ -86,6 +86,9 @@ class MockGroupRepository:
     async def list_all(self) -> list[MockGroup]:
         return list(self._groups)
 
+    async def lock(self, group_id: str) -> bool:
+        return await self.get_by_id(group_id) is not None
+
     async def update_obj(self, obj: MockGroup, **data: Any) -> MockGroup:
         for k, v in data.items():
             setattr(obj, k, v)

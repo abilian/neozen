@@ -357,6 +357,20 @@ class GroupRepository(NeoZenRepository[Group]):
     async def list_all(self) -> list[Group]:
         return await self.get_many_by()
 
+    async def lock(self, group_id: str) -> bool:
+        """An update, as `OrganizationRepository.lock`: it changes nothing."""
+        result = typing.cast(
+            "CursorResult[typing.Any]",
+            await self.session.execute(
+                sqlalchemy
+                .update(Group)
+                .where(Group.id == group_id)
+                .values(updated_at=Group.updated_at)
+                .execution_options(synchronize_session=False)
+            ),
+        )
+        return result.rowcount == 1
+
 
 class GroupMembershipRepository(NeoZenRepository[GroupMembership]):
     """Memberships; implements `neozen.core.groups.GroupMembershipRepository`."""

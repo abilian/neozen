@@ -1109,6 +1109,11 @@ class AdminService:
         for m in memberships:
             await self.group_membership_repo.delete(m)
 
+    async def lock_group(self, group_id: str) -> None:
+        """Hold the group until the transaction ends: a role given to it waits
+        for a member being added, whose check read its roles."""
+        await self.group_repo.lock(group_id)
+
     async def get_group_roles(self, group_id: str) -> list[Role]:
         """Get the roles assigned to a group."""
         stmt = (
@@ -1139,6 +1144,7 @@ class AdminService:
             GroupRoleError: A role a group can't hold, the console's
                 `require_role` among them
         """
+        await self.lock_group(group_id)
         await self.get_group(group_id)
         return await self.role_service.assign_role_to_group(
             group_id, role_name, granted_by=granted_by

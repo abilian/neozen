@@ -10,11 +10,12 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+import anyio
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from neozen.admin.auth import AdminRole, admin_for_subject
+from neozen.admin.auth import AdminRole, admin_for_subject, require_power_over_group
 from neozen.admin.services import AdminService
 from neozen.core.authz import (
     AuthorizationService,
@@ -38,6 +39,7 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
     RoleRepository,
 )
+from tests.concurrency import at_once
 from tests.conftest import RepositoryWrapper
 
 pytestmark = pytest.mark.anyio
@@ -430,3 +432,35 @@ async def test_the_console_removes_the_global_one_only(session: AsyncSession) ->
 
     [left] = await session.scalars(select(GroupRoleAssignment))
     assert (left.scope_type, left.scope_id) == (ScopeType.ORGANIZATION, AGENCY.id)
+
+
+async def test_a_role_given_while_a_member_is_added_waits(
+    session: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """The check of the member read the group's roles: one given meanwhile
+    would reach the member unchecked."""
+    session.add(Subject(id="bob", email="bob@example.com"))
+    await session.commit()
+    checked = anyio.Event()
+    done: list[str] = []
+
+    async def add_bob() -> None:
+        async with session_factory() as db:
+            service = AdminService(db)
+            await require_power_over_group(service, None, SALES)
+            checked.set()
+            await anyio.sleep(0.3)
+            await service.add_group_member(SALES, "bob")
+            await db.commit()
+            done.append("added")
+
+    async def give_a_role() -> None:
+        await checked.wait()
+        async with session_factory() as db:
+            await AdminService(db).assign_role_to_group(SALES, "viewer")
+            done.append("given")
+            await db.commit()
+
+    await at_once(add_bob, give_a_role)
+
+    assert done == ["added", "given"]

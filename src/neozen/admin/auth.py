@@ -384,7 +384,11 @@ async def require_power_over_group(
     to_take: bool = False,
 ) -> None:
     """Refuse a plain admin a change to a group whose roles they couldn't
-    grant: its members hold them, so adding one grants them."""
+    grant: its members hold them, so adding one grants them.
+
+    The group is locked first, so that a role given to it meanwhile waits.
+    """
+    await service.lock_group(group_id)
     for role in await service.get_group_roles(group_id):
         await require_power_to_grant(service, admin, role.name, to_take=to_take)
 
