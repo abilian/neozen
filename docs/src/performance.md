@@ -9,18 +9,21 @@ uv run python bench/run.py oauth scim # only those whose name matches
 
 ## Baseline
 
-Measured on 2026-10-29, NeoZen 0.9.1, on an Apple M1 (8 cores, 16 GB), macOS 14.8, Python 3.12.14, SQLAlchemy 2.0.49 with aiosqlite. Times are for one operation, in milliseconds.
+Measured on 2026-11-29, NeoZen 0.14.0, on an Apple M1 (8 cores, 16 GB), macOS 14.8, Python 3.12.14, SQLAlchemy 2.1.9 with aiosqlite. Times are for one operation, in milliseconds: the median of three runs.
 
-| Benchmark | What one operation does | Median | p95 |
-|-----------|-------------------------|-------:|----:|
-| `password_hash` | Hash a password with Argon2id (`PasswordHash.recommended()`) | 54.9 | 90.6 |
-| `password_verify` | Verify a password against its Argon2id hash | 54.4 | 74.5 |
-| `magic_link` | Issue a magic link (store the token, send the email), then sign in with it | 4.3 | 12.3 |
-| `oauth_code_flow` | Authorization request with an existing grant, then the token exchange, PKCE S256, public client | 3.4 | 5.4 |
-| `scim_list` | `GET /Users` with a two-clause filter over 1,000 users, one page of 100 | 2.9 | 3.3 |
-| `permission_check` | `has_permission` for a subject with five roles, the match in the last | 0.6 | 1.0 |
+| Benchmark | What one operation does | Median | p95 | 0.9.1 |
+|-----------|-------------------------|-------:|----:|------:|
+| `password_hash` | Hash a password with Argon2id (`PasswordHash.recommended()`) | 37.8 | 48.9 | 54.9 |
+| `password_verify` | Verify a password against its Argon2id hash | 33.4 | 48.5 | 54.4 |
+| `magic_link` | Issue a magic link (store the token, send the email), then sign in with it | 3.6 | 6.0 | 4.3 |
+| `oauth_code_flow` | Authorization request with an existing grant, then the token exchange, PKCE S256, public client | 3.2 | 4.2 | 3.4 |
+| `scim_list` | `GET /Users` with a two-clause filter over 1,000 users, one page of 100 | 6.0 | 6.5 | 2.9 |
+| `permission_check` | `has_permission` for a subject with five roles, the match in the last | 0.7 | 0.9 | 0.6 |
+| `permission_through_groups` | `has_permission` for a subject in three groups of two roles each, the match in the last group's | 0.7 | 0.9 | |
 
-Argon2 dominates anything that checks a password, on purpose: its cost is what makes a stolen hash expensive to crack. A confidential OAuth client pays it too, since its secret is stored the same way, so its token exchange takes about 55 ms more than the public client's above.
+`scim_list` takes as long on 0.13.1: it slowed between 0.9.1 and 0.13.1, not in 0.14. A permission check is one query, whether the subject's roles come directly or through groups.
+
+Argon2 dominates anything that checks a password, on purpose: its cost is what makes a stolen hash expensive to crack. A confidential OAuth client pays it too, since its secret is stored the same way, so its token exchange takes about 35 ms more than the public client's above.
 
 Run the benchmarks on your own hardware before sizing a deployment: the numbers above only compare one NeoZen version with the next.
 
