@@ -39,9 +39,8 @@ class ApiTokenModel(typing.Protocol):
 class ApiTokenValidator(typing.Protocol):
     """What a framework extension asks of API tokens.
 
-    `ApiTokenService` implements it, and so does
-    `neozen.storage.sqlalchemy.ApiTokenServiceFactory`, which opens a
-    database session per call.
+    `neozen.storage.sqlalchemy.ApiTokenServiceFactory` implements it,
+    opening a database session per call.
     """
 
     @property

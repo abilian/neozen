@@ -98,17 +98,9 @@ class ApiTokenService[T: ApiTokenModel]:
     Issuing and revoking are written to the audit log.
     """
 
-    def __init__(
-        self, storage: RepositoryProtocol[T], *, prefix: str, audit: AuditRecorder
-    ) -> None:
-        """Tokens kept in `storage`, which begin with `prefix`.
-
-        Raises:
-            ValueError: An empty prefix (`check_api_token_prefix`).
-        """
-        check_api_token_prefix(prefix)
+    def __init__(self, storage: RepositoryProtocol[T], *, audit: AuditRecorder) -> None:
+        """Tokens kept in `storage`; issuing and revoking recorded in `audit`."""
         self.storage = storage
-        self.prefix = prefix
         self.audit = audit
 
     async def issue(
@@ -116,20 +108,23 @@ class ApiTokenService[T: ApiTokenModel]:
         subject_id: typing.Any,
         name: str,
         *,
+        prefix: str,
         expires_at: datetime | None,
         actor_id: Actor,
         scopes: Collection[str] = (),
     ) -> tuple[T, str]:
         """A new token of `subject_id`'s, and its secret, to show once.
 
-        `expires_at` has no default, so that the caller chooses: None is
-        a token that never expires. `actor_id` is who issues it, for the
-        audit log.
+        The secret begins with `prefix`, the host's. `expires_at` has no
+        default, so that the caller chooses: None is a token that never
+        expires. `actor_id` is who issues it, for the audit log.
 
         Raises:
-            ValueError: An empty or long name, a scope that is empty or has
-                a space, or an expiry already past.
+            ValueError: An empty prefix (`check_api_token_prefix`), an empty
+                or long name, a scope that is empty or has a space, or an
+                expiry already past.
         """
+        check_api_token_prefix(prefix)
         now = datetime.now(UTC)
         if not name.strip() or len(name) > MAX_NAME_LENGTH:
             msg = f"A token's name has 1 to {MAX_NAME_LENGTH} characters"
@@ -141,21 +136,20 @@ class ApiTokenService[T: ApiTokenModel]:
             msg = f"The expiry is past: {expires_at.isoformat()}"
             raise ValueError(msg)
 
-        secret = generate_token(prefix=self.prefix)
+        secret = generate_token(prefix=prefix)
         token = await self.storage.create(
             id=generate_id(),
             subject_id=subject_id,
             name=name,
             token_hash=hash_api_token(secret),
-            hint=secret[: len(self.prefix) + HINT_LENGTH],
+            hint=secret[: len(prefix) + HINT_LENGTH],
             scopes=" ".join(sorted(set(scopes))),
             created_at=now,
             expires_at=expires_at,
             last_used_at=None,
             revoked_at=None,
         )
-        await _record(
-            self.audit,
+        await self._record(
             AuditActions.API_TOKEN_ISSUE,
             token,
             actor_id,
@@ -213,61 +207,36 @@ class ApiTokenService[T: ApiTokenModel]:
         except DoesNotExist as e:
             raise ApiTokenNotFoundError from e
         if token.revoked_at is None:
-            await _revoke(self.storage, self.audit, token, actor_id)
+            await self._revoke(token, actor_id)
 
     async def revoke_all(self, subject_id: typing.Any, *, actor_id: Actor) -> int:
         """Revoke every token of a subject's; how many were in force."""
-        return await revoke_all_api_tokens(
-            self.storage, self.audit, subject_id, actor_id=actor_id
+        tokens = await self.storage.get_many_by(subject_id=subject_id, revoked_at=None)
+        for token in tokens:
+            await self._revoke(token, actor_id)
+        return len(tokens)
+
+    async def _revoke(self, token: T, actor_id: Actor) -> None:
+        await self.storage.update_obj(token, revoked_at=datetime.now(UTC))
+        await self._record(AuditActions.API_TOKEN_REVOKE, token, actor_id)
+
+    async def _record(
+        self, action: str, token: T, actor_id: Actor, **details: typing.Any
+    ) -> None:
+        await self.audit.record(
+            AuditLogEntry(
+                id=generate_id(),
+                timestamp=datetime.now(UTC),
+                event_type=_EVENT,
+                action=action,
+                outcome=AuditOutcome.SUCCESS,
+                subject_id=token.subject_id,
+                actor_id=subject_of(actor_id),
+                resource_type=_EVENT,
+                resource_id=token.id,
+                details=details,
+            )
         )
-
-
-async def revoke_all_api_tokens[T: ApiTokenModel](
-    storage: RepositoryProtocol[T],
-    audit: AuditRecorder,
-    subject_id: typing.Any,
-    *,
-    actor_id: Actor,
-) -> int:
-    """Revoke every token of a subject's; how many were in force.
-
-    `ApiTokenService.revoke_all` without the service, which revoking
-    doesn't need the prefix of.
-    """
-    tokens = await storage.get_many_by(subject_id=subject_id, revoked_at=None)
-    for token in tokens:
-        await _revoke(storage, audit, token, actor_id)
-    return len(tokens)
-
-
-async def _revoke[T: ApiTokenModel](
-    storage: RepositoryProtocol[T], audit: AuditRecorder, token: T, actor_id: Actor
-) -> None:
-    await storage.update_obj(token, revoked_at=datetime.now(UTC))
-    await _record(audit, AuditActions.API_TOKEN_REVOKE, token, actor_id)
-
-
-async def _record(
-    audit: AuditRecorder,
-    action: str,
-    token: ApiTokenModel,
-    actor_id: Actor,
-    **details: typing.Any,
-) -> None:
-    await audit.record(
-        AuditLogEntry(
-            id=generate_id(),
-            timestamp=datetime.now(UTC),
-            event_type=_EVENT,
-            action=action,
-            outcome=AuditOutcome.SUCCESS,
-            subject_id=token.subject_id,
-            actor_id=subject_of(actor_id),
-            resource_type=_EVENT,
-            resource_id=token.id,
-            details=details,
-        )
-    )
 
 
 __all__ = [
@@ -279,6 +248,5 @@ __all__ = [
     "ApiTokenService",
     "check_api_token_prefix",
     "hash_api_token",
-    "revoke_all_api_tokens",
     "token_scopes",
 ]

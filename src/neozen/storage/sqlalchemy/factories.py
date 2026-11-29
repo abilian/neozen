@@ -36,11 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
 
-from neozen.core.api_tokens.service import (
-    ApiTokenService,
-    check_api_token_prefix,
-    revoke_all_api_tokens,
-)
+from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import (
@@ -290,7 +286,7 @@ class SessionServiceFactory:
             return count
 
 
-def api_token_service(session: AsyncSession, *, prefix: str) -> ApiTokenService[Any]:
+def api_token_service(session: AnySession) -> ApiTokenService[Any]:
     """An `ApiTokenService` on the SQLAlchemy repository, in one session.
 
     Issuing and revoking write to `audit_logs` in the same session. Nothing
@@ -298,7 +294,6 @@ def api_token_service(session: AsyncSession, *, prefix: str) -> ApiTokenService[
     """
     return ApiTokenService(
         ApiTokenRepository(session=session),
-        prefix=prefix,
         audit=SQLAlchemyAuditRecorder(session),
     )
 
@@ -324,16 +319,14 @@ class ApiTokenServiceFactory:
     async def validate(self, secret: str) -> ApiToken:
         """The token whose secret this is; see `ApiTokenService.validate`."""
         async with self.session_factory() as db_session:
-            token = await api_token_service(db_session, prefix=self.prefix).validate(
-                secret
-            )
+            token = await api_token_service(db_session).validate(secret)
             await db_session.commit()
             return token
 
     async def revoke_all(self, subject_id: Any, *, actor_id: Actor) -> int:
         """Revoke every token of a subject's, and commit; for a reset."""
         async with self.session_factory() as db_session:
-            count = await api_token_service(db_session, prefix=self.prefix).revoke_all(
+            count = await api_token_service(db_session).revoke_all(
                 subject_id, actor_id=actor_id
             )
             await db_session.commit()
@@ -346,12 +339,7 @@ async def end_api_tokens(session: AnySession, subject_id: Any) -> int:
     The audit rows name no actor: the application ends them. Nothing is
     committed: the caller commits.
     """
-    return await revoke_all_api_tokens(
-        ApiTokenRepository(session=session),
-        SQLAlchemyAuditRecorder(session),
-        subject_id,
-        actor_id=APPLICATION,
-    )
+    return await api_token_service(session).revoke_all(subject_id, actor_id=APPLICATION)
 
 
 def role_service(session: AnySession) -> RoleService[Any, Any]:

@@ -114,8 +114,13 @@ async def _issue(
     scopes: tuple[str, ...] = ("reports:read",),
 ) -> str:
     async with factory() as db:
-        _, secret = await api_token_service(db, prefix=PREFIX).issue(
-            subject_id, "script", expires_at=None, actor_id=APPLICATION, scopes=scopes
+        _, secret = await api_token_service(db).issue(
+            subject_id,
+            "script",
+            prefix=PREFIX,
+            expires_at=None,
+            actor_id=APPLICATION,
+            scopes=scopes,
         )
         await db.commit()
     return secret
@@ -176,9 +181,7 @@ async def test_a_revoked_token_and_a_subject_not_loaded_get_401(
 ) -> None:
     revoked = await _issue(factory)
     async with factory() as db:
-        await api_token_service(db, prefix=PREFIX).revoke_all(
-            "ann", actor_id=APPLICATION
-        )
+        await api_token_service(db).revoke_all("ann", actor_id=APPLICATION)
         await db.commit()
     inactive = await _issue(factory, "gone")
 

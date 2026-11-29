@@ -136,15 +136,15 @@ async def test_a_new_address_is_not_verified(session_factory: Sessions) -> None:
 
 async def _a_token(session_factory: Sessions, ann_id: str) -> None:
     async with session_factory() as session:
-        await api_token_service(session, prefix="nzt_").issue(
-            ann_id, "script", expires_at=None, actor_id=ann_id
+        await api_token_service(session).issue(
+            ann_id, "script", prefix="nzt_", expires_at=None, actor_id=ann_id
         )
         await session.commit()
 
 
 async def _tokens(session_factory: Sessions, ann_id: str) -> int:
     async with session_factory() as session:
-        return len(await api_token_service(session, prefix="nzt_").list_tokens(ann_id))
+        return len(await api_token_service(session).list_tokens(ann_id))
 
 
 @pytest.mark.parametrize(

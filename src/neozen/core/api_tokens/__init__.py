@@ -16,7 +16,6 @@ from neozen.core.api_tokens.service import (
     ApiTokenService,
     check_api_token_prefix,
     hash_api_token,
-    revoke_all_api_tokens,
     token_scopes,
 )
 
@@ -32,6 +31,5 @@ __all__ = [
     "ApiTokenValidator",
     "check_api_token_prefix",
     "hash_api_token",
-    "revoke_all_api_tokens",
     "token_scopes",
 ]

@@ -45,7 +45,7 @@ async def session(
 
 @pytest.fixture
 def tokens(session: AsyncSession) -> ApiTokenService[Any]:
-    return api_token_service(session, prefix=PREFIX)
+    return api_token_service(session)
 
 
 async def _audit(session: AsyncSession) -> list[tuple[str, str | None, str | None]]:
@@ -59,6 +59,7 @@ async def test_a_token_opens_until_revoked(
     token, secret = await tokens.issue(
         "ann",
         "dashboard",
+        prefix=PREFIX,
         expires_at=IN_A_YEAR,
         actor_id="ann",
         scopes=["read", "export", "read"],
@@ -96,7 +97,7 @@ async def test_unknown_and_expired_tokens_open_nothing(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
     token, secret = await tokens.issue(
-        "ann", "cron", expires_at=IN_A_YEAR, actor_id="ann"
+        "ann", "cron", prefix=PREFIX, expires_at=IN_A_YEAR, actor_id="ann"
     )
     row = await session.get_one(ApiToken, token.id)
     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
@@ -110,7 +111,9 @@ async def test_unknown_and_expired_tokens_open_nothing(
 
 
 async def test_a_token_without_expiry_lasts(tokens: ApiTokenService[Any]) -> None:
-    token, secret = await tokens.issue("ann", "ci", expires_at=None, actor_id="ann")
+    token, secret = await tokens.issue(
+        "ann", "ci", prefix=PREFIX, expires_at=None, actor_id="ann"
+    )
 
     assert token.expires_at is None
     assert (await tokens.validate(secret)).id == token.id
@@ -127,7 +130,9 @@ async def test_last_use_is_written_once_a_minute(
     ago: timedelta | None,
     written: bool,
 ) -> None:
-    token, secret = await tokens.issue("ann", "loop", expires_at=None, actor_id="ann")
+    token, secret = await tokens.issue(
+        "ann", "loop", prefix=PREFIX, expires_at=None, actor_id="ann"
+    )
     before = None if ago is None else datetime.now(UTC) - ago
     (await session.get_one(ApiToken, token.id)).last_used_at = before
 
@@ -140,10 +145,18 @@ async def test_last_use_is_written_once_a_minute(
 async def test_lists_hold_the_tokens_that_open(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
-    kept, _ = await tokens.issue("ann", "kept", expires_at=None, actor_id="ann")
-    revoked, _ = await tokens.issue("ann", "revoked", expires_at=None, actor_id="ann")
-    expired, _ = await tokens.issue("ann", "old", expires_at=IN_A_YEAR, actor_id="ann")
-    bobs, _ = await tokens.issue("bob", "bob's", expires_at=None, actor_id="bob")
+    kept, _ = await tokens.issue(
+        "ann", "kept", prefix=PREFIX, expires_at=None, actor_id="ann"
+    )
+    revoked, _ = await tokens.issue(
+        "ann", "revoked", prefix=PREFIX, expires_at=None, actor_id="ann"
+    )
+    expired, _ = await tokens.issue(
+        "ann", "old", prefix=PREFIX, expires_at=IN_A_YEAR, actor_id="ann"
+    )
+    bobs, _ = await tokens.issue(
+        "bob", "bob's", prefix=PREFIX, expires_at=None, actor_id="bob"
+    )
     await tokens.revoke(revoked.id, actor_id="ann")
     (await session.get_one(ApiToken, expired.id)).expires_at = datetime.now(
         UTC
@@ -157,10 +170,16 @@ async def test_revoking_all_of_a_person_s(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
     secrets_ = [
-        (await tokens.issue("ann", name, expires_at=None, actor_id="ann"))[1]
+        (
+            await tokens.issue(
+                "ann", name, prefix=PREFIX, expires_at=None, actor_id="ann"
+            )
+        )[1]
         for name in ("one", "two")
     ]
-    _, bobs = await tokens.issue("bob", "bob's", expires_at=None, actor_id="bob")
+    _, bobs = await tokens.issue(
+        "bob", "bob's", prefix=PREFIX, expires_at=None, actor_id="bob"
+    )
 
     assert await tokens.revoke_all("ann", actor_id="bob") == 2
     assert await tokens.revoke_all("ann", actor_id="bob") == 0
@@ -176,7 +195,9 @@ async def test_revoking_all_of_a_person_s(
 async def test_revoking_twice_changes_nothing(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
-    token, _ = await tokens.issue("ann", "one", expires_at=None, actor_id="ann")
+    token, _ = await tokens.issue(
+        "ann", "one", prefix=PREFIX, expires_at=None, actor_id="ann"
+    )
     await tokens.revoke(token.id, actor_id="ann")
     first = (await session.get_one(ApiToken, token.id)).revoked_at
 
@@ -224,7 +245,7 @@ async def test_tokens_an_application_made_move_as_they_are(
 async def test_a_subject_s_deletion_takes_its_tokens(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
-    await tokens.issue("ann", "one", expires_at=None, actor_id="ann")
+    await tokens.issue("ann", "one", prefix=PREFIX, expires_at=None, actor_id="ann")
     await session.delete(await session.get_one(Subject, "ann"))
     await session.flush()
 
@@ -252,24 +273,29 @@ async def test_what_issuing_refuses(
 ) -> None:
     with pytest.raises(ValueError, match=said):
         await tokens.issue(
-            "ann", name, expires_at=expires_at, actor_id="ann", scopes=scopes
+            "ann",
+            name,
+            prefix=PREFIX,
+            expires_at=expires_at,
+            actor_id="ann",
+            scopes=scopes,
         )
 
     assert await tokens.list_tokens() == []
     assert await _audit(session) == []
 
 
-async def test_a_prefix_is_required(session: AsyncSession) -> None:
+async def test_a_prefix_is_required(tokens: ApiTokenService[Any]) -> None:
     with pytest.raises(ValueError, match="prefix"):
-        api_token_service(session, prefix="")
+        await tokens.issue("ann", "script", prefix="", expires_at=None, actor_id="ann")
 
 
 async def test_deactivating_in_the_console_ends_them(
     tokens: ApiTokenService[Any], session: AsyncSession
 ) -> None:
     admin = AdminService(session)
-    await tokens.issue("ann", "script", expires_at=None, actor_id="ann")
-    await tokens.issue("bob", "script", expires_at=None, actor_id="bob")
+    await tokens.issue("ann", "script", prefix=PREFIX, expires_at=None, actor_id="ann")
+    await tokens.issue("bob", "script", prefix=PREFIX, expires_at=None, actor_id="bob")
 
     await admin.update_subject("ann", email="ann@example.org")
     assert len(await tokens.list_tokens("ann")) == 1  # a new address ends nothing
@@ -287,8 +313,8 @@ async def test_the_factory_revokes_them_for_a_reset(
     async with session_factory() as session:
         session.add(Subject(id="ann", email="ann@example.com"))
         await session.flush()
-        await api_token_service(session, prefix=PREFIX).issue(
-            "ann", "script", expires_at=None, actor_id="ann"
+        await api_token_service(session).issue(
+            "ann", "script", prefix=PREFIX, expires_at=None, actor_id="ann"
         )
         await session.commit()
 
@@ -298,5 +324,5 @@ async def test_the_factory_revokes_them_for_a_reset(
 
     assert revoked == 1
     async with session_factory() as session:
-        tokens = api_token_service(session, prefix=PREFIX)
+        tokens = api_token_service(session)
         assert await tokens.list_tokens("ann") == []
