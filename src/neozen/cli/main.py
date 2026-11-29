@@ -21,6 +21,7 @@ from neozen.cli.commands import (
     role,
     serve as serve_cmd,
     subject,
+    token,
 )
 
 # What add_subparsers returns.
@@ -46,6 +47,9 @@ Examples:
   neozen role create -n editor -p post:read -p post:write
   neozen role assign -s user123 -r editor
   neozen role show-subject user123
+  neozen token issue -s user123 -n backup --prefix myapp_ --scope reports:read
+  neozen token list -s user123
+  neozen token revoke <token_id>
   neozen config init
   neozen config validate
   neozen config show
@@ -74,6 +78,7 @@ Examples:
     _add_client_command(subparsers)
     _add_role_command(subparsers)
     _add_group_command(subparsers)
+    _add_token_command(subparsers)
     _add_config_command(subparsers)
     _add_data_command(subparsers)
     _add_db_command(subparsers)
@@ -442,6 +447,67 @@ def _add_group_command(subparsers: _Subparsers) -> None:
     to_organization.set_defaults(func=group.to_organization)
 
 
+def _add_token_command(subparsers: _Subparsers) -> None:
+    """Token command."""
+    token_parser = subparsers.add_parser(
+        "token",
+        help="Manage personal API tokens",
+        description="Issue, list and revoke a person's API tokens.",
+    )
+    token_subparsers = token_parser.add_subparsers(
+        dest="subcommand",
+        title="subcommands",
+    )
+
+    token_issue = token_subparsers.add_parser(
+        "issue",
+        help="Issue a token; its secret is printed once, alone on stdout",
+    )
+    token_issue.add_argument(
+        "--subject", "-s", required=True, dest="subject_id", help="Whose it is"
+    )
+    token_issue.add_argument(
+        "--name", "-n", required=True, help="What its holder calls it"
+    )
+    token_issue.add_argument(
+        "--prefix",
+        required=True,
+        help="What the application's tokens begin with, such as 'myapp_'",
+    )
+    token_issue.add_argument(
+        "--scope",
+        action="append",
+        dest="scopes",
+        help="A scope of the application's (can be repeated)",
+    )
+    token_issue.add_argument(
+        "--expires-in",
+        type=int,
+        metavar="DAYS",
+        help="Days until it expires (default: never)",
+    )
+    token_issue.set_defaults(func=token.issue)
+
+    token_list = token_subparsers.add_parser(
+        "list", help="List the tokens that still work"
+    )
+    token_list.add_argument(
+        "--subject", "-s", dest="subject_id", help="Only this subject's"
+    )
+    token_list.add_argument(
+        "--format",
+        "-f",
+        choices=["table", "json"],
+        default="table",
+        help="Output format (default: table)",
+    )
+    token_list.set_defaults(func=token.list_tokens)
+
+    token_revoke = token_subparsers.add_parser("revoke", help="Revoke a token")
+    token_revoke.add_argument("token_id", help="The token's ID, from list")
+    token_revoke.set_defaults(func=token.revoke)
+
+
 def _add_config_command(subparsers: _Subparsers) -> None:
     """Config command."""
     config_parser = subparsers.add_parser(
@@ -672,6 +738,7 @@ def main(args: list[str] | None = None) -> int:
         "subject",
         "client",
         "role",
+        "token",
         "config",
         "data",
         "db",
