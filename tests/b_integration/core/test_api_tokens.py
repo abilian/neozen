@@ -25,6 +25,7 @@ from neozen.core.audit import AuditActions
 from neozen.core.organizations import APPLICATION
 from neozen.storage.sqlalchemy import ApiTokenServiceFactory, api_token_service
 from neozen.storage.sqlalchemy.models import ApiToken, Subject
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient, OAuthRefreshToken
 from neozen.storage.sqlalchemy.security_models import AuditLog
 
 pytestmark = pytest.mark.anyio
@@ -297,12 +298,25 @@ async def test_deactivating_in_the_console_ends_them(
     await tokens.issue("ann", "script", prefix=PREFIX, expires_at=None, actor_id="ann")
     await tokens.issue("bob", "script", prefix=PREFIX, expires_at=None, actor_id="bob")
 
+    session.add(OAuthClient(client_id="app", client_name="App", redirect_uris="[]"))
+    await session.flush()
+    refresh = OAuthRefreshToken(
+        token_hash="rt",
+        client_id="app",
+        subject_id="ann",
+        scope="openid",
+        created_at=datetime.now(UTC),
+    )
+    session.add(refresh)
+
     await admin.update_subject("ann", email="ann@example.org")
     assert len(await tokens.list_tokens("ann")) == 1  # a new address ends nothing
     await admin.deactivate_subject("ann")
     await admin.activate_subject("ann")
 
     assert await tokens.list_tokens("ann") == []
+    await session.refresh(refresh)
+    assert refresh.revoked_at is not None  # an OAuth client's, too
     assert len(await tokens.list_tokens("bob")) == 1
     assert (await _audit(session))[-1] == (AuditActions.API_TOKEN_REVOKE, "ann", None)
 

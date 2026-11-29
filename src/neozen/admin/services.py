@@ -33,6 +33,7 @@ from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.factories import (
     api_token_service,
     end_api_tokens,
+    end_oauth_tokens,
     organization_service,
 )
 from neozen.storage.sqlalchemy.functions import utc_date
@@ -479,7 +480,8 @@ class AdminService:
         is_active: bool | None = None,
         is_verified: bool | None = None,
     ) -> Subject:
-        """Update a subject; deactivating it revokes its sessions and tokens.
+        """Update a subject; deactivating it revokes its sessions and tokens
+        (API and OAuth).
 
         Args:
             subject_id: The subject ID
@@ -505,6 +507,7 @@ class AdminService:
             if not is_active:  # a deactivated subject keeps no way in
                 await self.revoke_all_subject_sessions(subject_id)
                 await end_api_tokens(self.session, subject_id)
+                await end_oauth_tokens(self.session, subject_id)
         if is_verified is not None:
             updates["is_verified"] = is_verified
 

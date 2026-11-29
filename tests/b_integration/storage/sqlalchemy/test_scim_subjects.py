@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from neozen.core.scim.models import User
 from neozen.core.session import SessionRevokedError, SessionService
 from neozen.storage.sqlalchemy import SubjectRepository, api_token_service
+from neozen.storage.sqlalchemy.oauth_models import OAuthClient, OAuthRefreshToken
 from neozen.storage.sqlalchemy.repositories import SessionRepository
 from neozen.storage.sqlalchemy.scim import SCIMSubjectAdapter
 
@@ -135,27 +137,42 @@ async def test_a_new_address_is_not_verified(session_factory: Sessions) -> None:
 
 
 async def _a_token(session_factory: Sessions, ann_id: str) -> None:
+    """An API token of Ann's, and an OAuth client's refresh token."""
     async with session_factory() as session:
         await api_token_service(session).issue(
             ann_id, "script", prefix="nzt_", expires_at=None, actor_id=ann_id
         )
+        session.add(OAuthClient(client_id="app", client_name="App", redirect_uris="[]"))
+        await session.flush()
+        session.add(
+            OAuthRefreshToken(
+                token_hash="rt",
+                client_id="app",
+                subject_id=ann_id,
+                scope="openid",
+                created_at=datetime.now(UTC),
+            )
+        )
         await session.commit()
 
 
-async def _tokens(session_factory: Sessions, ann_id: str) -> int:
+async def _tokens(session_factory: Sessions, ann_id: str) -> tuple[int, int]:
+    """Ann's API tokens and OAuth refresh tokens that still work."""
     async with session_factory() as session:
-        return len(await api_token_service(session).list_tokens(ann_id))
+        api = len(await api_token_service(session).list_tokens(ann_id))
+        refresh = await session.get_one(OAuthRefreshToken, "rt")
+        return api, int(refresh.revoked_at is None)
 
 
 @pytest.mark.parametrize(
     ("change", "left"),
     [
-        pytest.param({"active": False}, 0, id="deactivated"),
-        pytest.param({"password": "another password"}, 1, id="new password"),
+        pytest.param({"active": False}, (0, 0), id="deactivated"),
+        pytest.param({"password": "another password"}, (1, 1), id="new password"),
     ],
 )
 async def test_her_tokens_end_when_she_leaves(
-    session_factory: Sessions, change: dict, left: int
+    session_factory: Sessions, change: dict, left: tuple[int, int]
 ) -> None:
     """A script she runs outlives a new password; not her leaving."""
     ann_id, _ = await _signed_in(session_factory)
@@ -175,4 +192,4 @@ async def test_deleting_her_ends_her_tokens(session_factory: Sessions) -> None:
         await _adapter(session).delete(ann_id)
         await session.commit()
 
-    assert await _tokens(session_factory, ann_id) == 0
+    assert await _tokens(session_factory, ann_id) == (0, 0)

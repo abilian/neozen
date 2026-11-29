@@ -136,6 +136,7 @@ A token ends when it expires, when it is revoked, and in these cases:
     tokens = ApiTokenServiceFactory(session_factory, prefix=PREFIX)
     resets = PasswordResetService(..., sessions=session_service, api_tokens=tokens)
     recovery = AccountRecoveryService(..., sessions=session_service, api_tokens=tokens)
+    # An OAuth provider passes oauth_tokens=OAuthTokenRevokerFactory(session_factory) too.
     ```
 
     Without `api_tokens=`, a reset leaves the tokens working: pass it as soon as you issue any.

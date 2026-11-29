@@ -31,9 +31,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, cast
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_scoped_session
 
 from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
@@ -60,6 +61,7 @@ from neozen.storage.sqlalchemy.models import (
     Session,
     Subject,
 )
+from neozen.storage.sqlalchemy.oauth_models import OAuthAccessToken, OAuthRefreshToken
 from neozen.storage.sqlalchemy.repositories import (
     ApiTokenRepository,
     GroupMembershipRepository,
@@ -77,6 +79,7 @@ from neozen.storage.sqlalchemy.repositories import (
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyAuditRecorder
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from neozen.core.authz.policy import Policy
@@ -342,6 +345,43 @@ async def end_api_tokens(session: AnySession, subject_id: Any) -> int:
     return await api_token_service(session).revoke_all(subject_id, actor_id=APPLICATION)
 
 
+async def end_oauth_tokens(session: AnySession, subject_id: Any) -> int:
+    """Revoke a subject's OAuth access and refresh tokens, for every client.
+
+    How many were live. Nothing is committed: the caller commits. A JWT
+    access token is checked by resource servers without its row: it lasts
+    until it expires, an hour by default.
+    """
+    now = datetime.now(UTC)
+    revoked = 0
+    for model in (OAuthAccessToken, OAuthRefreshToken):
+        result = await session.execute(
+            update(model)
+            .where(model.subject_id == str(subject_id), model.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        revoked += cast("CursorResult[Any]", result).rowcount
+    return revoked
+
+
+class OAuthTokenRevokerFactory:
+    """An `OAuthTokenRevoker` that opens a database session per call.
+
+    For `PasswordResetService` and `AccountRecoveryService`: whoever held the
+    account may hold an OAuth client's refresh token too.
+    """
+
+    def __init__(self, session_factory: async_sessionmaker) -> None:
+        self.session_factory = session_factory
+
+    async def revoke_all_oauth_tokens(self, subject_id: Any) -> int:
+        """Revoke the subject's OAuth tokens (`end_oauth_tokens`), and commit."""
+        async with self.session_factory() as db_session:
+            revoked = await end_oauth_tokens(db_session, subject_id)
+            await db_session.commit()
+            return revoked
+
+
 def role_service(session: AnySession) -> RoleService[Any, Any]:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""
     return RoleService(
@@ -551,11 +591,13 @@ async def get_subject_roles(
 
 __all__ = [
     "ApiTokenServiceFactory",
+    "OAuthTokenRevokerFactory",
     "RoleServiceFactory",
     "SessionServiceFactory",
     "api_token_service",
     "create_subject_loader",
     "end_api_tokens",
+    "end_oauth_tokens",
     "get_subject_roles",
     "role_service",
 ]

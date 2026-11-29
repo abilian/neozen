@@ -14,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.crypto import get_token_hash
 from neozen.core.oauth.client_service import OAuthClientService
+from neozen.core.oauth.exceptions import RefreshTokenRevokedError
 from neozen.core.oauth.pkce import compute_s256_challenge
 from neozen.core.oauth.services import OAuthTokenService
+from neozen.storage.sqlalchemy import OAuthTokenRevokerFactory
 from neozen.storage.sqlalchemy.oauth_models import (
     OAuthAuthorizationCode,
     OAuthClient,
@@ -494,3 +496,61 @@ async def test_code_from_the_authorization_endpoint_is_redeemable(
     )
 
     assert tokens.access_token
+
+
+@pytest.mark.anyio
+async def test_ending_a_subjects_oauth_tokens_leaves_the_others(
+    engine,
+    session: AsyncSession,
+    client_repo: OAuthClientRepository,
+    auth_code_repo: OAuthAuthorizationCodeRepository,
+    token_service: OAuthTokenService,
+) -> None:
+    """What a reset or a recovery does, when given `OAuthTokenRevokerFactory`."""
+    client = OAuthClient()
+    client.client_id = "ended_client"
+    client.client_name = "Ended"
+    client.redirect_uris = "[]"
+    await client_repo.add(client)
+
+    async def pair(subject_id: str):
+        verifier = "v" * 43
+        code = OAuthAuthorizationCode()
+        code.code = get_token_hash(f"code-{subject_id}", key=TOKEN_HASH_KEY)
+        code.client_id = "ended_client"
+        code.subject_id = subject_id
+        code.expires_at = datetime.now(UTC) + timedelta(minutes=10)
+        code.response_type = "code"
+        code.redirect_uri = None
+        code.scope = "read"
+        code.code_challenge = verifier
+        code.code_challenge_method = "plain"
+        await auth_code_repo.add(code)
+        validated = await token_service.validate_authorization_code(
+            code=f"code-{subject_id}",
+            client_id="ended_client",
+            redirect_uri=None,
+            code_verifier=verifier,
+        )
+        return await token_service.exchange_authorization_code(validated, client)
+
+    ann, bob = await pair("ann"), await pair("bob")
+    await session.commit()
+
+    revoked = await OAuthTokenRevokerFactory(
+        async_sessionmaker(engine, expire_on_commit=False)
+    ).revoke_all_oauth_tokens("ann")
+    session.expire_all()
+
+    assert revoked == 2  # her access token and her refresh token
+    assert ann.refresh_token is not None
+    assert bob.refresh_token is not None
+    with pytest.raises(RefreshTokenRevokedError):
+        await token_service.validate_refresh_token(ann.refresh_token, "ended_client")
+    assert await token_service.introspect_access_token(ann.access_token) == {
+        "active": False
+    }
+    await token_service.validate_refresh_token(bob.refresh_token, "ended_client")
+    bobs = await token_service.introspect_access_token(bob.access_token)
+    assert bobs is not None
+    assert bobs["active"] is True

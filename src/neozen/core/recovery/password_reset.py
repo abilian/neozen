@@ -198,6 +198,15 @@ class SessionRevoker(Protocol):
         ...
 
 
+class OAuthTokenRevoker(Protocol):
+    """What a reset needs of OAuth tokens: `OAuthTokenRevokerFactory`, on the
+    SQL storage, is one."""
+
+    async def revoke_all_oauth_tokens(self, subject_id: Any) -> int:
+        """Revoke every OAuth access and refresh token of a subject."""
+        ...
+
+
 def default_password_validator() -> PasswordPolicyValidator[Any]:
     """The rules a reset or recovery applies when the app gives none."""
     return PasswordPolicyValidator(PasswordPolicy())
@@ -270,6 +279,7 @@ class PasswordResetService:
         *,
         sessions: SessionRevoker,
         api_tokens: ApiTokenRevoker | None = None,
+        oauth_tokens: OAuthTokenRevoker | None = None,
         password_validator: PasswordValidator | None = None,
         email_sender: EmailSender | None = None,
         active_attribute: str | None = "is_active",
@@ -285,6 +295,8 @@ class PasswordResetService:
             sessions: Sessions to revoke once the password is reset.
             api_tokens: The API tokens to revoke then too, if the host
                 issues any: whoever held the old password may have made one.
+            oauth_tokens: The OAuth tokens to revoke then too, if the host
+                is an OAuth provider: they may hold a client's refresh token.
             password_validator: The rules a new password must meet,
                 checked before the token is spent. The default policy
                 (`PasswordPolicy()`) when None.
@@ -301,6 +313,7 @@ class PasswordResetService:
         self.token_hash_key = token_hash_key
         self.sessions = sessions
         self.api_tokens = api_tokens
+        self.oauth_tokens = oauth_tokens
         self.password_validator = password_validator or default_password_validator()
         self.active_attribute = active_attribute
         self.email_sender = email_sender
@@ -459,6 +472,8 @@ class PasswordResetService:
             await self.api_tokens.revoke_all(
                 token_record.subject_id, actor_id=token_record.subject_id
             )
+        if self.oauth_tokens is not None:
+            await self.oauth_tokens.revoke_all_oauth_tokens(token_record.subject_id)
 
         return PasswordResetResult(
             success=True,
@@ -487,6 +502,7 @@ class PasswordResetService:
 
 __all__ = [
     "EmailSender",
+    "OAuthTokenRevoker",
     "PasswordChanger",
     "PasswordResetConfig",
     "PasswordResetResult",

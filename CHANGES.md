@@ -40,6 +40,10 @@ Each warns (`DeprecationWarning`), and says what to write instead; 0.15 removes 
 - `ScopeType.TEAM`, given or checked: `ScopeType.ORGANIZATION`, or a resource with its type. Your own migration converts the assignments, as only you know what their ids are. `neozen role assign --scope-type team` says so too.
 - `Organization.plan`: the application's own. The console's organization forms no longer have it.
 
+### Security
+
+- **A reset, a recovery and a departure end OAuth tokens.** An account recovery promises that whoever held the account keeps no way in, but an OAuth client's refresh token kept working. `PasswordResetService` and `AccountRecoveryService` take `oauth_tokens=` (an `OAuthTokenRevoker`; `OAuthTokenRevokerFactory(session_factory)` on the SQL storage) and revoke the subject's access and refresh tokens in every client, with the sessions. Deactivating a subject in the console or over SCIM revokes them too, so that reactivating it no longer brings a refresh token back. `end_oauth_tokens(session, subject_id)` does it in a host's own code. A JWT access token lasts until it expires.
+
 ## [0.13.1] - 2026-11-26
 
 ### Security
