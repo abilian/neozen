@@ -11,6 +11,7 @@ from neozen.core.session.models import SessionModel
 from neozen.core.utils import ensure_utc
 
 DEFAULT_SESSION_LIFETIME = timedelta(days=7)
+DEFAULT_SESSION_TOKEN_PREFIX = "nz_session_"
 
 
 class SessionError(Exception):
@@ -88,7 +89,7 @@ class SessionService[S: SessionModel]:
         storage: RepositoryProtocol[S],
         hash_key: str,
         *,
-        token_prefix: str = "nz_session_",
+        token_prefix: str = DEFAULT_SESSION_TOKEN_PREFIX,
         lifetime: timedelta = DEFAULT_SESSION_LIFETIME,
         inactivity_timeout: timedelta | None = None,
         max_sessions_per_subject: int | None = None,
@@ -309,6 +310,7 @@ class SessionService[S: SessionModel]:
 
 __all__ = [
     "DEFAULT_SESSION_LIFETIME",
+    "DEFAULT_SESSION_TOKEN_PREFIX",
     "SessionError",
     "SessionExpiredError",
     "SessionNotFoundError",

@@ -63,6 +63,27 @@ def hash_api_token(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+def check_api_token_prefix(prefix: str, *, session_prefix: str | None = None) -> None:
+    """Refuse a prefix by which a token's owner can't be told.
+
+    Raises:
+        ValueError: An empty prefix: a secret scanner tells whose a leaked
+            token is by it. Or one that begins the sessions' prefix, or
+            begins with it: a bearer would be either.
+    """
+    if not prefix:
+        msg = "API tokens need a prefix of the host's, such as 'a24_'"
+        raise ValueError(msg)
+    if session_prefix is not None and (
+        prefix.startswith(session_prefix) or session_prefix.startswith(prefix)
+    ):
+        msg = (
+            f"The API tokens' prefix {prefix!r} and the sessions' "
+            f"{session_prefix!r} overlap: a bearer would be either"
+        )
+        raise ValueError(msg)
+
+
 def token_scopes(token: ApiTokenModel) -> frozenset[str]:
     """The scopes a token was issued with."""
     return frozenset(token.scopes.split())
@@ -83,12 +104,9 @@ class ApiTokenService[T: ApiTokenModel]:
         """Tokens kept in `storage`, which begin with `prefix`.
 
         Raises:
-            ValueError: An empty prefix: a secret scanner tells whose a
-                leaked token is by it.
+            ValueError: An empty prefix (`check_api_token_prefix`).
         """
-        if not prefix:
-            msg = "API tokens need a prefix of the host's, such as 'a24_'"
-            raise ValueError(msg)
+        check_api_token_prefix(prefix)
         self.storage = storage
         self.prefix = prefix
         self.audit = audit
@@ -233,6 +251,7 @@ __all__ = [
     "ApiTokenNotFoundError",
     "ApiTokenRevokedError",
     "ApiTokenService",
+    "check_api_token_prefix",
     "hash_api_token",
     "token_scopes",
 ]

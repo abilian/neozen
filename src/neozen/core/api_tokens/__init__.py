@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from neozen.core.api_tokens.models import ApiTokenModel
+from neozen.core.api_tokens.models import ApiTokenModel, ApiTokenValidator
 from neozen.core.api_tokens.service import (
     LAST_USED_PRECISION,
     ApiTokenError,
@@ -10,6 +10,7 @@ from neozen.core.api_tokens.service import (
     ApiTokenNotFoundError,
     ApiTokenRevokedError,
     ApiTokenService,
+    check_api_token_prefix,
     hash_api_token,
     token_scopes,
 )
@@ -22,6 +23,8 @@ __all__ = [
     "ApiTokenNotFoundError",
     "ApiTokenRevokedError",
     "ApiTokenService",
+    "ApiTokenValidator",
+    "check_api_token_prefix",
     "hash_api_token",
     "token_scopes",
 ]

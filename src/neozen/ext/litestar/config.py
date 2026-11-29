@@ -5,6 +5,7 @@ from __future__ import annotations
 import typing
 from dataclasses import dataclass, field
 
+from neozen.core.api_tokens import ApiTokenValidator, check_api_token_prefix
 from neozen.web.auth import AuthBackendBase, SameSitePolicy, SubjectLoader
 
 if typing.TYPE_CHECKING:
@@ -35,6 +36,22 @@ class NeoZenConfig(AuthBackendBase):
     # Authentication paths
     login_path: str | None = "/login"
     exclude_paths: list[str] = field(default_factory=list)
+
+    # Personal API tokens, which open only the routes `api_token_required`
+    # guards: `ApiTokenServiceFactory` on NeoZen's SQL storage.
+    api_tokens: ApiTokenValidator | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an API tokens' prefix that a session token could have.
+
+        Raises:
+            ValueError: See `check_api_token_prefix`.
+        """
+        if self.api_tokens is not None:
+            check_api_token_prefix(
+                self.api_tokens.prefix,
+                session_prefix=self.session_service.token_prefix,
+            )
 
     def set_session_cookie(
         self, response: Response, token: str, *, remember: bool = True

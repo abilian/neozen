@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
 
-from neozen.core.api_tokens.service import ApiTokenService
+from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import (
@@ -49,11 +49,13 @@ from neozen.core.groups.invitations import InvitationConfig, InvitationService
 from neozen.core.organizations.service import OrganizationService
 from neozen.core.session.service import (
     DEFAULT_SESSION_LIFETIME,
+    DEFAULT_SESSION_TOKEN_PREFIX,
     SessionError,
     SessionService,
 )
 from neozen.storage.base import DoesNotExist
 from neozen.storage.sqlalchemy.models import (
+    ApiToken,
     Session,
     Subject,
 )
@@ -157,6 +159,9 @@ class SessionServiceFactory:
     The SessionService requires a repository, but repositories need database
     sessions. This factory creates services lazily with proper session scope.
     """
+
+    # Its sessions have the default prefix.
+    token_prefix = DEFAULT_SESSION_TOKEN_PREFIX
 
     def __init__(
         self,
@@ -291,6 +296,34 @@ def api_token_service(session: AsyncSession, *, prefix: str) -> ApiTokenService[
         prefix=prefix,
         audit=SQLAlchemyAuditRecorder(session),
     )
+
+
+class ApiTokenServiceFactory:
+    """An `ApiTokenValidator` that opens a database session per call.
+
+    For a framework extension's middleware, which validates a token before
+    the request has a session of its own. The `last_used_at` it writes is
+    committed at once.
+    """
+
+    def __init__(self, session_factory: async_sessionmaker, *, prefix: str) -> None:
+        """Tokens beginning with `prefix`, in `session_factory`'s database.
+
+        Raises:
+            ValueError: An empty prefix.
+        """
+        check_api_token_prefix(prefix)
+        self.session_factory = session_factory
+        self.prefix = prefix
+
+    async def validate(self, secret: str) -> ApiToken:
+        """The token whose secret this is; see `ApiTokenService.validate`."""
+        async with self.session_factory() as db_session:
+            token = await api_token_service(db_session, prefix=self.prefix).validate(
+                secret
+            )
+            await db_session.commit()
+            return token
 
 
 def role_service(session: AnySession) -> RoleService[Any, Any]:
@@ -501,6 +534,7 @@ async def get_subject_roles(
 
 
 __all__ = [
+    "ApiTokenServiceFactory",
     "RoleServiceFactory",
     "SessionServiceFactory",
     "api_token_service",

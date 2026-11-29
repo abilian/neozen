@@ -44,6 +44,11 @@ class SessionServiceProtocol(typing.Protocol):
     @property
     def lifetime(self) -> timedelta: ...
 
+    @property
+    def token_prefix(self) -> str:
+        """What session tokens begin with: an API token's prefix differs."""
+        ...
+
     async def create_session(
         self,
         subject_id: str,

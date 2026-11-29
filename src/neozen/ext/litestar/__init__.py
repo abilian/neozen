@@ -42,18 +42,22 @@ from __future__ import annotations
 
 from .config import NeoZenConfig, SameSitePolicy, SubjectLoader
 from .guards import (
+    ApiTokenGuard,
+    ApiTokenRefusedError,
     AuthenticationRequiredError,
     FreshLoginRequiredGuard,
     LoginRequiredGuard,
     PermissionDeniedError,
     PermissionsRequiredGuard,
     RolesRequiredGuard,
+    api_token_required,
     fresh_login_required,
     login_required,
     permissions_required,
     roles_required,
 )
 from .helpers import (
+    api_token_subject,
     get_config,
     get_current_user,
     is_authenticated,
@@ -83,17 +87,21 @@ __all__ = [
     # Middleware
     "NeoZenMiddleware",
     # Guards
+    "ApiTokenGuard",
+    "ApiTokenRefusedError",
     "AuthenticationRequiredError",
     "FreshLoginRequiredGuard",
     "LoginRequiredGuard",
     "PermissionDeniedError",
     "PermissionsRequiredGuard",
     "RolesRequiredGuard",
+    "api_token_required",
     "fresh_login_required",
     "login_required",
     "permissions_required",
     "roles_required",
     # Helpers
+    "api_token_subject",
     "get_config",
     "get_current_user",
     "is_authenticated",

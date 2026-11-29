@@ -34,4 +34,22 @@ class ApiTokenModel(typing.Protocol):
     revoked_at: datetime | None
 
 
-__all__ = ["ApiTokenModel"]
+class ApiTokenValidator(typing.Protocol):
+    """What a framework extension asks of API tokens.
+
+    `ApiTokenService` implements it, and so does
+    `neozen.storage.sqlalchemy.ApiTokenServiceFactory`, which opens a
+    database session per call.
+    """
+
+    @property
+    def prefix(self) -> str:
+        """What the host's tokens begin with."""
+        ...
+
+    async def validate(self, secret: str) -> ApiTokenModel:
+        """The token, or `ApiTokenError` if it opens nothing."""
+        ...
+
+
+__all__ = ["ApiTokenModel", "ApiTokenValidator"]

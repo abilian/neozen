@@ -15,6 +15,27 @@ if typing.TYPE_CHECKING:
     from .config import NeoZenConfig
 
 
+# Where `api_token_required` puts the subject it let in.
+API_SUBJECT = "neozen_api_subject"
+
+
+def api_token_subject(
+    request: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+) -> SubjectLike:
+    """The subject that `api_token_required` let in: the token's holder.
+
+    With ``sessions=True``, the signed-in user when no token came.
+
+    Raises:
+        RuntimeError: Outside a route that `api_token_required` guards.
+    """
+    subject = request.scope.get("state", {}).get(API_SUBJECT)
+    if subject is None:
+        msg = "api_token_subject needs a route guarded by api_token_required."
+        raise RuntimeError(msg)
+    return subject
+
+
 def get_config(
     request: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
 ) -> NeoZenConfig:
@@ -211,6 +232,7 @@ def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bo
 
 
 __all__ = [
+    "api_token_subject",
     "get_config",
     "get_current_user",
     "is_authenticated",

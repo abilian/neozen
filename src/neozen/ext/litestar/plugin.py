@@ -16,7 +16,11 @@ if typing.TYPE_CHECKING:
 from neozen.web.auth.responses import forbidden_body, unauthorized_body
 
 from .config import NeoZenConfig
-from .guards import AuthenticationRequiredError, PermissionDeniedError
+from .guards import (
+    ApiTokenRefusedError,
+    AuthenticationRequiredError,
+    PermissionDeniedError,
+)
 from .middleware import NeoZenMiddleware
 
 
@@ -37,6 +41,17 @@ def permission_denied(
 ) -> Response[dict[str, str]]:
     """A guard's 403, with the body every adapter sends."""
     return Response(forbidden_body(exc.detail), status_code=403)
+
+
+def api_token_refused(
+    _: Request, exc: ApiTokenRefusedError
+) -> Response[dict[str, str]]:
+    """RFC 6750's answer: the status, the challenge and the error code."""
+    return Response(
+        {"error": exc.error or "unauthorized", "detail": exc.detail},
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
 
 
 class NeoZenPlugin(InitPluginProtocol):
@@ -94,6 +109,9 @@ class NeoZenPlugin(InitPluginProtocol):
         )
         app_config.exception_handlers.setdefault(
             PermissionDeniedError, typing.cast("ExceptionHandler", permission_denied)
+        )
+        app_config.exception_handlers.setdefault(
+            ApiTokenRefusedError, typing.cast("ExceptionHandler", api_token_refused)
         )
 
         return app_config

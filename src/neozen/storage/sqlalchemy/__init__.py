@@ -18,6 +18,7 @@ from neozen.storage.sqlalchemy.base import Base, create_engine
 if TYPE_CHECKING:
     from neozen.storage.sqlalchemy.factories import (
         ActiveSubjects,
+        ApiTokenServiceFactory,
         RoleServiceFactory,
         SessionServiceFactory,
         api_token_service,
@@ -45,6 +46,7 @@ if TYPE_CHECKING:
 
 _LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module docstring
     "ActiveSubjects": "factories",
+    "ApiTokenServiceFactory": "factories",
     "RoleServiceFactory": "factories",
     "SessionServiceFactory": "factories",
     "api_token_service": "factories",
@@ -77,6 +79,7 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "ActiveSubjects",
+    "ApiTokenServiceFactory",
     "Base",
     "EmailVerificationToken",
     "EmailVerificationTokenRepository",

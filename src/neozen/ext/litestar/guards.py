@@ -6,14 +6,20 @@ import typing
 from datetime import timedelta
 
 from litestar.connection import ASGIConnection
-from litestar.exceptions import NotAuthorizedException, PermissionDeniedException
+from litestar.exceptions import (
+    HTTPException,
+    NotAuthorizedException,
+    PermissionDeniedException,
+)
 from litestar.handlers import BaseRouteHandler
 
+from neozen.core.api_tokens import token_scopes
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
 from neozen.web.auth.permissions import holds_any_role, missing_permission
 from neozen.web.auth.redirects import login_url_with_next
 
-from .helpers import get_config, get_current_user
+from .helpers import API_SUBJECT, get_config, get_current_user
+from .middleware import bearer_token
 
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
@@ -363,13 +369,125 @@ def permissions_required(
     return PermissionsRequiredGuard(*permissions, redirect=redirect)
 
 
+class ApiTokenRefusedError(HTTPException):
+    """A request that `api_token_required` refuses, as RFC 6750 says.
+
+    `NeoZenPlugin` answers it with its status, its ``WWW-Authenticate``
+    header and a JSON body, never a redirect to the login page.
+
+    Attributes:
+        error: RFC 6750's error code; None when no token was sent.
+    """
+
+    def __init__(
+        self,
+        status_code: int,
+        error: str | None,
+        detail: str,
+        *,
+        scopes: tuple[str, ...] = (),
+    ) -> None:
+        challenge = "Bearer"
+        if error is not None:
+            challenge += f' error="{error}"'
+        if scopes:
+            challenge += f', scope="{" ".join(scopes)}"'
+        super().__init__(
+            detail=detail,
+            status_code=status_code,
+            headers={"WWW-Authenticate": challenge},
+        )
+        self.error = error
+
+
+class ApiTokenGuard:
+    """Let in a personal API token with the route's scopes, and only it.
+
+    Nothing else lets a token in: `login_required`, the role, permission
+    and fresh-login guards, and `get_current_user` ignore tokens. So a
+    leaked token opens these routes alone. The route then checks the
+    holder's rights, from `api_token_subject`, as for anyone.
+
+    A token in the query string is refused: URLs end up in logs.
+    """
+
+    __slots__ = ("scopes", "sessions")
+
+    def __init__(self, *scopes: str, sessions: bool = False) -> None:
+        """A guard asking for all of `scopes`.
+
+        Args:
+            *scopes: The application's own names, among the token's.
+            sessions: Let a signed-in session in too, without scopes, for
+                an API that the application's own pages call. Such a route
+                must stay under the application's CSRF check.
+        """
+        self.scopes = scopes
+        self.sessions = sessions
+
+    async def __call__(
+        self,
+        connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+        _: BaseRouteHandler,
+    ) -> None:
+        """Let the request in, or refuse it.
+
+        Raises:
+            ApiTokenRefusedError: 400 for a token in the URL, 401 without a
+                valid token or with one whose subject isn't loaded, 403
+                without the scopes.
+        """
+        if "access_token" in connection.query_params:
+            raise ApiTokenRefusedError(
+                400,
+                "invalid_request",
+                "Send the token in the Authorization header, not the URL",
+            )
+        state = connection.scope["state"]
+        token = state.get("neozen_token")
+        if token is not None:
+            subject = await get_config(connection).get_subject(token.subject_id)
+            if subject is None:
+                raise ApiTokenRefusedError(401, "invalid_token", "Invalid API token")
+            if not set(self.scopes) <= token_scopes(token):
+                raise ApiTokenRefusedError(
+                    403,
+                    "insufficient_scope",
+                    "The API token lacks a scope",
+                    scopes=self.scopes,
+                )
+            state[API_SUBJECT] = subject
+            return
+        if self.sessions and (user := await get_current_user(connection)) is not None:
+            state[API_SUBJECT] = user
+            return
+        if bearer_token(connection.scope) is None:
+            raise ApiTokenRefusedError(401, None, "An API token is required")
+        raise ApiTokenRefusedError(401, "invalid_token", "Invalid API token")
+
+
+def api_token_required(*scopes: str, sessions: bool = False) -> ApiTokenGuard:
+    """A guard letting in a personal API token with all of `scopes`.
+
+    Example:
+        @get("/api/reports", guards=[api_token_required("reports:read")])
+        async def reports(request: Request) -> list[dict]:
+            subject = api_token_subject(request)
+            ...
+    """
+    return ApiTokenGuard(*scopes, sessions=sessions)
+
+
 __all__ = [
+    "ApiTokenGuard",
+    "ApiTokenRefusedError",
     "AuthenticationRequiredError",
     "FreshLoginRequiredGuard",
     "LoginRequiredGuard",
     "PermissionDeniedError",
     "PermissionsRequiredGuard",
     "RolesRequiredGuard",
+    "api_token_required",
     "fresh_login_required",
     "login_required",
     "permissions_required",
