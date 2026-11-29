@@ -15,13 +15,22 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from litestar import Request, Response, get
+from litestar import Request, Response, get, post
 from litestar.di import NamedDependency
+from litestar.params import FromPath
 from sqlalchemy.engine import make_url
 
+from neozen.admin.auth import current_admin, require_power_over
 from neozen.admin.config import SESSION_MAX_AGE, AdminConfig
 from neozen.admin.services import AdminService
-from neozen.admin.web import render_template
+from neozen.admin.web import (
+    ADMIN_ERRORS,
+    commit_audited,
+    describe_error,
+    flash,
+    redirect,
+    render_template,
+)
 from neozen.config import ConfigError
 from neozen.config.loader import find_config_file, load_config
 from neozen.core.email import templates as email_templates_module
@@ -97,10 +106,31 @@ def social_providers(request: Request) -> Response:
     )
 
 
-@get("/settings/api-keys", sync_to_thread=False)
-def api_keys(request: Request) -> Response:
-    """API keys: NeoZen has none; OAuth clients serve programs."""
-    return render_template(request, "settings/api_keys.html", {})
+@get("/settings/api-tokens")
+async def api_tokens(
+    request: Request, service: NamedDependency[AdminService]
+) -> Response:
+    """Every personal API token that still works, with its holder."""
+    return render_template(
+        request, "settings/api_tokens.html", {"tokens": await service.list_api_tokens()}
+    )
+
+
+@post("/settings/api-tokens/{token_id:str}/revoke")
+async def revoke_api_token(
+    request: Request, service: NamedDependency[AdminService], token_id: FromPath[str]
+) -> Response:
+    """Revoke a token, as the admin's doing."""
+    admin = current_admin(request)
+    try:
+        owner = await service.get_api_token_owner(token_id)
+        await require_power_over(service, admin, owner)
+        await service.revoke_api_token(token_id, actor_id=admin.id)
+        await commit_audited(request, service, subject_id=owner)
+        flash(request, "API token revoked.", "success")
+    except ADMIN_ERRORS as e:
+        flash(request, f"Error revoking the token: {describe_error(e)}", "error")
+    return redirect(request, "/settings/api-tokens")
 
 
 @get("/settings/webhooks", sync_to_thread=False)

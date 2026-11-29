@@ -21,7 +21,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Flask, Litestar and Starlette adapters | |
 | SQLAlchemy storage and migrations | |
 | Rate limiting | |
-| Admin console: subjects, roles, groups, sessions, CSV import and export; read-only settings and security policies pages | The settings and policies pages change nothing. They show the console's own configuration and the `neozen.toml` it finds, not settings an application makes in code. No API keys or webhooks. The security dashboard's sign-in counts: see Sketch |
+| Admin console: subjects, roles, groups, sessions, API tokens, CSV import and export; read-only settings and security policies pages | The settings and policies pages change nothing. They show the console's own configuration and the `neozen.toml` it finds, not settings an application makes in code. API tokens are listed and revoked, never issued. No webhooks. The security dashboard's sign-in counts: see Sketch |
 | `neozen serve`: the admin console and health checks | The OpenID Connect provider: see Experimental |
 | i18n (English, French) | |
 

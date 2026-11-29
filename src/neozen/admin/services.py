@@ -30,9 +30,14 @@ from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
 from neozen.core.organizations.exceptions import OrganizationNotFoundError
 from neozen.core.utils import generate_id
-from neozen.storage.sqlalchemy.factories import end_api_tokens, organization_service
+from neozen.storage.sqlalchemy.factories import (
+    api_token_service,
+    end_api_tokens,
+    organization_service,
+)
 from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
+    ApiToken,
     Group,
     GroupMembership,
     GroupRoleAssignment,
@@ -45,6 +50,7 @@ from neozen.storage.sqlalchemy.models import (
 )
 from neozen.storage.sqlalchemy.oauth_models import OAuthClient
 from neozen.storage.sqlalchemy.repositories import (
+    ApiTokenRepository,
     GroupMembershipRepository,
     GroupRepository,
     GroupRoleAssignmentRepository,
@@ -955,6 +961,52 @@ class AdminService:
         """The subject a session belongs to."""
         session = await self.session_repo.get_one_by(token_hash=token_hash)
         return session.subject_id
+
+    # -------------------------------------------------------------------------
+    # API Tokens
+    # -------------------------------------------------------------------------
+
+    async def list_api_tokens(
+        self, subject_id: str | None = None
+    ) -> list[tuple[ApiToken, Subject]]:
+        """The tokens that still work, with their holders, newest first.
+
+        `subject_id`'s, or everybody's.
+        """
+        # ponytail: one page of every token; paginate as sessions do if an
+        # installation issues thousands.
+        tokens = await api_token_service(self.session).list_tokens(subject_id)
+        holders = {
+            s.id: s
+            for s in await self.session.scalars(
+                select(Subject).where(Subject.id.in_({t.subject_id for t in tokens}))
+            )
+        }
+        return [
+            (t, holders[t.subject_id])
+            for t in sorted(tokens, key=lambda t: t.created_at, reverse=True)
+        ]
+
+    async def get_api_token_owner(self, token_id: str) -> str:
+        """The subject a token belongs to.
+
+        Raises:
+            DoesNotExist: No token has this id.
+        """
+        token = await ApiTokenRepository(session=self.session).get_one_by(id=token_id)
+        return token.subject_id
+
+    async def revoke_api_token(self, token_id: str, *, actor_id: str) -> None:
+        """Revoke a token, in the audit log as `actor_id`'s doing."""
+        await api_token_service(self.session).revoke(token_id, actor_id=actor_id)
+
+    async def revoke_all_subject_api_tokens(
+        self, subject_id: str, *, actor_id: str
+    ) -> int:
+        """Revoke every token of a subject's; how many were in force."""
+        return await api_token_service(self.session).revoke_all(
+            subject_id, actor_id=actor_id
+        )
 
     # -------------------------------------------------------------------------
     # Group Management

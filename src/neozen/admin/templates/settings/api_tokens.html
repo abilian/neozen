@@ -1,0 +1,16 @@
+{% extends "layouts/app.html" %}
+{% from "components/breadcrumb.html" import page_header %}
+{% from "settings/_api_tokens.html" import token_table %}
+
+{% block title %}API Tokens - NeoZen Admin{% endblock %}
+
+{% block page_header %}
+{% call page_header("API Tokens", subtitle="The personal tokens that still work, newest first. Programs use them to call an application's API in their holder's name. The console issues none: a person issues their own, from the application or with neozen token issue.", breadcrumbs=[{"label": "Settings", "href": "settings"}, {"label": "API Tokens"}]) %}
+{% endcall %}
+{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    {{ token_table(tokens, csrf_token) }}
+</div>
+{% endblock %}

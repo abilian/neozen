@@ -3,6 +3,7 @@
 {% from "components/button.html" import button %}
 {% from "components/table.html" import badge %}
 {% from "components/modal.html" import confirm_modal with context %}
+{% from "settings/_api_tokens.html" import token_table %}
 
 {% block title %}{{ user.email }} - NeoZen Admin{% endblock %}
 
@@ -54,6 +55,13 @@
             Sessions
             {% if sessions %}
             <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ sessions|length }}</span>
+            {% endif %}
+        </a>
+        <a href="users/{{ user.id }}?tab=api-tokens"
+           class="{% if active_tab == 'api-tokens' %}border-indigo-500 text-indigo-600{% else %}border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700{% endif %} whitespace-nowrap border-b-2 py-4 px-1 text-sm font-medium flex items-center">
+            API Tokens
+            {% if api_tokens %}
+            <span class="ml-2 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-600">{{ api_tokens|length }}</span>
             {% endif %}
         </a>
         <a href="users/{{ user.id }}?tab=roles"
@@ -282,6 +290,24 @@
         <p class="mt-1 text-sm text-gray-500">This user has no active sessions.</p>
     </div>
     {% endif %}
+</div>
+
+{% elif active_tab == 'api-tokens' %}
+<!-- API Tokens Tab -->
+<div class="space-y-6">
+    <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold leading-6 text-gray-900">API Tokens</h3>
+        {% if api_tokens %}
+        <form action="users/{{ user.id }}/revoke-api-tokens" method="POST"
+              data-confirm="Revoke all of this user's API tokens? Programs using them will stop working.">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="rounded-md bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 shadow-sm ring-1 ring-inset ring-red-200 hover:bg-red-100">
+                Revoke All Tokens
+            </button>
+        </form>
+        {% endif %}
+    </div>
+    {{ token_table(api_tokens, csrf_token, show_holder=False) }}
 </div>
 
 {% elif active_tab == 'roles' %}

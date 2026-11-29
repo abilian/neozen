@@ -95,26 +95,22 @@ async def user_detail(
     tab = request.query_params.get("tab", "profile")
     try:
         user = await service.get_subject(user_id)
-        roles = await service.get_subject_roles(user_id)
-        group_roles = await service.get_roles_through_groups(user_id)
-        sessions = await service.get_subject_sessions(user_id, active_only=True)
-        all_roles = await service.list_roles()
-
-        return render_template(
-            request,
-            "users/detail.html",
-            {
-                "user": user,
-                "roles": roles,
-                "group_roles": group_roles,
-                "sessions": sessions,
-                "all_roles": all_roles,
-                "active_tab": tab,
-            },
-        )
     except ADMIN_ERRORS:
         flash(request, f"User not found: {user_id}", "error")
         return redirect(request, "/users")
+    return render_template(
+        request,
+        "users/detail.html",
+        {
+            "user": user,
+            "roles": await service.get_subject_roles(user_id),
+            "group_roles": await service.get_roles_through_groups(user_id),
+            "sessions": await service.get_subject_sessions(user_id, active_only=True),
+            "api_tokens": await service.list_api_tokens(user_id),
+            "all_roles": await service.list_roles(),
+            "active_tab": tab,
+        },
+    )
 
 
 @post("/users/{user_id:str}/activate")
@@ -213,6 +209,22 @@ async def revoke_user_sessions(
     except ADMIN_ERRORS as e:
         flash(request, f"Error revoking sessions: {describe_error(e)}", "error")
     return redirect(request, f"/users/{user_id}?tab=sessions")
+
+
+@post("/users/{user_id:str}/revoke-api-tokens")
+async def revoke_user_api_tokens(
+    request: Request, service: NamedDependency[AdminService], user_id: FromPath[str]
+) -> Response:
+    """Revoke all of a user's API tokens."""
+    admin = current_admin(request)
+    await require_power_over(service, admin, user_id)
+    try:
+        count = await service.revoke_all_subject_api_tokens(user_id, actor_id=admin.id)
+        await commit_audited(request, service)
+        flash(request, f"Revoked {count} API token(s).", "success")
+    except ADMIN_ERRORS as e:
+        flash(request, f"Error revoking API tokens: {describe_error(e)}", "error")
+    return redirect(request, f"/users/{user_id}?tab=api-tokens")
 
 
 @post("/users/{user_id:str}/roles/add")
