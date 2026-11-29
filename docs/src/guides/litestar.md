@@ -161,6 +161,8 @@ async def api_logout(request: Request) -> Response:
 
 Use `login_required(redirect=False)` on API routes, so a missing or expired token gets a 401. A request authenticated by a header can't be forged by another site, so leave the API out of Litestar's CSRF middleware: `CSRFConfig(..., exclude=["/api"])`.
 
+For a script or a tool that calls your API without signing in, a person issues a [personal API token](api-tokens.md) instead: it lasts as long as they choose, and it opens only the routes guarded with `api_token_required`.
+
 ## Login Throttling and Lockout
 
 Two defenses can run together, both on a `RateLimitStore`. Use `SQLAlchemyRateLimitStore` when the app runs in several processes, `InMemoryRateLimitStore` otherwise.

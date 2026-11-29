@@ -25,6 +25,7 @@ Task-oriented guides: each one adds a capability to your app.
 - [Authorization (RBAC)](authorization.md): roles, permissions and policies
 - [Organizations](organizations.md): members, owners, roles in them, invitations
 - [Groups & Invitations](groups.md)
+- [Personal API Tokens](api-tokens.md): let a person's programs call your API in their name
 
 ## Identity Provider
 

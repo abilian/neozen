@@ -33,6 +33,7 @@ Things to know before writing code against NeoZen:
 - [Email OTP](https://neozen.lab.abilian.com/guides/email-otp/): sign-in or step-up with codes sent by email
 - [Organizations](https://neozen.lab.abilian.com/guides/organizations/): members, owners, roles in an organization or on a resource, guests, and invitations to it
 - [Groups & Invitations](https://neozen.lab.abilian.com/guides/groups/): groups and the roles they give their members, groups of an organization, someone in charge of a group, groups kept by a directory or by rules of the application, invitations, and what goes in 0.15
+- [Personal API Tokens](https://neozen.lab.abilian.com/guides/api-tokens/): tokens a person issues for their programs, the routes that take them on Litestar, and what ends them
 - [Admin Console in Your Application](https://neozen.lab.abilian.com/guides/admin-console/): mount the console in your own app
 - [OpenID Connect Provider](https://neozen.lab.abilian.com/guides/oidc/): OAuth 2.1 and OIDC provider (discovery, JWKS, ID tokens, consent, logout, client registration), and embedding it in a host application
 
