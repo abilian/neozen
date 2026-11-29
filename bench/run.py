@@ -158,7 +158,7 @@ async def oauth_code_flow(sessions: async_sessionmaker[AsyncSession]) -> Operati
             OAuthClientRepository(session=session), PasswordHash.recommended()
         )
         client, _ = await client_service.create_client(
-            "Bench", [REDIRECT_URI], client_type="public"
+            "Bench", [REDIRECT_URI], client_type="public", allowed_scopes=["openid"]
         )
         await session.commit()
     verifier = secrets.token_urlsafe(48)
@@ -199,6 +199,8 @@ async def oauth_code_flow(sessions: async_sessionmaker[AsyncSession]) -> Operati
                 access_token_repository=OAuthAccessTokenRepository(session=session),
                 refresh_token_repository=OAuthRefreshTokenRepository(session=session),
                 token_hash_key=SECRET,
+                # No check of the subject's status, as in the 0.9.1 baseline.
+                subject_status=None,
             ),
             clients,
         )
