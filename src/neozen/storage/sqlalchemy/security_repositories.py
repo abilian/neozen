@@ -48,6 +48,7 @@ if typing.TYPE_CHECKING:
         InvitationRepository,
         SubjectRepository,
     )
+    from neozen.storage.sqlalchemy.superadmins import AnySession
 
 
 class LoginAttemptRepository(NeoZenRepository[LoginAttempt]):
@@ -71,7 +72,7 @@ class AuditLogRepository(NeoZenRepository[AuditLog]):
 class SQLAlchemyAuditRecorder:
     """An `AuditRecorder` on `audit_logs`, in the caller's session."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AnySession) -> None:
         self.session = session
 
     async def record(self, entry: AuditLogEntry) -> None:

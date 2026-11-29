@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from neozen.admin.services import AdminService
 from neozen.core.api_tokens import (
     ApiTokenExpiredError,
     ApiTokenNotFoundError,
@@ -20,8 +21,9 @@ from neozen.core.api_tokens import (
     hash_api_token,
     token_scopes,
 )
+from neozen.core.audit import AuditActions
 from neozen.core.organizations import APPLICATION
-from neozen.storage.sqlalchemy import api_token_service
+from neozen.storage.sqlalchemy import ApiTokenServiceFactory, api_token_service
 from neozen.storage.sqlalchemy.models import ApiToken, Subject
 from neozen.storage.sqlalchemy.security_models import AuditLog
 
@@ -260,3 +262,41 @@ async def test_what_issuing_refuses(
 async def test_a_prefix_is_required(session: AsyncSession) -> None:
     with pytest.raises(ValueError, match="prefix"):
         api_token_service(session, prefix="")
+
+
+async def test_deactivating_in_the_console_ends_them(
+    tokens: ApiTokenService[Any], session: AsyncSession
+) -> None:
+    admin = AdminService(session)
+    await tokens.issue("ann", "script", expires_at=None, actor_id="ann")
+    await tokens.issue("bob", "script", expires_at=None, actor_id="bob")
+
+    await admin.update_subject("ann", email="ann@example.org")
+    assert len(await tokens.list_tokens("ann")) == 1  # a new address ends nothing
+    await admin.deactivate_subject("ann")
+    await admin.activate_subject("ann")
+
+    assert await tokens.list_tokens("ann") == []
+    assert len(await tokens.list_tokens("bob")) == 1
+    assert (await _audit(session))[-1] == (AuditActions.API_TOKEN_REVOKE, "ann", None)
+
+
+async def test_the_factory_revokes_them_for_a_reset(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with session_factory() as session:
+        session.add(Subject(id="ann", email="ann@example.com"))
+        await session.flush()
+        await api_token_service(session, prefix=PREFIX).issue(
+            "ann", "script", expires_at=None, actor_id="ann"
+        )
+        await session.commit()
+
+    revoked = await ApiTokenServiceFactory(session_factory, prefix=PREFIX).revoke_all(
+        "ann", actor_id="ann"
+    )
+
+    assert revoked == 1
+    async with session_factory() as session:
+        tokens = api_token_service(session, prefix=PREFIX)
+        assert await tokens.list_tokens("ann") == []

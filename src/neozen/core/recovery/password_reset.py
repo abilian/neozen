@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from anyio import to_thread
 
+from neozen.core.api_tokens.models import ApiTokenRevoker
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.factors.password import subject_is_active
 from neozen.core.factors.password_policy import (
@@ -268,6 +269,7 @@ class PasswordResetService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
+        api_tokens: ApiTokenRevoker | None = None,
         password_validator: PasswordValidator | None = None,
         email_sender: EmailSender | None = None,
         active_attribute: str | None = "is_active",
@@ -281,6 +283,8 @@ class PasswordResetService:
             password_changer: Service to change passwords.
             token_hash_key: Key for hashing tokens.
             sessions: Sessions to revoke once the password is reset.
+            api_tokens: The API tokens to revoke then too, if the host
+                issues any: whoever held the old password may have made one.
             password_validator: The rules a new password must meet,
                 checked before the token is spent. The default policy
                 (`PasswordPolicy()`) when None.
@@ -296,6 +300,7 @@ class PasswordResetService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
+        self.api_tokens = api_tokens
         self.password_validator = password_validator or default_password_validator()
         self.active_attribute = active_attribute
         self.email_sender = email_sender
@@ -448,8 +453,12 @@ class PasswordResetService:
         # Invalidate all other pending tokens for this subject
         await self.token_repository.invalidate_all(token_record.subject_id)
 
-        # Whoever held the old password may hold a session too.
+        # Whoever held the old password may hold a session or a token too.
         await self.sessions.revoke_all_sessions(token_record.subject_id)
+        if self.api_tokens is not None:
+            await self.api_tokens.revoke_all(
+                token_record.subject_id, actor_id=token_record.subject_id
+            )
 
         return PasswordResetResult(
             success=True,

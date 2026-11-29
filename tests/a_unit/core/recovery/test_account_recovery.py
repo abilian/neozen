@@ -16,6 +16,7 @@ from neozen.core.factors.password_policy import (
     PasswordPolicyValidator,
     PasswordPolicyViolation,
 )
+from neozen.core.organizations import Actor
 from neozen.core.recovery import (
     AccountRecoveryConfig,
     AccountRecoveryService,
@@ -183,12 +184,17 @@ class FakePasswordChanger:
 
 @dataclass
 class StubSessions:
-    """Records whose sessions were revoked."""
+    """Records whose sessions, and whose API tokens, were revoked."""
 
     revoked_for: list[str] = field(default_factory=list)
+    tokens_revoked_for: list[str] = field(default_factory=list)
 
     async def revoke_all_sessions(self, subject_id: str) -> int:
         self.revoked_for.append(subject_id)
+        return 1
+
+    async def revoke_all(self, subject_id: str, *, actor_id: Actor) -> int:
+        self.tokens_revoked_for.append(subject_id)
         return 1
 
 
@@ -270,6 +276,7 @@ def recovery_service(
         password_changer=password_changer,
         token_hash_key="test-secret",
         sessions=sessions,
+        api_tokens=sessions,
         password_validator=PasswordPolicyValidator(
             PasswordPolicy(require_uppercase=False, require_digit=False)
         ),
@@ -603,6 +610,7 @@ class TestCompleteRecovery:
         assert result is True
         assert password_changer.passwords.get("user-1") == "new-secure-password"
         assert sessions.revoked_for == ["user-1"]
+        assert sessions.tokens_revoked_for == ["user-1"]
 
     @pytest.mark.anyio
     async def test_a_refused_password_leaves_the_session_open(
@@ -743,6 +751,7 @@ class TestCompleteRecovery:
 
         assert result is False
         assert sessions.revoked_for == []
+        assert sessions.tokens_revoked_for == []
 
     @pytest.mark.anyio
     async def test_complete_recovery_invalid_session(

@@ -30,7 +30,7 @@ from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
 from neozen.core.organizations.exceptions import OrganizationNotFoundError
 from neozen.core.utils import generate_id
-from neozen.storage.sqlalchemy.factories import organization_service
+from neozen.storage.sqlalchemy.factories import end_api_tokens, organization_service
 from neozen.storage.sqlalchemy.functions import utc_date
 from neozen.storage.sqlalchemy.models import (
     Group,
@@ -380,7 +380,7 @@ class AdminService:
         return await self.subject_repo.update_obj(subject, is_active=True)
 
     async def deactivate_subject(self, subject_id: str) -> Subject:
-        """Deactivate a subject and revoke its sessions.
+        """Deactivate a subject and revoke its sessions and tokens.
 
         Args:
             subject_id: The subject ID
@@ -473,7 +473,7 @@ class AdminService:
         is_active: bool | None = None,
         is_verified: bool | None = None,
     ) -> Subject:
-        """Update a subject; deactivating it revokes its sessions.
+        """Update a subject; deactivating it revokes its sessions and tokens.
 
         Args:
             subject_id: The subject ID
@@ -496,8 +496,9 @@ class AdminService:
             updates["username"] = username
         if is_active is not None:
             updates["is_active"] = is_active
-            if not is_active:  # a deactivated subject keeps no session
+            if not is_active:  # a deactivated subject keeps no way in
                 await self.revoke_all_subject_sessions(subject_id)
+                await end_api_tokens(self.session, subject_id)
         if is_verified is not None:
             updates["is_verified"] = is_verified
 

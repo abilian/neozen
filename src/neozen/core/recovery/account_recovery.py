@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
 
+from neozen.core.api_tokens.models import ApiTokenRevoker
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
 from neozen.core.recovery.password_reset import (
     PasswordChanger,
@@ -238,6 +239,7 @@ class AccountRecoveryService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
+        api_tokens: ApiTokenRevoker | None = None,
         password_validator: PasswordValidator | None = None,
         backup_code_checker: BackupCodeChecker | None = None,
         email_sender: EmailSender | None = None,
@@ -245,7 +247,8 @@ class AccountRecoveryService:
         """Initialize account recovery service.
 
         `sessions` revokes the subject's sessions once its password is
-        changed: whoever held the account keeps no way in.
+        changed, and `api_tokens` its API tokens, if the host issues any:
+        whoever held the account keeps no way in.
         `password_validator` holds the new password to the app's rules,
         the default policy (`PasswordPolicy()`) when None.
         """
@@ -256,6 +259,7 @@ class AccountRecoveryService:
         self.password_changer = password_changer
         self.token_hash_key = token_hash_key
         self.sessions = sessions
+        self.api_tokens = api_tokens
         self.password_validator = password_validator or default_password_validator()
         self.backup_code_checker = backup_code_checker
         self.email_sender = email_sender
@@ -561,6 +565,10 @@ class AccountRecoveryService:
                 self.password_validator, session.subject_id, new_password
             )
             await self.sessions.revoke_all_sessions(session.subject_id)
+            if self.api_tokens is not None:
+                await self.api_tokens.revoke_all(
+                    session.subject_id, actor_id=session.subject_id
+                )
 
         return changed
 

@@ -154,7 +154,8 @@ class ApiTokenService[T: ApiTokenModel]:
             last_used_at=None,
             revoked_at=None,
         )
-        await self._record(
+        await _record(
+            self.audit,
             AuditActions.API_TOKEN_ISSUE,
             token,
             actor_id,
@@ -212,36 +213,61 @@ class ApiTokenService[T: ApiTokenModel]:
         except DoesNotExist as e:
             raise ApiTokenNotFoundError from e
         if token.revoked_at is None:
-            await self._revoke(token, actor_id)
+            await _revoke(self.storage, self.audit, token, actor_id)
 
     async def revoke_all(self, subject_id: typing.Any, *, actor_id: Actor) -> int:
         """Revoke every token of a subject's; how many were in force."""
-        tokens = await self.storage.get_many_by(subject_id=subject_id, revoked_at=None)
-        for token in tokens:
-            await self._revoke(token, actor_id)
-        return len(tokens)
-
-    async def _revoke(self, token: T, actor_id: Actor) -> None:
-        await self.storage.update_obj(token, revoked_at=datetime.now(UTC))
-        await self._record(AuditActions.API_TOKEN_REVOKE, token, actor_id)
-
-    async def _record(
-        self, action: str, token: T, actor_id: Actor, **details: typing.Any
-    ) -> None:
-        await self.audit.record(
-            AuditLogEntry(
-                id=generate_id(),
-                timestamp=datetime.now(UTC),
-                event_type=_EVENT,
-                action=action,
-                outcome=AuditOutcome.SUCCESS,
-                subject_id=token.subject_id,
-                actor_id=subject_of(actor_id),
-                resource_type=_EVENT,
-                resource_id=token.id,
-                details=details,
-            )
+        return await revoke_all_api_tokens(
+            self.storage, self.audit, subject_id, actor_id=actor_id
         )
+
+
+async def revoke_all_api_tokens[T: ApiTokenModel](
+    storage: RepositoryProtocol[T],
+    audit: AuditRecorder,
+    subject_id: typing.Any,
+    *,
+    actor_id: Actor,
+) -> int:
+    """Revoke every token of a subject's; how many were in force.
+
+    `ApiTokenService.revoke_all` without the service, which revoking
+    doesn't need the prefix of.
+    """
+    tokens = await storage.get_many_by(subject_id=subject_id, revoked_at=None)
+    for token in tokens:
+        await _revoke(storage, audit, token, actor_id)
+    return len(tokens)
+
+
+async def _revoke[T: ApiTokenModel](
+    storage: RepositoryProtocol[T], audit: AuditRecorder, token: T, actor_id: Actor
+) -> None:
+    await storage.update_obj(token, revoked_at=datetime.now(UTC))
+    await _record(audit, AuditActions.API_TOKEN_REVOKE, token, actor_id)
+
+
+async def _record(
+    audit: AuditRecorder,
+    action: str,
+    token: ApiTokenModel,
+    actor_id: Actor,
+    **details: typing.Any,
+) -> None:
+    await audit.record(
+        AuditLogEntry(
+            id=generate_id(),
+            timestamp=datetime.now(UTC),
+            event_type=_EVENT,
+            action=action,
+            outcome=AuditOutcome.SUCCESS,
+            subject_id=token.subject_id,
+            actor_id=subject_of(actor_id),
+            resource_type=_EVENT,
+            resource_id=token.id,
+            details=details,
+        )
+    )
 
 
 __all__ = [
@@ -253,5 +279,6 @@ __all__ = [
     "ApiTokenService",
     "check_api_token_prefix",
     "hash_api_token",
+    "revoke_all_api_tokens",
     "token_scopes",
 ]

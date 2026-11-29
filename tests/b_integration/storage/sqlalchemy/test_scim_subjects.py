@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.scim.models import User
 from neozen.core.session import SessionRevokedError, SessionService
-from neozen.storage.sqlalchemy import SubjectRepository
+from neozen.storage.sqlalchemy import SubjectRepository, api_token_service
 from neozen.storage.sqlalchemy.repositories import SessionRepository
 from neozen.storage.sqlalchemy.scim import SCIMSubjectAdapter
 
@@ -132,3 +132,47 @@ async def test_a_new_address_is_not_verified(session_factory: Sessions) -> None:
         moved = await SubjectRepository(session=session).get_one_by(id=ann_id)
 
     assert (moved.email, moved.is_verified) == ("ann@elsewhere.example", False)
+
+
+async def _a_token(session_factory: Sessions, ann_id: str) -> None:
+    async with session_factory() as session:
+        await api_token_service(session, prefix="nzt_").issue(
+            ann_id, "script", expires_at=None, actor_id=ann_id
+        )
+        await session.commit()
+
+
+async def _tokens(session_factory: Sessions, ann_id: str) -> int:
+    async with session_factory() as session:
+        return len(await api_token_service(session, prefix="nzt_").list_tokens(ann_id))
+
+
+@pytest.mark.parametrize(
+    ("change", "left"),
+    [
+        pytest.param({"active": False}, 0, id="deactivated"),
+        pytest.param({"password": "another password"}, 1, id="new password"),
+    ],
+)
+async def test_her_tokens_end_when_she_leaves(
+    session_factory: Sessions, change: dict, left: int
+) -> None:
+    """A script she runs outlives a new password; not her leaving."""
+    ann_id, _ = await _signed_in(session_factory)
+    await _a_token(session_factory, ann_id)
+
+    await _update(session_factory, ann_id, **change)
+    await _update(session_factory, ann_id, active=True)
+
+    assert await _tokens(session_factory, ann_id) == left
+
+
+async def test_deleting_her_ends_her_tokens(session_factory: Sessions) -> None:
+    ann_id, _ = await _signed_in(session_factory)
+    await _a_token(session_factory, ann_id)
+
+    async with session_factory() as session:
+        await _adapter(session).delete(ann_id)
+        await session.commit()
+
+    assert await _tokens(session_factory, ann_id) == 0

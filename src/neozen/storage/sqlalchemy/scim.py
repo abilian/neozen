@@ -60,6 +60,7 @@ from neozen.core.scim.models import (
 )
 from neozen.core.utils import ensure_utc, generate_id
 from neozen.storage.base import DoesNotExist
+from neozen.storage.sqlalchemy.factories import end_api_tokens
 from neozen.storage.sqlalchemy.models import Group, GroupMembership, Session, Subject
 from neozen.storage.sqlalchemy.repositories import (
     MAX_IDS,
@@ -141,9 +142,13 @@ class SCIMSubjectAdapter:
                 await self._let_go(subject)
         password = await self._new_password(subject, user)
         # Only a person active before and after keeps them: one reactivated
-        # before 0.13.1 could have kept them from its deactivation.
-        if password or not (active and subject.is_active):
+        # before 0.13.1 could have kept them from its deactivation. A new
+        # password ends the sessions, not the tokens, which scripts hold.
+        left = not (active and subject.is_active)
+        if password or left:
             await self._end_sessions(subject)
+        if left:
+            await end_api_tokens(self.subjects.session, subject.id)
         updated = await self.subjects.update_obj(
             subject,
             email=email,
@@ -157,6 +162,7 @@ class SCIMSubjectAdapter:
         subject = await self._existing(user_id)
         await self._let_go(subject)
         await self._end_sessions(subject)
+        await end_api_tokens(self.subjects.session, subject.id)
         await self.subjects.update_obj(subject, is_active=False)
 
     async def _new_password(self, subject: Subject, user: User) -> dict[str, Any]:

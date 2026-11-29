@@ -5,6 +5,8 @@ from __future__ import annotations
 import typing
 from datetime import datetime
 
+from neozen.core.organizations.models import Actor
+
 
 class ApiTokenModel(typing.Protocol):
     """A person's token, for a program that calls an API in their name.
@@ -52,4 +54,16 @@ class ApiTokenValidator(typing.Protocol):
         ...
 
 
-__all__ = ["ApiTokenModel", "ApiTokenValidator"]
+class ApiTokenRevoker(typing.Protocol):
+    """What a password reset or an account recovery asks of API tokens.
+
+    `ApiTokenService` implements it, and so does
+    `neozen.storage.sqlalchemy.ApiTokenServiceFactory`.
+    """
+
+    async def revoke_all(self, subject_id: typing.Any, *, actor_id: Actor) -> int:
+        """Revoke every token of a subject's; how many were in force."""
+        ...
+
+
+__all__ = ["ApiTokenModel", "ApiTokenRevoker", "ApiTokenValidator"]

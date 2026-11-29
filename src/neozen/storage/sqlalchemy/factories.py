@@ -36,7 +36,11 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.ext.asyncio import async_scoped_session
 
-from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
+from neozen.core.api_tokens.service import (
+    ApiTokenService,
+    check_api_token_prefix,
+    revoke_all_api_tokens,
+)
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
 from neozen.core.authz.models import Role, ScopeType
 from neozen.core.authz.services import (
@@ -46,6 +50,7 @@ from neozen.core.authz.services import (
 )
 from neozen.core.groups.grants import InvitationGrants
 from neozen.core.groups.invitations import InvitationConfig, InvitationService
+from neozen.core.organizations.models import APPLICATION, Actor
 from neozen.core.organizations.service import OrganizationService
 from neozen.core.session.service import (
     DEFAULT_SESSION_LIFETIME,
@@ -325,6 +330,29 @@ class ApiTokenServiceFactory:
             await db_session.commit()
             return token
 
+    async def revoke_all(self, subject_id: Any, *, actor_id: Actor) -> int:
+        """Revoke every token of a subject's, and commit; for a reset."""
+        async with self.session_factory() as db_session:
+            count = await api_token_service(db_session, prefix=self.prefix).revoke_all(
+                subject_id, actor_id=actor_id
+            )
+            await db_session.commit()
+            return count
+
+
+async def end_api_tokens(session: AnySession, subject_id: Any) -> int:
+    """Revoke every token of a subject's that is deactivated.
+
+    The audit rows name no actor: the application ends them. Nothing is
+    committed: the caller commits.
+    """
+    return await revoke_all_api_tokens(
+        ApiTokenRepository(session=session),
+        SQLAlchemyAuditRecorder(session),
+        subject_id,
+        actor_id=APPLICATION,
+    )
+
 
 def role_service(session: AnySession) -> RoleService[Any, Any]:
     """A `RoleService` on the SQLAlchemy repositories, in one session."""
@@ -539,6 +567,7 @@ __all__ = [
     "SessionServiceFactory",
     "api_token_service",
     "create_subject_loader",
+    "end_api_tokens",
     "get_subject_roles",
     "role_service",
 ]

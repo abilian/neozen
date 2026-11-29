@@ -13,6 +13,7 @@ from neozen.core.factors.password_policy import (
     PasswordPolicy,
     PasswordPolicyValidator,
 )
+from neozen.core.organizations import Actor
 from neozen.core.recovery.password_reset import (
     PasswordResetConfig,
     PasswordResetService,
@@ -160,12 +161,17 @@ class MockPasswordChanger:
 
 @dataclass
 class StubSessions:
-    """Records whose sessions were revoked."""
+    """Records whose sessions, and whose API tokens, were revoked."""
 
     revoked_for: list[str] = field(default_factory=list)
+    tokens_revoked_for: list[str] = field(default_factory=list)
 
     async def revoke_all_sessions(self, subject_id: str) -> int:
         self.revoked_for.append(subject_id)
+        return 1
+
+    async def revoke_all(self, subject_id: str, *, actor_id: Actor) -> int:
+        self.tokens_revoked_for.append(subject_id)
         return 1
 
 
@@ -251,6 +257,7 @@ def service(
         password_changer=password_changer,
         token_hash_key="test_secret_key",
         sessions=sessions,
+        api_tokens=sessions,
         password_validator=PasswordPolicyValidator(LENGTH_ONLY),
         email_sender=email_sender,
     )
@@ -472,6 +479,7 @@ class TestPasswordResetService:
         await service.reset_password(token, "new_password123")
 
         assert sessions.revoked_for == ["user1"]
+        assert sessions.tokens_revoked_for == ["user1"]
 
     @pytest.mark.anyio
     async def test_failed_reset_keeps_sessions(
@@ -482,6 +490,7 @@ class TestPasswordResetService:
         await service.reset_password("invalid_token", "new_password")
 
         assert sessions.revoked_for == []
+        assert sessions.tokens_revoked_for == []
 
     @pytest.mark.anyio
     async def test_reset_password_invalid_token(
