@@ -19,6 +19,7 @@ from neozen.core.authz.models import ScopeType
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import GroupRoleAssignment, Session
 from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
+from tests.concurrency import at_once
 from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
@@ -125,6 +126,40 @@ async def test_last_superadmin_rule_counts_who_gets_into_the_console(
 
     assert counted == (console is not None and console.is_superadmin)
     assert counted == (case == "live")
+
+
+@pytest.mark.anyio
+async def test_two_superadmins_deactivating_each_other_leave_one(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """On SQLite both counted two before either wrote: no row locks there."""
+    async with session_factory() as session:
+        service = AdminService(session)
+        await service.ensure_builtin_roles()
+        ids = []
+        for who in ("ann", "bob"):
+            subject = await service.create_subject(email=f"{who}@example.com")
+            await service.assign_role_to_subject(subject.id, SUPERUSER_ROLE)
+            ids.append(subject.id)
+        await session.commit()
+
+    async def deactivate(subject_id: str) -> None:
+        async with session_factory() as session:
+            try:
+                await AdminService(session).deactivate_subject(subject_id)
+            except LastSuperadminError:
+                return
+            await session.commit()
+
+    await at_once(lambda: deactivate(ids[0]), lambda: deactivate(ids[1]))
+
+    async with session_factory() as session:
+        active = [
+            subject.id
+            for subject in await AdminService(session).list_subjects()
+            if subject.is_active
+        ]
+    assert len(active) == 1
 
 
 class TestLastSuperadmin:

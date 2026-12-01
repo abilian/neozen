@@ -7,7 +7,7 @@ import typing
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -194,26 +194,76 @@ class SQLAlchemyRateLimitStore:
             await session.execute(
                 delete(LoginAttempt).where(LoginAttempt.timestamp < now - MAX_IDLE)
             )
+            # A lock that ended goes with the attempts it counted, as in
+            # `InMemoryRateLimitStore`, whose entry expires with its lock:
+            # left, they would lock again at the next failure.
+            ended = (
+                RateLimitLock.key == LoginAttempt.key,
+                RateLimitLock.locked_until < now,
+            )
+            await session.execute(
+                delete(LoginAttempt).where(
+                    exists().where(
+                        *ended, LoginAttempt.timestamp <= RateLimitLock.locked_until
+                    )
+                )
+            )
             await session.execute(
                 delete(RateLimitLock).where(RateLimitLock.locked_until < now)
             )
             await session.commit()
 
-            # Get updated count
             stmt = select(
                 func.count(LoginAttempt.id).label("attempts"),
                 func.min(LoginAttempt.timestamp).label("first_attempt"),
                 func.max(LoginAttempt.timestamp).label("last_attempt"),
             ).where(LoginAttempt.key == key)
-
-            result = await session.execute(stmt)
-            row = result.one()
-
+            row = (await session.execute(stmt)).one()
+            if row.attempts == 0:  # cleared meanwhile (`delete`)
+                return RateLimitEntry()
             return RateLimitEntry(
                 attempts=row.attempts,
                 first_attempt_at=ensure_utc(row.first_attempt),
                 last_attempt_at=ensure_utc(row.last_attempt),
             )
+
+    async def lock(self, key: str, until: datetime) -> bool:
+        """Lock `key` until `until`, unless it is locked already."""
+        async with self._session_factory() as session:
+            # Insert, else take a lock that ended: as `set`, inserting first.
+            session.add(RateLimitLock(key=key, locked_until=until))
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+            else:
+                return True
+            result = await session.execute(
+                update(RateLimitLock)
+                .where(
+                    RateLimitLock.key == key,
+                    RateLimitLock.locked_until <= datetime.now(UTC),
+                )
+                .values(locked_until=until)
+            )
+            await session.commit()
+            return typing.cast("CursorResult[typing.Any]", result).rowcount == 1
+
+    async def forget(self, key: str, before: datetime) -> None:
+        """Forget the attempts made before `before`, and a lock that ended by
+        then; see `RateLimitStore.forget`."""
+        async with self._session_factory() as session:
+            await session.execute(
+                delete(LoginAttempt).where(
+                    LoginAttempt.key == key, LoginAttempt.timestamp < before
+                )
+            )
+            await session.execute(
+                delete(RateLimitLock).where(
+                    RateLimitLock.key == key, RateLimitLock.locked_until <= before
+                )
+            )
+            await session.commit()
 
     async def delete(self, key: str) -> None:
         """Delete rate limit entry."""
@@ -251,12 +301,15 @@ class _SingleUseRepository[Secret: (PasswordResetToken, MagicLinkToken, EmailOTP
             return secret
 
     async def _claim_used(self, secret_id: str, used_at: datetime) -> bool:
-        """Mark it used; False if it already was."""
+        """Mark it used; False if it already was, or has expired since the
+        caller checked (at `used_at`, before its other awaits)."""
         async with self._session_factory() as session:
             secret = await session.get(self._model, secret_id)
-            claimed = secret is not None and await self._repository(
-                session=session
-            ).claim(secret, "used_at", used_at)
+            if secret is None or ensure_utc(secret.expires_at) <= datetime.now(UTC):
+                return False
+            claimed = await self._repository(session=session).claim(
+                secret, "used_at", used_at
+            )
             await session.commit()
             return claimed
 
@@ -298,7 +351,7 @@ class _SingleUseTokenRepository[Token: (PasswordResetToken, MagicLinkToken)](
     """Tokens sent in a link, found again by their hash."""
 
     async def mark_used(self, token_id: str, used_at: datetime) -> bool:
-        """Mark token as used; False if it already was."""
+        """Mark token as used; False if it already was, or expired."""
         return await self._claim_used(token_id, used_at)
 
     async def get_by_hash(self, token_hash: str) -> Token | None:
@@ -347,7 +400,7 @@ class SQLAlchemyEmailOTPCodeRepository(_SingleUseRepository[EmailOTPCode]):
     _repository = EmailOTPCodeRepository
 
     async def mark_used(self, code_id: str, used_at: datetime) -> bool:
-        """Mark code as used; False if it already was."""
+        """Mark code as used; False if it already was, or expired."""
         return await self._claim_used(code_id, used_at)
 
     async def get_latest_pending(

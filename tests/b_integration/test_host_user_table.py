@@ -48,7 +48,7 @@ from neozen.storage.sqlalchemy import SessionServiceFactory, role_service
 from neozen.storage.sqlalchemy.base import Base, create_engine
 from neozen.storage.sqlalchemy.models import Session, Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
-from neozen.storage.sqlalchemy.security_models import RateLimitLock
+from neozen.storage.sqlalchemy.security_models import LoginAttempt, RateLimitLock
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyRateLimitStore,
 )
@@ -271,10 +271,12 @@ async def test_ten_failures_lock_the_account_until_the_lock_ends(
         assert await _login(client, "secret") == 429  # the right one too
 
         async with provider.session_factory() as db:  # 30 minutes later
+            now = datetime.now(UTC)
             await db.execute(
-                update(RateLimitLock).values(
-                    locked_until=datetime.now(UTC) - timedelta(seconds=1)
-                )
+                update(LoginAttempt).values(timestamp=now - timedelta(minutes=31))
+            )
+            await db.execute(
+                update(RateLimitLock).values(locked_until=now - timedelta(seconds=1))
             )
             await db.commit()
         assert await _login(client, "wrong") == 401  # counting starts over

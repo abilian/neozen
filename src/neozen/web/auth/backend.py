@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from neozen.core.session import SessionError, SessionModel
+from neozen.core.session import SessionError, SessionModel, stamp_holds, subject_stamp
 from neozen.core.utils import ensure_utc
 
 if typing.TYPE_CHECKING:
@@ -55,7 +55,12 @@ class SessionServiceProtocol(typing.Protocol):
         *,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        password_stamp: str | None = None,
     ) -> str: ...
+
+    async def stamp_session(self, token_hash: str, password_stamp: str) -> None:
+        """Let a session stand for the password its owner just changed."""
+        ...
 
     async def validate_session(
         self, token: str, *, update_activity: bool = True
@@ -143,12 +148,21 @@ class AuthBackendBase:
         """
         return await self.subject_loader(subject_id)
 
+    async def session_subject(self, session: SessionModel) -> SubjectLike | None:
+        """The session's subject; None if unknown, or if its password changed
+        since the sign-in that opened the session (`stamp_holds`)."""
+        subject = await self.subject_loader(session.subject_id)
+        if subject is None or not stamp_holds(session, subject):
+            return None
+        return subject
+
     async def create_session(
         self,
         subject_id: str,
         *,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        password_stamp: str | None = None,
     ) -> str:
         """Create a new session for a subject.
 
@@ -156,6 +170,7 @@ class AuthBackendBase:
             subject_id: The subject's ID.
             ip_address: Client IP address.
             user_agent: Client user agent.
+            password_stamp: The stamp of the password the sign-in checked.
 
         Returns:
             The session token.
@@ -164,7 +179,24 @@ class AuthBackendBase:
             subject_id=subject_id,
             ip_address=ip_address,
             user_agent=user_agent,
+            password_stamp=password_stamp,
         )
+
+    async def keep_session(self, session: SessionModel) -> int:
+        """After a password change: end the subject's other sessions, and
+        let this one stand for the new password.
+
+        Returns:
+            The number of sessions revoked.
+        """
+        revoked = await self.session_service.revoke_all_sessions(
+            session.subject_id, except_token_hash=session.token_hash
+        )
+        subject = await self.subject_loader(session.subject_id)
+        stamp = None if subject is None else subject_stamp(subject)
+        if stamp is not None:
+            await self.session_service.stamp_session(session.token_hash, stamp)
+        return revoked
 
     async def revoke_session(self, token: str) -> None:
         """Revoke a session by its token.

@@ -70,7 +70,8 @@ await factory.revoke_all_sessions("user_123")
 Besides expiry and sign-out, a subject's sessions end when its credentials or its account change:
 
 - A password reset (`PasswordResetService`) or an account recovery (`AccountRecoveryService`) revokes every session. Both take the session service as `sessions`.
-- A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter.
+- A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter, in the request that changes the password. The current session then stands for the new password.
+- A session signed in through an adapter's `login_user` keeps a digest of the password hash its sign-in checked (`password_stamp`), when the subject has a `hashed_password`. Once the subject's hash differs, the session lets nobody in, even one created after the change revoked the others: a sign-in that checked the old password while the reset ran. A first sign-in after a change of hasher settings stores the hash anew, which ends the subject's other sessions once.
 - The admin console revokes every session when it deactivates a subject or changes its own admin's password.
 - Your own code that changes a password hash or `is_active` calls `revoke_all_sessions(subject_id)` itself.
 
@@ -86,6 +87,7 @@ Besides expiry and sign-out, a subject's sessions end when its credentials or it
 | `expires_at` | datetime | Expiration time |
 | `last_activity_at` | datetime | Last request |
 | `revoked_at` | datetime \| None | Revocation time |
+| `password_stamp` | str \| None | Digest of the password hash the sign-in checked |
 
 ## Expiry
 

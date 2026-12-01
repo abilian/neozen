@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -26,7 +27,10 @@ from neozen.core.organizations import APPLICATION
 from neozen.storage.sqlalchemy import ApiTokenServiceFactory, api_token_service
 from neozen.storage.sqlalchemy.models import ApiToken, Subject
 from neozen.storage.sqlalchemy.oauth_models import OAuthClient, OAuthRefreshToken
+from neozen.storage.sqlalchemy.repositories import ApiTokenRepository
 from neozen.storage.sqlalchemy.security_models import AuditLog
+from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyAuditRecorder
+from tests.concurrency import at_once
 
 pytestmark = pytest.mark.anyio
 
@@ -208,6 +212,44 @@ async def test_revoking_twice_changes_nothing(
     assert [a[0] for a in await _audit(session)].count("api_token_revoke") == 1
     with pytest.raises(ApiTokenNotFoundError):
         await tokens.revoke("nope", actor_id="ann")
+
+
+async def test_revoking_at_once_revokes_once(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Both read it in force, and both revoked it and wrote it in the log."""
+    async with session_factory() as session:
+        session.add(Subject(id="ann", email="ann@example.com"))
+        await session.flush()
+        token, _ = await api_token_service(session).issue(
+            "ann", "one", prefix=PREFIX, expires_at=None, actor_id="ann"
+        )
+        await session.commit()
+    both_read = anyio.Event()
+    reads = 0
+
+    class Held(ApiTokenRepository):
+        async def get_one_by(self, **filters: Any) -> ApiToken:
+            nonlocal reads
+            found = await super().get_one_by(**filters)
+            reads += 1
+            if reads == 2:
+                both_read.set()
+            await both_read.wait()
+            return found
+
+    async def revoke() -> None:
+        async with session_factory() as session:
+            service = ApiTokenService(
+                Held(session=session), audit=SQLAlchemyAuditRecorder(session)
+            )
+            await service.revoke(token.id, actor_id="ann")
+            await session.commit()
+
+    await at_once(revoke, revoke)
+
+    async with session_factory() as session:
+        assert [a[0] for a in await _audit(session)].count("api_token_revoke") == 1
 
 
 @pytest.mark.parametrize(

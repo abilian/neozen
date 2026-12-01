@@ -140,6 +140,17 @@ class SubjectRepositoryProtocol[S: TOTPSubjectModel](typing.Protocol):
         """
         ...
 
+    async def swap(
+        self, obj: S, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` to `value` if it still holds `expected`, decided in
+        the database; whether this call did. `obj` is updated if so.
+
+        Required: an enrollment acts on the subject as it was read, and a
+        concurrent one, or a disable, may have changed it since.
+        """
+        ...
+
 
 # What authenticator apps support (Key Uri Format), by `TOTPConfig` name.
 _DIGESTS = {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA512": hashlib.sha512}
@@ -329,6 +340,12 @@ class TOTPFactor[S: TOTPSubjectModel]:
         """
         if subject.totp_enabled:
             raise TOTPAlreadyEnabledError
+        # Still off in the database: a confirmation that went first would be
+        # left enabled with this new secret, which nobody confirmed.
+        if not await self.subject_repository.swap(
+            subject, "totp_enabled", expected=False, value=False
+        ):
+            raise TOTPAlreadyEnabledError
 
         secret = self._generate_secret()
 
@@ -381,12 +398,21 @@ class TOTPFactor[S: TOTPSubjectModel]:
         if subject.totp_enabled:
             raise TOTPAlreadyEnabledError
 
-        counter = self._accepted_counter(subject.totp_secret, code, None)
+        checked = subject.totp_secret
+        counter = self._accepted_counter(checked, code, None)
 
-        # Enable TOTP
-        updated_subject = await self.subject_repository.update_obj(
+        # Enabled with the secret the code was checked against, and once: a
+        # new enrollment, a disable, or another confirmation may have gone
+        # first since the subject was read.
+        repository = self.subject_repository
+        if not await repository.swap(subject, "totp_secret", checked, checked):
+            raise TOTPError(_NO_ENROLLMENT_PENDING)
+        if not await repository.swap(
+            subject, "totp_enabled", expected=False, value=True
+        ):
+            raise TOTPAlreadyEnabledError
+        updated_subject = await repository.update_obj(
             subject,
-            totp_enabled=True,
             totp_confirmed_at=datetime.now(UTC),
             totp_last_counter=counter,
         )

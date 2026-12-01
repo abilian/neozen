@@ -54,9 +54,12 @@ class SubjectStatusProtocol(typing.Protocol):
 
 async def _revoke_matching[T](
     repository: RepositoryProtocol[T], now: datetime, **filters: typing.Any
-) -> None:
-    for token in await repository.get_many_by(**filters):
+) -> int:
+    """Revoke the tokens matching `filters`; how many there were."""
+    tokens = await repository.get_many_by(**filters)
+    for token in tokens:
         await repository.update_obj(token, revoked_at=now)
+    return len(tokens)
 
 
 @dataclass(frozen=True)
@@ -527,8 +530,40 @@ class OAuthTokenService[
                 new_refresh_token_hash=new_refresh_hash,
                 new_refresh_expires_at=new_refresh_expires_at,
             )
+        else:
+            await self._track_access_token(stored_refresh, result, now)
 
         return result
+
+    async def _track_access_token(
+        self, stored_refresh: ORT, result: AccessTokenResult, now: datetime
+    ) -> None:
+        """Let a refresh token that doesn't rotate stand for the access token
+        it just gave, and revoke the one before: revoking the refresh token
+        then revokes the access token in use (RFC 7009 §2.1).
+
+        Raises:
+            RefreshTokenRevokedError: A concurrent refresh with the same token
+                got there first; the access token this one gave is revoked.
+        """
+        previous = stored_refresh.access_token_hash
+        if not await self.refresh_token_repository.swap(
+            stored_refresh, "access_token_hash", previous, result.access_token_hash
+        ):
+            await _revoke_matching(
+                self.access_token_repository,
+                now,
+                token_hash=result.access_token_hash,
+                revoked_at=None,
+            )
+            raise RefreshTokenRevokedError
+        if previous:
+            await _revoke_matching(
+                self.access_token_repository,
+                now,
+                token_hash=previous,
+                revoked_at=None,
+            )
 
     async def _code_replayed(self, auth_code: OAC) -> typing.NoReturn:
         """Refuse a code used before, revoking what it gave (RFC 6749 §4.1.2).
@@ -540,11 +575,18 @@ class OAuthTokenService[
         raise AuthorizationCodeNotFoundError
 
     async def _revoke_all(self, client_id: str, subject_id: typing.Any) -> None:
-        """Revoke every live access and refresh token of `client_id` for `subject_id`."""
+        """Revoke every live access and refresh token of `client_id` for `subject_id`.
+
+        Refresh tokens first, until a look finds none: a refresh committing
+        meanwhile holds the token it rotates, so revoking that one waits for
+        it, and the next look finds the token it issued. The access tokens
+        after, the one it issued among them.
+        """
         now = datetime.now(UTC)
         live = {"client_id": client_id, "subject_id": subject_id, "revoked_at": None}
+        while await _revoke_matching(self.refresh_token_repository, now, **live):
+            pass
         await _revoke_matching(self.access_token_repository, now, **live)
-        await _revoke_matching(self.refresh_token_repository, now, **live)
 
     async def revoke_access_token(self, token: str, client_id: str) -> bool:
         """Revoke an access token issued to `client_id`.

@@ -34,7 +34,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import async_scoped_session
 
 from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
@@ -209,6 +209,7 @@ class SessionServiceFactory:
         *,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        password_stamp: str | None = None,
     ) -> str:
         """Create a new session for a subject.
 
@@ -216,6 +217,7 @@ class SessionServiceFactory:
             subject_id: The subject ID.
             ip_address: Client IP address.
             user_agent: Client user agent.
+            password_stamp: The stamp of the password the sign-in checked.
 
         Returns:
             The plaintext session token.
@@ -226,9 +228,16 @@ class SessionServiceFactory:
                 subject_id,
                 ip_address=ip_address,
                 user_agent=user_agent,
+                password_stamp=password_stamp,
             )
             await db_session.commit()
             return token
+
+    async def stamp_session(self, token_hash: str, password_stamp: str) -> None:
+        """Let a session stand for a new password (`SessionService`)."""
+        async with self.session_factory() as db_session:
+            await self._service(db_session).stamp_session(token_hash, password_stamp)
+            await db_session.commit()
 
     async def validate_session(
         self,
@@ -354,13 +363,18 @@ async def end_oauth_tokens(session: AnySession, subject_id: Any) -> int:
     """
     now = datetime.now(UTC)
     revoked = 0
-    for model in (OAuthAccessToken, OAuthRefreshToken):
-        result = await session.execute(
-            update(model)
-            .where(model.subject_id == str(subject_id), model.revoked_at.is_(None))
-            .values(revoked_at=now)
-        )
-        revoked += cast("CursorResult[Any]", result).rowcount
+    # Refresh tokens first, until none is left (as `_revoke_all`): an UPDATE
+    # skips the rows inserted after it began, those of a refresh committing
+    # meanwhile, which a new statement sees.
+    for model in (OAuthRefreshToken, OAuthAccessToken):
+        live = (model.subject_id == str(subject_id), model.revoked_at.is_(None))
+        while True:
+            result = await session.execute(
+                update(model).where(*live).values(revoked_at=now)
+            )
+            revoked += cast("CursorResult[Any]", result).rowcount
+            if not await session.scalar(select(exists().where(*live))):
+                break
     return revoked
 
 

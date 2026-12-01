@@ -117,7 +117,11 @@ class PasswordResetTokenRepository(Protocol):
     """Repository protocol for password reset tokens."""
 
     async def create(self, **kwargs: Any) -> PasswordResetToken:
-        """Create a new reset token."""
+        """Create a new reset token.
+
+        With `email`, the address the link goes to: a token that keeps it as
+        an `email` attribute is refused once the subject's address changed.
+        """
         ...
 
     async def get_by_hash(self, token_hash: str) -> PasswordResetToken | None:
@@ -352,32 +356,29 @@ class PasswordResetService:
 
         subject_id = subject.id
 
-        # Check rate limit
         now = datetime.now(UTC)
-        since = now - self.config.rate_limit_window
-        pending_count = await self.token_repository.count_pending(subject_id, since)
-
-        if pending_count >= self.config.max_pending_requests:
-            # Rate limited, but still return success for security
-            return success_result
-
-        # Generate token
         token, token_hash = generate_token_hash_pair(
             self.token_hash_key,
             prefix=self.config.token_prefix,
         )
-
         expires_at = now + self.config.token_lifetime
-
-        # Create token record
-        await self.token_repository.create(
+        record = await self.token_repository.create(
             subject_id=subject_id,
             token_hash=token_hash,
+            email=subject.email,
             created_at=now,
             expires_at=expires_at,
             used_at=None,
             ip_address=ip_address,
         )
+
+        # Counted once stored, so that requests at once count one another.
+        # Refused, it still answers success: nothing tells the limit.
+        since = now - self.config.rate_limit_window
+        pending = await self.token_repository.count_pending(subject_id, since)
+        if pending > self.config.max_pending_requests:
+            await self.token_repository.mark_used(record.id, now)  # never sent
+            return success_result
 
         # To the stored address, not the one typed: a lookup that folds
         # case or Unicode would otherwise send it to a look-alike.
@@ -424,11 +425,16 @@ class PasswordResetService:
         if state is not TokenState.USABLE:
             return _REFUSED_TOKEN[state]
 
-        # An account disabled since the link was sent: refused as an
+        # An account disabled, or whose address changed (the old mailbox may
+        # be someone else's now), since the link was sent: refused as an
         # unknown link, as the request was.
         subject = await self.subject_lookup.get_by_id(token_record.subject_id)
-        if subject is None or not subject_is_active(
-            subject, self.active_attribute, "PasswordResetService"
+        if (
+            subject is None
+            or not subject_is_active(
+                subject, self.active_attribute, "PasswordResetService"
+            )
+            or getattr(token_record, "email", None) not in {None, subject.email}
         ):
             return _UNKNOWN_TOKEN
 

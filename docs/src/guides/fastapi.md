@@ -183,7 +183,7 @@ async def logout_others(request: Request, _user: FreshUser) -> dict[str, int]:
 
 `login_user` sets the cookie on the `Response` FastAPI injects. If a handler returns a response of its own (a `RedirectResponse`), pass that one instead: FastAPI drops the cookies of the injected one.
 
-Signing out revokes the session on the server, so a copied cookie stops working too. `logout_other_sessions` is what to call after a password change.
+Signing out revokes the session on the server, so a copied cookie stops working too. `logout_other_sessions` is what to call after a password change, in the same request: the current session then stands for the new password, as any session ends when the password it was signed in with changes.
 
 The Starlette decorators (`login_required`, `fresh_login_required`, `roles_required`, `permissions_required`) work on FastAPI handlers too, if the handler takes `request: Request`. Dependencies are the better fit in FastAPI: they give the handler the user, and apply to a whole router with `APIRouter(dependencies=[...])`.
 

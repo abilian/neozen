@@ -181,9 +181,12 @@ class RateLimiter:
                 current_attempts=entry.attempts,
             )
 
-        if entry is not None and self._window_expired(entry, now):
-            await self.store.delete(key)
-            entry = None
+        if entry is not None and entry.first_attempt_at is not None:
+            window_end = entry.first_attempt_at + self.config.window
+            if window_end <= now:
+                # A new window, keeping what others counted in it already.
+                await self.store.forget(key, window_end)
+                entry = None
 
         if increment:
             entry = await self.store.increment(key)
@@ -193,12 +196,6 @@ class RateLimiter:
             locked = replace(entry or RateLimitEntry(), locked_until=result.reset_at)
             await self.store.set(key, locked, ttl=self.config.lockout_duration)
         return result
-
-    def _window_expired(self, entry: RateLimitEntry, now: datetime) -> bool:
-        return (
-            entry.first_attempt_at is not None
-            and entry.first_attempt_at + self.config.window <= now
-        )
 
     def _decide(
         self, entry: RateLimitEntry | None, now: datetime, *, counted: bool

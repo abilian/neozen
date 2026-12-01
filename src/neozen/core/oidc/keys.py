@@ -9,6 +9,7 @@ generated via the `cryptography` library.
 from __future__ import annotations
 
 import base64
+import glob
 import hashlib
 import json
 import os
@@ -275,10 +276,13 @@ class FileKeyManager:
     the key's RFC 7638 thumbprint, so it is the same after a restart.
 
     `rotate_key()` moves the active key to `<path>.previous` and writes a
-    new one. The previous key stays in the JWKS (and in `get_key_by_id`)
-    for `retention` after the rotation, which must exceed the lifetime of
-    the tokens it signed. The rotation time is the `.previous` file's
-    mtime, so copying the key files keeps it only with `cp -p`.
+    new one; the key that was there goes to `<path>.previous.<time>`. A
+    retired key stays in the JWKS (and in `get_key_by_id`) for `retention`
+    after its rotation, which must exceed the lifetime of the tokens it
+    signed, however many rotations follow; a rotation deletes those older.
+    The rotation time is the file's mtime, so copying the key files keeps
+    it only with `cp -p`. One rotation at a time: two at once can lose the
+    key the first made.
 
     The constructor reads (or creates) the files synchronously, so a bad
     key file fails at startup rather than at the first token request.
@@ -299,29 +303,38 @@ class FileKeyManager:
             _create_key_file(self.path)
         self._load()
 
+    def _retired_paths(self) -> list[Path]:
+        """The files of the retired keys, the last one first."""
+        pattern = f"{glob.escape(self.previous_path.name)}.[0-9]*"
+        older = sorted(self.path.parent.glob(pattern), reverse=True)
+        return [self.previous_path, *older]
+
     def _load(self) -> None:
         self._loaded_stamp = self.path.stat().st_mtime_ns
         self._active = _load_key_file(
             self.path, is_active=True, forbidden_mode=self._forbidden_mode
         )
-        self._previous: SigningKey | None = None
-        self._rotated_at = 0.0
-        if self.previous_path.exists():
-            self._previous = _load_key_file(
-                self.previous_path,
-                is_active=False,
-                forbidden_mode=self._forbidden_mode,
-            )
-            self._rotated_at = self.previous_path.stat().st_mtime
+        self._retired: list[tuple[float, SigningKey]] = []
+        for path in self._retired_paths():
+            try:
+                rotated_at = path.stat().st_mtime
+                key = _load_key_file(
+                    path, is_active=False, forbidden_mode=self._forbidden_mode
+                )
+            except FileNotFoundError:  # moved or deleted by a rotation
+                continue
+            self._retired.append((rotated_at, key))
 
     def _follow_rotation(self) -> None:
         """Pick up a rotation done by another process."""
         if self.path.stat().st_mtime_ns != self._loaded_stamp:
             self._load()
 
-    def _live_previous(self) -> SigningKey | None:
-        expired = time.time() - self._rotated_at > self.retention.total_seconds()
-        return None if expired else self._previous
+    def _live_keys(self) -> list[SigningKey]:
+        """The active key, then the retired ones still within `retention`."""
+        oldest = time.time() - self.retention.total_seconds()
+        live = [key for rotated_at, key in self._retired if rotated_at >= oldest]
+        return [self._active, *live]
 
     async def get_active_signing_key(self) -> SigningKey:
         self._follow_rotation()
@@ -329,20 +342,25 @@ class FileKeyManager:
 
     async def get_jwks(self) -> JWKS:
         self._follow_rotation()
-        previous = self._live_previous()
-        keys = [self._active] + ([previous] if previous else [])
-        return JWKS(keys=[k.public_jwk for k in keys])
+        return JWKS(keys=[k.public_jwk for k in self._live_keys()])
 
     async def get_key_by_id(self, kid: str) -> SigningKey | None:
         self._follow_rotation()
-        for key in (self._active, self._live_previous()):
-            if key is not None and key.kid == kid:
-                return key
-        return None
+        return next((k for k in self._live_keys() if k.kid == kid), None)
 
     async def rotate_key(self) -> SigningKey:
-        # `path` never goes missing, so another process can read it throughout.
         staging = _staged_key_file(self.path)
+        oldest = time.time() - self.retention.total_seconds()
+        for path in self._retired_paths():
+            try:
+                rotated = path.stat()
+            except FileNotFoundError:
+                continue
+            if rotated.st_mtime < oldest:
+                path.unlink(missing_ok=True)
+            elif path == self.previous_path:  # its tokens may still be live
+                path.replace(path.with_name(f"{path.name}.{rotated.st_mtime_ns}"))
+        # `path` never goes missing, so another process can read it throughout.
         keep = _unique_sibling(self.previous_path)
         os.link(self.path, keep)
         keep.replace(self.previous_path)
@@ -353,7 +371,8 @@ class FileKeyManager:
 
 
 def _unique_sibling(path: Path) -> Path:
-    return path.with_name(f"{path.name}.{secrets.token_hex(8)}")
+    """A temporary name next to `path`, which no retired key's matches."""
+    return path.with_name(f"{path.name}.tmp-{secrets.token_hex(8)}")
 
 
 def _staged_key_file(path: Path) -> Path:

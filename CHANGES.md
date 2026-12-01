@@ -2,6 +2,37 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+Requests that run at the same moment, in every version up to 0.14.0:
+
+- **Revoking all of a subject's OAuth tokens missed a refresh in flight.** Reuse detection, a replayed code, `end_oauth_tokens` (password reset, account recovery, deactivation, SCIM) and `OAuthClientService.revoke_grant` revoked or deleted the access tokens first, then the refresh tokens. A refresh committing meanwhile kept its new tokens: on PostgreSQL its access and refresh tokens, on SQLite its access token. Refresh tokens now go first, until a new look finds none live, then the access tokens.
+- **The SQL rate-limit store lost count when a lock or a window ended.** Each request that had read the ended lock or window deleted the key, and with it the attempts the others had just counted: a burst of 30 wrong TOTP codes right after a lock got 20 or more checked, against a limit of 5, and some requests failed with `AttributeError`. The password lockout and the console's rate limiter did the same. A new window or an ended lock now forgets only what came before it (`RateLimitStore.forget(key, before)`), and the store returns no count rather than failing when a key was cleared meanwhile. The in-memory store wasn't concerned.
+- **A sign-in that checked the old password survived a password reset or change.** It created its session after the change had revoked the others, and kept it. A session signed in through an adapter's `login_user` now keeps a digest of the password hash its sign-in checked (`sessions.password_stamp`, migration `0_15_password_stamps`), and lets nobody in once the subject's hash differs, as the console's sessions already did. `logout_other_sessions` lets the current session stand for the new password; called in another request, or not at all, the current session ends too. A first sign-in after a change of hasher settings stores the hash anew, which ends the subject's other sessions once. Sessions opened before the upgrade, and subjects without a `hashed_password`, aren't checked. `neozen.core.session` has `password_stamp`, `subject_stamp` and `stamp_holds`; `SessionService.create_session` takes `password_stamp=`, and `stamp_session` changes it.
+- **The rehash at sign-in could write the old password back.** A password changed while a sign-in with the old one was being checked was overwritten with the old one, rehashed, on the first sign-in after a change of hasher settings. The password factor now writes over the hash it checked only (`swap`), and the sign-in fails if it changed.
+- **Two superadmins deactivating each other on SQLite left none.** Both counted two before either wrote. `keep_a_superadmin` now begins its transaction first.
+- **Concurrent requests got past the pending limits** of magic links, email codes, password resets and account recoveries: each counted before any had stored its own. An account recovery's limit is also the number of guesses at its 6-digit code. A request now stores, then counts, and withdraws what it stored if over the limit, so requests at once count one another.
+- **A link or code sent to an address the subject has changed since still worked**: a magic link, an email code or a reset link, while the old mailbox may be someone else's. They are refused. Reset links keep their address (`password_reset_tokens.email`, same migration); those sent before the upgrade have none, and aren't checked.
+
+### Fixed
+
+- Two failures reaching the lockout's limit together both locked and notified, and counted two locks, so the next one lasted twice as long. One locks (`RateLimitStore.lock(key, until)`, which locks unless a lock is in force).
+- On the SQL store, one wrong password after a lock ended locked again: any failed sign-in deleted the ended locks, but not the attempts they had counted. An ended lock now goes with its attempts, as in the in-memory store, and as the Litestar guide says.
+- Reactivating a subject in the console brings back none of its sessions or tokens, as over SCIM: a sign-in that checked the account before its deactivation could add a session after it.
+- TOTP enrollment acted on the subject as the request had read it. A new enrollment after a confirmation left TOTP enabled with a secret nobody confirmed; a confirmation after a disable left it enabled without a secret, which locked the account out of TOTP, and two confirmations with one code both succeeded. Each is refused now.
+- `FileKeyManager` kept only the last retired key: a second rotation within `retention` dropped the one before, whose ID tokens and JWT access tokens still had to verify. Each retired key stays for `retention` after its rotation (`<path>.previous`, then `<path>.previous.<time>`), and a rotation deletes those older.
+- A refresh token that doesn't rotate (a confidential client, with `rotate_refresh_tokens=False`) now stands for the last access token it gave, and each refresh revokes the one before: revoking the refresh token revoked only the access token it came with, not those of its refreshes (RFC 7009 §2.1). Two refreshes with one such token at once: one gets `invalid_grant`.
+- A passkey's sign counter only goes up: of two sign-ins checked at once, the lower count could overwrite the higher, which weakens the detection of a cloned authenticator.
+- Revoking an API token twice at once revokes it, and writes it in the audit log, once.
+- A reset link, a magic link or an email code that expires while its use is being checked isn't spent.
+
+### Changed
+
+- Protocols that an application's own storage implements, for the fixes above: a repository's `ClaimingRepositoryProtocol` has `swap(obj, field, expected, value)`, which NeoZen's four backends implement; the TOTP factor's subject repository needs it, and the WebAuthn credential repository needs `advance`. `RateLimitStore` has `lock` and `forget`. The extensions' `SessionServiceProtocol` takes `password_stamp=` in `create_session` and has `stamp_session`. `PasswordResetTokenRepository.create` gets `email=`. `ApiTokenService` takes a `ClaimingRepositoryProtocol`.
+- `password_stamp` moved from `neozen.admin.auth` to `neozen.core.session`; the old name still imports.
+
 ## [0.14.0] - 2026-11-30
 
 ### Added

@@ -1,8 +1,8 @@
 """What every storage backend must do, on the backends themselves.
 
 The services rely on these: revoking "where revoked_at is NULL" must find
-rows, and single-use things rest on `claim` and `delete` being decided in
-the database.
+rows, and single-use things rest on `claim`, `swap` and `delete` being
+decided in the database.
 """
 
 from __future__ import annotations
@@ -196,6 +196,19 @@ async def test_claim_leaves_other_rows_alone(repository: Any) -> None:
     await repository.claim(a, "used_at", USED)
 
     assert [t.id for t in await repository.get_many_by(used_at=None)] == ["b"]
+
+
+@pytest.mark.anyio
+async def test_a_swap_is_decided_by_the_stored_row(repository: Any) -> None:
+    """Another request changed it since this copy was read: it stays."""
+    ticket = await repository.create(id="a", name="old", used_at=None)
+    stale = await repository.get_one_by(id="a")
+
+    assert await repository.swap(ticket, "name", "old", "new")
+    assert ticket.name == "new"
+    assert not await repository.swap(stale, "name", "old", "older")
+
+    assert (await repository.get_one_by(id="a")).name == "new"
 
 
 @pytest.mark.anyio

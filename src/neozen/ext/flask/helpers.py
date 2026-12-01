@@ -10,7 +10,7 @@ from flask.globals import app_ctx
 from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
-from neozen.core.session import SessionError
+from neozen.core.session import SessionError, subject_stamp
 from neozen.core.sync import run_sync
 
 from .extension import _get_neozen
@@ -93,11 +93,13 @@ def login_user(subject: SubjectLike, *, remember: bool = False) -> bool:
             run_sync(state.session_service.revoke_session_by_token(previous))
 
     # Create session token
+    # It ends if the password it was opened with changes.
     token = run_sync(
         state.session_service.create_session(
             subject_id=subject.id,
             ip_address=ip_address,
             user_agent=user_agent,
+            password_stamp=subject_stamp(subject),
         )
     )
 
@@ -172,7 +174,8 @@ def logout_other_sessions() -> int:
     """Revoke every session of the signed-in user but the current one.
 
     Call it after the user changes their password, so a stolen session
-    stops working.
+    stops working: the current one then stands for the new password, as
+    any other ends when the password it was opened with changes.
 
     Returns:
         The number of sessions revoked
@@ -181,13 +184,20 @@ def logout_other_sessions() -> int:
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
-    sessions = _get_neozen()._get_state().session_service
+    neozen = _get_neozen()
+    sessions = neozen._get_state().session_service
     assert sessions is not None  # the current session came from it
-    return run_sync(
+    revoked = run_sync(
         sessions.revoke_all_sessions(
             session.subject_id, except_token_hash=session.token_hash
         )
     )
+    loader = neozen._subject_loader
+    subject = None if loader is None else loader(session.subject_id)
+    stamp = None if subject is None else subject_stamp(subject)
+    if stamp is not None:
+        run_sync(sessions.stamp_session(session.token_hash, stamp))
+    return revoked
 
 
 def confirm_login(*, remember: bool = False) -> None:

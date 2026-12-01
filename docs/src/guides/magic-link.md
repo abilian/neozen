@@ -22,6 +22,7 @@ from neozen.core.email.console import ConsoleEmailSender
 # Email sender (use SMTPEmailSender in production)
 email_sender = ConsoleEmailSender()
 
+
 # Subject lookup adapter
 class SubjectEmailLookup:
     def __init__(self, session_factory):
@@ -41,10 +42,12 @@ class SubjectEmailLookup:
             repo = SubjectRepository(session=s)
             return await repo.exists(id=subject_id)
 
+
 # Token repository (in-memory for dev, SQLAlchemy for production)
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyMagicLinkTokenRepository,
 )
+
 token_repo = SQLAlchemyMagicLinkTokenRepository(session_factory)
 
 # Factor
@@ -111,7 +114,8 @@ if valid:
 
 - Tokens are **single-use** -- marked as used after verification
 - **Short expiry** -- 15 minutes by default
-- **Rate limited** -- max 3 pending tokens per subject
+- **Rate limited** -- max 3 pending tokens per subject, requests sent at once included
+- **Bound to the address** -- a link sent to an address the subject has changed since signs nobody in: the old mailbox may be someone else's now
 - **Hash stored** -- only the HMAC-SHA256 hash is in the database
 - **Anti-enumeration** -- response never reveals whether the email exists
 - **Cascade invalidation** -- using one token invalidates all others

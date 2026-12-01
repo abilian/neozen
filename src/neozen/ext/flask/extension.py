@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from flask import Flask, Response, flash, g, redirect, request, url_for
 
-from neozen.core.session import SessionError
+from neozen.core.session import SessionError, stamp_holds
 from neozen.core.sync import run_sync
 from neozen.web.auth.backend import SessionServiceProtocol, SubjectRolesProtocol
 from neozen.web.auth.redirects import login_url_with_next
@@ -259,9 +259,10 @@ class NeoZen:
             g._neozen_user = None
             return AnonymousUser()
 
-        subject_id = g._neozen_session.subject_id
-
-        subject = self._subject_loader(subject_id)
+        subject = self._subject_loader(g._neozen_session.subject_id)
+        # Nobody, if the password changed since the sign-in.
+        if subject is not None and not stamp_holds(g._neozen_session, subject):
+            subject = None
 
         g._neozen_user = subject
         return subject if subject is not None else AnonymousUser()

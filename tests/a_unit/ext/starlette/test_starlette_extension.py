@@ -54,6 +54,7 @@ class InMemorySessionService:
         *,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        password_stamp: str | None = None,
     ) -> str:
         token = secrets.token_urlsafe(32)
         self.sessions[token] = {"subject_id": subject_id}

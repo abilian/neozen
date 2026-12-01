@@ -132,6 +132,9 @@ class Session(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # A digest of the password hash the sign-in checked (`password_stamp`):
+    # the session ends when it changes. None: opened without one.
+    password_stamp: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     def __repr__(self) -> str:
         return f"<Session token_hash={self.token_hash[:8]}... subject_id={self.subject_id}>"

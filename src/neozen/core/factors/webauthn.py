@@ -94,6 +94,11 @@ class WebAuthnCredentialRepositoryProtocol[Model: WebAuthnCredentialModel](
 
     async def update_obj(self, obj: Model, **data: typing.Any) -> Model: ...
 
+    async def advance(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` to `value` if it is still NULL or lower, decided in
+        the database; whether this call did. `obj` is updated if so."""
+        ...
+
     async def delete(self, obj: Model) -> None: ...
 
 
@@ -512,10 +517,13 @@ class WebAuthnFactor[S: Subject]:
             msg = f"Authentication verification failed: {e}"
             raise WebAuthnAuthenticationError(msg) from e
 
+        # Only up: of two assertions checked at once, the lower count must not
+        # overwrite the higher, or a cloned authenticator could replay it.
+        await self.credential_repository.advance(
+            cred_record, "sign_count", verification.new_sign_count
+        )
         updated_cred = await self.credential_repository.update_obj(
-            cred_record,
-            sign_count=verification.new_sign_count,
-            last_used_at=datetime.now(UTC),
+            cred_record, last_used_at=datetime.now(UTC)
         )
         return cred_record.subject_id, updated_cred
 

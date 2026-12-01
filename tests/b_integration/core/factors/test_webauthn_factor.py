@@ -10,9 +10,11 @@ from __future__ import annotations
 import dataclasses
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
 from neozen.core.factors.webauthn import (
     WebAuthnAuthenticationError,
@@ -606,3 +608,52 @@ class TestPasskeyRoundTrip:
             await webauthn_factor.complete_authentication(
                 authenticator.sign_in(login.challenge), login.challenge
             )
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_that_read_an_older_count_keeps_the_higher(
+    session_factory: async_sessionmaker[AsyncSession], webauthn_config: WebAuthnConfig
+) -> None:
+    """Two sign-ins read count 0; the one with count 2 wrote first, and the
+    one with count 1, checked against the 0 it read, wrote over it."""
+    authenticator = SoftAuthenticator(webauthn_config.rp_id, webauthn_config.origin)
+
+    def factor(session: AsyncSession, credentials: type = WebAuthnCredentialRepository):
+        return WebAuthnFactor(
+            config=webauthn_config,
+            credential_repository=credentials(session=session),
+            challenge_repository=WebAuthnChallengeRepository(session=session),
+        )
+
+    async with session_factory() as session:
+        subject = await SubjectRepository(session=session).create(
+            id="s1", email="s1@example.com", is_active=True
+        )
+        options = await factor(session).begin_registration(subject)
+        await factor(session).complete_registration(
+            subject, "laptop", authenticator.register(options.challenge)
+        )
+        logins = [await factor(session).begin_authentication(subject) for _ in "12"]
+        await session.commit()
+    first, second = (authenticator.sign_in(login.challenge) for login in logins)
+    async with session_factory() as session:
+        await factor(session).complete_authentication(second, logins[1].challenge)
+        await session.commit()
+
+    class ReadBeforeTheOther(WebAuthnCredentialRepository):
+        async def get_one_by(self, **filters: Any) -> Any:
+            credential = await super().get_one_by(**filters)
+            set_committed_value(credential, "sign_count", 0)
+            return credential
+
+    async with session_factory() as session:
+        await factor(session, ReadBeforeTheOther).complete_authentication(
+            first, logins[0].challenge
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        stored = await WebAuthnCredentialRepository(session=session).get_one_by(
+            subject_id="s1"
+        )
+    assert stored.sign_count == 2

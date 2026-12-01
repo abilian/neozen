@@ -7,6 +7,8 @@ import typing
 from litestar import Request, Response
 from litestar.connection import ASGIConnection
 
+from neozen.core.session import subject_stamp
+
 from .middleware import session_token
 
 if typing.TYPE_CHECKING:
@@ -96,9 +98,9 @@ async def get_current_user(
         state["neozen_user"] = None
         return None
 
-    # Load user
+    # Load user: none if the password changed since the sign-in
     config = get_config(request)
-    user = await config.get_subject(session.subject_id)
+    user = await config.session_subject(session)
     state["neozen_user"] = user
     return user
 
@@ -142,11 +144,12 @@ async def login_user(
     if previous:
         await config.revoke_session(previous)
 
-    # Create session
+    # Create session, which ends if the password it was opened with changes
     token = await config.create_session(
         subject_id=subject.id,
         ip_address=ip_address,
         user_agent=user_agent,
+        password_stamp=subject_stamp(subject),
     )
 
     if response is not None:
@@ -200,7 +203,8 @@ async def logout_other_sessions(
     """Revoke every session of the signed-in user but the current one.
 
     Call it after the user changes their password, so a stolen session
-    stops working.
+    stops working: the current one then stands for the new password, as
+    any other ends when the password it was opened with changes.
 
     Args:
         request: A request with a signed-in user
@@ -212,9 +216,7 @@ async def logout_other_sessions(
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
-    return await get_config(request).session_service.revoke_all_sessions(
-        session.subject_id, except_token_hash=session.token_hash
-    )
+    return await get_config(request).keep_session(session)
 
 
 def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bool:

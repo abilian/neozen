@@ -240,7 +240,8 @@ async def _lock(manager: LockoutManager, subject_id: str = "u") -> timedelta:
 
 
 async def _end_lock(store: InMemoryRateLimitStore, subject_id: str = "u") -> None:
-    """The lock's time has passed, and the store still holds the entry.
+    """The lock's time has passed, after its attempts', and the store still
+    holds the entry.
 
     The SQLAlchemy store keeps it: its attempts are rows, kept until
     deleted.
@@ -249,7 +250,13 @@ async def _end_lock(store: InMemoryRateLimitStore, subject_id: str = "u") -> Non
     entry = await store.get(key)
     assert entry is not None
     past = datetime.now(UTC) - timedelta(seconds=1)
-    await store.set(key, replace(entry, locked_until=past))
+    earlier = past - timedelta(minutes=30)
+    await store.set(
+        key,
+        replace(
+            entry, first_attempt_at=earlier, last_attempt_at=earlier, locked_until=past
+        ),
+    )
 
 
 class TestLockoutLifecycle:

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 
 import anyio
 import pytest
 from flask import Flask
 from litestar import Litestar, Request, get, post
 from litestar.testing import AsyncTestClient
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
@@ -27,6 +29,8 @@ from starlette.testclient import TestClient
 
 import neozen.storage.sqlalchemy.schema  # ruff: ignore[unused-import]  side-effect: registers every table
 from neozen.admin.services import AdminService
+from neozen.core.session import password_stamp
+from neozen.core.sync import run_sync
 from neozen.ext import (
     flask as nz_flask,
     litestar as nz_litestar,
@@ -173,6 +177,140 @@ class TestFlask:
         assert client.get("/me").json == {"signed_in": False}
 
 
+class TestPasswordStamp:
+    """A sign-in that checked a password changed since then opens a session
+    that lets nobody in, though it came after the change ended the others."""
+
+    @pytest.mark.anyio
+    async def test_litestar(self, db: async_sessionmaker[AsyncSession]) -> None:
+        await _set_password(db, "new-hash")
+        sessions = SessionServiceFactory(db, "secret")
+
+        @post("/login")
+        async def login(request: Request, checked: str) -> dict[str, str]:
+            subject = Subject(
+                id=SUBJECT_ID, email="alice@example.com", hashed_password=checked
+            )
+            return {"token": await nz_litestar.login_user(request, None, subject)}
+
+        @post("/password", guards=[nz_litestar.login_required(redirect=False)])
+        async def password(request: Request) -> dict[str, int]:
+            await _set_password(db, "newer-hash")
+            return {"revoked": await nz_litestar.logout_other_sessions(request)}
+
+        @get("/me", guards=[nz_litestar.login_required(redirect=False)])
+        async def me() -> None:
+            return None
+
+        config = nz_litestar.NeoZenConfig(
+            session_service=sessions, subject_loader=create_subject_loader(db)
+        )
+        app = Litestar(
+            route_handlers=[login, password, me],
+            plugins=[nz_litestar.NeoZenPlugin(config)],
+        )
+        async with AsyncTestClient(app=app) as client:
+
+            async def sign_in(checked: str) -> dict[str, str]:
+                response = await client.post("/login", params={"checked": checked})
+                return {"Authorization": f"Bearer {response.json()['token']}"}
+
+            stale, fresh = await sign_in("old-hash"), await sign_in("new-hash")
+            assert (await client.get("/me", headers=stale)).status_code == 401
+            assert (await client.get("/me", headers=fresh)).status_code == 200
+            # Its own password change keeps the session that made it.
+            assert (await client.post("/password", headers=fresh)).status_code == 201
+            assert (await client.get("/me", headers=fresh)).status_code == 200
+
+    @pytest.mark.anyio
+    async def test_starlette(self, db: async_sessionmaker[AsyncSession]) -> None:
+        await _set_password(db, "new-hash")
+        sessions = SessionServiceFactory(db, "secret")
+        stale = await sessions.create_session(
+            SUBJECT_ID, password_stamp=password_stamp("old-hash")
+        )
+        fresh = await sessions.create_session(
+            SUBJECT_ID, password_stamp=password_stamp("new-hash")
+        )
+
+        async def password(request: StarletteRequest) -> JSONResponse:
+            await _set_password(db, "newer-hash")
+            revoked = await nz_starlette.logout_other_sessions(request)
+            return JSONResponse({"revoked": revoked})
+
+        async def me(request: StarletteRequest) -> JSONResponse:
+            user = await nz_starlette.get_current_user(request)
+            return JSONResponse({"signed_in": user is not None})
+
+        backend = nz_starlette.NeoZenBackend(
+            session_service=sessions,
+            subject_loader=create_subject_loader(db),
+            cookie_secure=False,
+        )
+        app = Starlette(
+            routes=[Route("/password", password, methods=["POST"]), Route("/me", me)],
+            middleware=[Middleware(nz_starlette.NeoZenMiddleware, backend=backend)],
+        )
+        with TestClient(app) as client:
+            client.cookies.set("neozen_session", stale)
+            assert client.get("/me").json() == {"signed_in": False}
+            client.cookies.set("neozen_session", fresh)
+            assert client.get("/me").json() == {"signed_in": True}
+            client.post("/password")
+            assert client.get("/me").json() == {"signed_in": True}
+
+    def test_flask(self, db: async_sessionmaker[AsyncSession]) -> None:
+        anyio.run(_set_password, db, "new-hash")
+        sessions = SessionServiceFactory(db, "secret")
+        stale = anyio.run(
+            partial(
+                sessions.create_session,
+                SUBJECT_ID,
+                password_stamp=password_stamp("old-hash"),
+            )
+        )
+        fresh = anyio.run(
+            partial(
+                sessions.create_session,
+                SUBJECT_ID,
+                password_stamp=password_stamp("new-hash"),
+            )
+        )
+
+        app = Flask(__name__)
+        app.secret_key = "test-secret"
+        neozen = nz_flask.NeoZen(app, session_service=sessions, cookie_secure=False)
+        neozen.subject_loader(create_subject_loader(db))
+
+        @app.post("/password")
+        @nz_flask.login_required
+        def password() -> dict[str, int]:
+            run_sync(_set_password(db, "newer-hash"))
+            return {"revoked": nz_flask.logout_other_sessions()}
+
+        @app.get("/me")
+        def me() -> dict[str, bool]:
+            return {"signed_in": nz_flask.is_authenticated()}
+
+        client = app.test_client()
+        client.set_cookie("neozen_session", stale)
+        assert client.get("/me").json == {"signed_in": False}
+        client.set_cookie("neozen_session", fresh)
+        assert client.get("/me").json == {"signed_in": True}
+        client.post("/password")
+        assert client.get("/me").json == {"signed_in": True}
+
+
+async def _set_password(db: async_sessionmaker[AsyncSession], hashed: str) -> None:
+    async with db() as session:
+        await session.execute(
+            update(Subject)
+            .where(Subject.id == SUBJECT_ID)
+            .values(hashed_password=hashed)
+        )
+        await session.commit()
+
+
 async def _deactivate(admin: AdminService) -> None:
     await admin.deactivate_subject(SUBJECT_ID)
 
@@ -195,6 +333,24 @@ class TestAdminConsole:
 
         async with db() as session:
             await deactivate(AdminService(session))
+            await session.commit()
+
+        assert await sessions.validate_session(token) is None
+
+    @pytest.mark.anyio
+    async def test_reactivation_brings_no_session_back(
+        self, db: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """A sign-in that checked the account before its deactivation can add
+        its session after the deactivation ended the others."""
+        sessions = SessionServiceFactory(db, "secret")
+        async with db() as session:
+            await AdminService(session).deactivate_subject(SUBJECT_ID)
+            await session.commit()
+        token = await sessions.create_session(SUBJECT_ID)
+
+        async with db() as session:
+            await AdminService(session).activate_subject(SUBJECT_ID)
             await session.commit()
 
         assert await sessions.validate_session(token) is None

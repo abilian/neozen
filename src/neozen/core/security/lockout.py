@@ -6,7 +6,7 @@ Provides account lockout functionality after multiple failed login attempts.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol, runtime_checkable
 
@@ -224,7 +224,8 @@ class LockoutManager:
                     locked_until=entry.locked_until,
                     remaining_lockout=entry.locked_until - now,
                 )
-            await self.store.delete(key)  # the lock ended: count afresh
+            # The lock ended: count afresh, keeping what others counted since.
+            await self.store.forget(key, entry.locked_until)
         entry = await self.store.increment(key)
         return LockoutStatus(is_locked=False, failed_attempts=entry.attempts)
 
@@ -251,13 +252,15 @@ class LockoutManager:
             return LockoutStatus(is_locked=False, failed_attempts=entry.attempts)
 
         # Locks since the last success, kept across locks for progression
-        locks = await self.store.increment(self._make_locks_key(subject_id))
-        lockout_count = locks.attempts
+        locks_key = self._make_locks_key(subject_id)
+        locks = await self.store.get(locks_key)
+        lockout_count = (locks.attempts if locks else 0) + 1
         duration = self._calculate_lockout_duration(lockout_count)
         locked_until = now + duration
-        await self.store.set(
-            key, replace(entry, locked_until=locked_until), ttl=duration
-        )
+        # Of failures reaching the limit together, one locks and notifies.
+        if not await self.store.lock(key, locked_until):
+            return await self.is_locked(subject_id)
+        await self.store.increment(locks_key)
 
         # Fire notifier on the locking transition. Failures here
         # never block the lockout itself.

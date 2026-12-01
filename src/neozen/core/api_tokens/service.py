@@ -16,7 +16,7 @@ from neozen.core.audit.types import (
 )
 from neozen.core.crypto import generate_token
 from neozen.core.organizations.models import Actor, subject_of
-from neozen.core.repository import DoesNotExist, RepositoryProtocol
+from neozen.core.repository import ClaimingRepositoryProtocol, DoesNotExist
 from neozen.core.utils import ensure_utc, generate_id
 
 # `last_used_at` is written once a minute at most: a script calling in a
@@ -98,7 +98,9 @@ class ApiTokenService[T: ApiTokenModel]:
     Issuing and revoking are written to the audit log.
     """
 
-    def __init__(self, storage: RepositoryProtocol[T], *, audit: AuditRecorder) -> None:
+    def __init__(
+        self, storage: ClaimingRepositoryProtocol[T], *, audit: AuditRecorder
+    ) -> None:
         """Tokens kept in `storage`; issuing and revoking recorded in `audit`."""
         self.storage = storage
         self.audit = audit
@@ -217,8 +219,9 @@ class ApiTokenService[T: ApiTokenModel]:
         return len(tokens)
 
     async def _revoke(self, token: T, actor_id: Actor) -> None:
-        await self.storage.update_obj(token, revoked_at=datetime.now(UTC))
-        await self._record(AuditActions.API_TOKEN_REVOKE, token, actor_id)
+        # Of two revoking at once, one revokes, and records it.
+        if await self.storage.claim(token, "revoked_at", datetime.now(UTC)):
+            await self._record(AuditActions.API_TOKEN_REVOKE, token, actor_id)
 
     async def _record(
         self, action: str, token: T, actor_id: Actor, **details: typing.Any

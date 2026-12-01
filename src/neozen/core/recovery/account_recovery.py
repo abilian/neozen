@@ -381,21 +381,19 @@ class AccountRecoveryService:
             subject = await self.subject_lookup.get_by_id(subject.id)
         now = datetime.now(UTC)
         expires_at = now + self.config.session_lifetime
-        if subject is None or await self._too_many_started(subject.id, now):
-            # A session stored nowhere, for an unknown or a limited account,
-            # that reads like a real one.
-            return RecoveryInitiation(
-                session_id=secrets.token_urlsafe(32),
-                method=method,
-                expires_at=expires_at,
-                hint=self._hint(method, identifier.lower()),
-            )
+        # A session nobody can use, for an unknown or a limited account, that
+        # reads like a real one.
+        unusable = RecoveryInitiation(
+            session_id=secrets.token_urlsafe(32),
+            method=method,
+            expires_at=expires_at,
+            hint=self._hint(method, identifier.lower()),
+        )
+        if subject is None:
+            return unusable
 
-        subject_id = subject.id
-
-        # Create recovery session
         session = await self.session_repository.create(
-            subject_id=subject_id,
+            subject_id=subject.id,
             method=method.value,
             created_at=now,
             expires_at=expires_at,
@@ -404,6 +402,14 @@ class AccountRecoveryService:
             completed_at=None,
             ip_address=ip_address,
         )
+        # Counted once stored, so that requests at once count one another:
+        # each session is a guess at a short code.
+        since = now - self.config.rate_limit_window
+        started = await self.session_repository.count_started(subject.id, since)
+        if started > self.config.max_requests:
+            await self.session_repository.claim(session.id, "code_tried_at", now)
+            await self.session_repository.claim(session.id, "completed_at", now)
+            return unusable
 
         email = subject.email
         if method == RecoveryMethod.EMAIL and email and self.email_sender:
@@ -430,11 +436,6 @@ class AccountRecoveryService:
                 return "Enter one of your backup codes"
             case RecoveryMethod.RECOVERY_KEY:
                 return "Enter your recovery key"
-
-    async def _too_many_started(self, subject_id: str, now: datetime) -> bool:
-        since = now - self.config.rate_limit_window
-        started = await self.session_repository.count_started(subject_id, since)
-        return started >= self.config.max_requests
 
     async def verify_recovery(
         self,

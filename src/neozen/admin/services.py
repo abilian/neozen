@@ -375,7 +375,7 @@ class AdminService:
         return await self.subject_repo.get_one_by(id=subject_id)
 
     async def activate_subject(self, subject_id: str) -> Subject:
-        """Activate a subject.
+        """Activate a subject; what it held before stays revoked.
 
         Args:
             subject_id: The subject ID
@@ -383,8 +383,7 @@ class AdminService:
         Returns:
             The updated subject
         """
-        subject = await self.get_subject(subject_id)
-        return await self.subject_repo.update_obj(subject, is_active=True)
+        return await self.update_subject(subject_id, is_active=True)
 
     async def deactivate_subject(self, subject_id: str) -> Subject:
         """Deactivate a subject and revoke its sessions and tokens.
@@ -480,8 +479,8 @@ class AdminService:
         is_active: bool | None = None,
         is_verified: bool | None = None,
     ) -> Subject:
-        """Update a subject; deactivating it revokes its sessions and tokens
-        (API and OAuth).
+        """Update a subject; deactivating or reactivating it revokes its
+        sessions and tokens (API and OAuth).
 
         Args:
             subject_id: The subject ID
@@ -504,7 +503,9 @@ class AdminService:
             updates["username"] = username
         if is_active is not None:
             updates["is_active"] = is_active
-            if not is_active:  # a deactivated subject keeps no way in
+            # A deactivated subject keeps no way in; a reactivated one gets
+            # none back, such as a session made during its deactivation.
+            if not is_active or not subject.is_active:
                 await self.revoke_all_subject_sessions(subject_id)
                 await end_api_tokens(self.session, subject_id)
                 await end_oauth_tokens(self.session, subject_id)

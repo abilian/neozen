@@ -132,6 +132,17 @@ class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], typing.Protoc
         """
         ...
 
+    async def swap(
+        self, obj: Model, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` to `value`, if it still holds `expected` in the
+        database (not NULL): a write that a concurrent one can't undo.
+
+        Returns:
+            Whether this call set it. `obj` is updated if so.
+        """
+        ...
+
 
 __all__ = [
     "ClaimingRepositoryProtocol",

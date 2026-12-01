@@ -71,12 +71,12 @@ async def savepoint(session: _Session) -> AsyncGenerator[None]:
     before a savepoint, which would then be the transaction: releasing it
     commits.
     """
-    await _begin_on_sqlite(session)
+    await begin_on_sqlite(session)
     async with session.begin_nested():
         yield
 
 
-async def _begin_on_sqlite(session: _Session) -> None:
+async def begin_on_sqlite(session: _Session) -> None:
     """Begin a transaction on SQLite, where others then wait to write: with a
     write that changes nothing, as it has no SELECT FOR UPDATE."""
     if session.get_bind(RoleAssignment).dialect.name == "sqlite":
@@ -146,6 +146,27 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
             .execution_options(synchronize_session=False)
         )
         # The row count, not RETURNING: MariaDB has no UPDATE ... RETURNING.
+        result = typing.cast(
+            "CursorResult[typing.Any]", await self.session.execute(statement)
+        )
+        if result.rowcount != 1:
+            return False
+        set_committed_value(obj, field, value)
+        return True
+
+    async def swap(
+        self, obj: Model, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` if it still holds `expected`; see
+        `ClaimingRepositoryProtocol.swap`."""
+        column = getattr(self.model_type, field)
+        statement = (
+            sqlalchemy
+            .update(self.model_type)
+            .where(*self._primary_key_is(obj), column == expected)
+            .values({field: value})
+            .execution_options(synchronize_session=False)
+        )
         result = typing.cast(
             "CursorResult[typing.Any]", await self.session.execute(statement)
         )
@@ -648,7 +669,7 @@ class InvitationGrantRepository(NeoZenRepository[InvitationGrant]):
             InvitationGrant.scope_id == scope.id,
             InvitationGrant.resource_type == scope.resource_type,
         )
-        await _begin_on_sqlite(self.session)
+        await begin_on_sqlite(self.session)
         # In one order, for two of these not to wait for each other.
         locked = await self.session.scalars(
             sqlalchemy

@@ -123,6 +123,7 @@ class SessionService[S: SessionModel]:
         *,
         ip_address: str | None = None,
         user_agent: str | None = None,
+        password_stamp: str | None = None,
     ) -> str:
         """Create a new session for a subject.
 
@@ -130,6 +131,8 @@ class SessionService[S: SessionModel]:
             subject_id: The ID of the subject to create session for.
             ip_address: Client IP address (optional).
             user_agent: Client user agent (optional).
+            password_stamp: The stamp of the password the sign-in checked
+                (`subject_stamp`), kept in the session (optional).
 
         Returns:
             The plaintext session token to send to the client.
@@ -152,7 +155,8 @@ class SessionService[S: SessionModel]:
             self.hash_key, prefix=self.token_prefix
         )
 
-        # Create session record
+        # Without a stamp, a session model without the column takes it.
+        stamp = {} if password_stamp is None else {"password_stamp": password_stamp}
         await self.storage.create(
             token_hash=token_hash,
             subject_id=subject_id,
@@ -162,6 +166,7 @@ class SessionService[S: SessionModel]:
             expires_at=expires_at,
             last_activity_at=now,
             revoked_at=None,
+            **stamp,
         )
 
         return token
@@ -219,6 +224,19 @@ class SessionService[S: SessionModel]:
             await self.storage.update_obj(session, **updates)
 
         return session
+
+    async def stamp_session(self, token_hash: str, password_stamp: str) -> None:
+        """Let a session stand for a new password: its owner's, who just
+        changed it from that session.
+
+        Raises:
+            SessionNotFoundError: If session not found.
+        """
+        try:
+            session = await self.storage.get_one_by(token_hash=token_hash)
+        except DoesNotExist as e:
+            raise SessionNotFoundError from e
+        await self.storage.update_obj(session, password_stamp=password_stamp)
 
     async def revoke_session(self, token_hash: str) -> None:
         """Revoke a specific session.

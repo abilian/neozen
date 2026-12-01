@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio
+import anyio.lowlevel
 import pytest
 
 from neozen.core.factors.password_policy import (
@@ -267,6 +269,29 @@ def service(
         password_validator=PasswordPolicyValidator(LENGTH_ONLY),
         email_sender=email_sender,
     )
+
+
+class SlowTokenRepository(MockTokenRepository):
+    """Its count is a round trip, as a database's is."""
+
+    async def count_pending(self, subject_id: str, since: datetime) -> int:
+        pending = await super().count_pending(subject_id, since)
+        await anyio.lowlevel.checkpoint()
+        return pending
+
+
+@pytest.mark.anyio
+async def test_requests_at_once_keep_the_pending_limit(
+    service: PasswordResetService, email_sender: MockEmailSender
+) -> None:
+    """Each counted before any stored: each sent a link."""
+    service.token_repository = SlowTokenRepository()
+
+    async with anyio.create_task_group() as tasks:
+        for _ in range(10):
+            tasks.start_soon(service.request_reset, "user@example.com")
+
+    assert len(email_sender.sent_emails) <= service.config.max_pending_requests
 
 
 class TestPasswordResetConfig:

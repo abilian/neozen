@@ -435,6 +435,36 @@ class TestInitiateRecovery:
         assert result.expires_at > datetime.now(UTC)
 
 
+class SlowSessionRepository(FakeRecoverySessionRepository):
+    """Its count is a round trip, as a database's is."""
+
+    async def count_started(self, subject_id: str, since: datetime) -> int:
+        started = await super().count_started(subject_id, since)
+        await anyio.lowlevel.checkpoint()
+        return started
+
+
+@pytest.mark.anyio
+async def test_recoveries_started_at_once_keep_the_limit(
+    recovery_service: AccountRecoveryService,
+) -> None:
+    """Each counted before any stored: each got a guess at the short code."""
+    repository = SlowSessionRepository()
+    recovery_service.session_repository = repository
+
+    async def start() -> None:
+        await recovery_service.initiate_recovery(
+            "user@example.com", RecoveryMethod.EMAIL
+        )
+
+    async with anyio.create_task_group() as tasks:
+        for _ in range(20):
+            tasks.start_soon(start)
+
+    open_ = [s for s in repository.sessions.values() if s.code_tried_at is None]
+    assert len(open_) <= recovery_service.config.max_requests
+
+
 @pytest.mark.anyio
 class TestUnknownAccounts:
     """An unknown address must get the answers an account without MFA gets."""
@@ -541,7 +571,8 @@ class TestVerifyRecovery:
                 identifier="totp@example.com", method=RecoveryMethod.BACKUP_CODES
             )
 
-        assert len(session_repository.sessions) == config.max_requests
+        usable = [s for s in session_repository.sessions.values() if not s.completed_at]
+        assert len(usable) == config.max_requests
 
     @pytest.mark.anyio
     async def test_verify_invalid_session(

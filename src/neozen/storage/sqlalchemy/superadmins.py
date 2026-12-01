@@ -15,6 +15,7 @@ from neozen.storage.sqlalchemy.models import (
     RoleAssignment,
     Subject,
 )
+from neozen.storage.sqlalchemy.repositories import begin_on_sqlite
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_scoped_session
@@ -99,7 +100,9 @@ async def keep_a_superadmin(session: AnySession, leaving_subject_id: str) -> Non
     """
     # Two superadmins removing each other at once would both count two;
     # the lock on the role makes the second wait for the first's commit.
-    # (SQLite has no row locks: its writers are serialized anyway.)
+    # SQLite has no row locks: a write begins the transaction there, so that
+    # the second waits before it counts.
+    await begin_on_sqlite(session)
     await session.execute(
         select(Role.id).where(Role.name == SUPERUSER_ROLE).with_for_update()
     )

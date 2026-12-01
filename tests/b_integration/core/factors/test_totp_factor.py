@@ -19,6 +19,7 @@ from neozen.core.factors.totp import (
     InvalidTOTPCodeError,
     TOTPAlreadyEnabledError,
     TOTPConfig,
+    TOTPError,
     TOTPFactor,
     TOTPNotEnabledError,
 )
@@ -479,3 +480,92 @@ class TestRegenerateBackupCodes:
         """Test regenerating when TOTP not enabled raises."""
         with pytest.raises(TOTPNotEnabledError):
             await totp_factor.regenerate_backup_codes(subject)
+
+
+class TestEnrollmentOnASubjectReadEarlier:
+    """Each request acts on the subject as it read it; another may have
+    changed it since."""
+
+    @pytest.fixture
+    async def sessions(
+        self, session_factory: async_sessionmaker[AsyncSession]
+    ) -> async_sessionmaker[AsyncSession]:
+        async with session_factory() as session:
+            session.add(Subject(id="s1", email="s1@example.com"))
+            await session.commit()
+        return session_factory
+
+    @staticmethod
+    def _totp(session: AsyncSession) -> TOTPFactor:
+        return TOTPFactor(
+            config=TOTPConfig(backup_code_count=2),
+            subject_repository=SubjectRepository(session=session),
+            backup_code_repository=BackupCodeRepository(session=session),
+            hasher=PasswordHash((Argon2Hasher(),)),
+        )
+
+    @staticmethod
+    async def _load(session: AsyncSession) -> Subject:
+        return await SubjectRepository(session=session).get_one_by(id="s1")
+
+    async def _begin(self, sessions: async_sessionmaker[AsyncSession]) -> str:
+        async with sessions() as session:
+            subject = await self._load(session)
+            secret = (await self._totp(session).begin_enrollment(subject)).secret
+            await session.commit()
+        return secret
+
+    @pytest.mark.anyio
+    async def test_a_new_enrollment_after_a_confirmation_is_refused(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """It left TOTP enabled with a secret nobody confirmed."""
+        confirmed = await self._begin(sessions)
+        async with sessions() as stale, sessions() as confirming:
+            read_before = await self._load(stale)
+            await self._totp(confirming).confirm_enrollment(
+                await self._load(confirming), pyotp.TOTP(confirmed).now()
+            )
+            await confirming.commit()
+
+            with pytest.raises(TOTPAlreadyEnabledError):
+                await self._totp(stale).begin_enrollment(read_before)
+
+        async with sessions() as session:
+            assert (await self._load(session)).totp_secret == confirmed
+
+    @pytest.mark.anyio
+    async def test_a_confirmation_after_a_disable_is_refused(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """It left TOTP enabled without a secret: no way in, nor to enroll."""
+        secret = await self._begin(sessions)
+        async with sessions() as confirming, sessions() as disabling:
+            read_before = await self._load(confirming)
+            await self._totp(disabling).disable(await self._load(disabling))
+            await disabling.commit()
+
+            with pytest.raises(TOTPError):
+                await self._totp(confirming).confirm_enrollment(
+                    read_before, pyotp.TOTP(secret).now()
+                )
+
+        async with sessions() as session:
+            subject = await self._load(session)
+        assert (subject.totp_enabled, subject.totp_secret) == (False, None)
+
+    @pytest.mark.anyio
+    async def test_one_code_confirms_once(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Both took it; the second replaced the backup codes the first had
+        shown."""
+        secret = await self._begin(sessions)
+        code = pyotp.TOTP(secret).now()
+        async with sessions() as first, sessions() as second:
+            read_first, read_second = await self._load(first), await self._load(second)
+            await self._totp(first).confirm_enrollment(read_first, code)
+            await first.commit()
+
+            with pytest.raises(TOTPAlreadyEnabledError):
+                await self._totp(second).confirm_enrollment(read_second, code)

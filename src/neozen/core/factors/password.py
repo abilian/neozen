@@ -157,12 +157,29 @@ class PasswordFactor[S: PasswordSubjectModel]:
         if not is_valid or not self._is_active(subject):
             raise InvalidCredentialsError
 
-        # Update the password hash if needed
         if updated_hash is not None:
-            subject = await self.subject_storage.update_obj(
+            subject = await self._rehash(subject, updated_hash)
+        return subject
+
+    async def _rehash(self, subject: S, updated_hash: str) -> S:
+        """Store the checked password's hash anew (stronger settings).
+
+        Over the hash checked only, where the storage can say (`swap`): a
+        password changed meanwhile stays, and this sign-in, with the former
+        one, fails.
+
+        Raises:
+            InvalidCredentialsError: The password changed meanwhile.
+        """
+        swap = getattr(self.subject_storage, "swap", None)
+        if swap is None:
+            return await self.subject_storage.update_obj(
                 subject, hashed_password=updated_hash
             )
-
+        if not await swap(
+            subject, "hashed_password", subject.hashed_password, updated_hash
+        ):
+            raise InvalidCredentialsError
         return subject
 
     async def enroll(self, subject: S, payload: dict[str, typing.Any]) -> S:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
@@ -22,6 +21,7 @@ from litestar.types import Empty
 
 from neozen.admin.services import AdminService
 from neozen.core.authz.models import Permission, ScopeType, first_not_held
+from neozen.core.session.stamps import password_stamp
 from neozen.storage import DoesNotExist
 from neozen.storage.sqlalchemy.superadmins import SUPERUSER_ROLE, makes_superadmin
 
@@ -73,11 +73,6 @@ def admin_role_for(role_names: Collection[str], require_role: str) -> AdminRole 
     if require_role in role_names:
         return AdminRole.ADMIN
     return None
-
-
-def password_stamp(hashed_password: str | None) -> str:
-    """A digest of the stored hash; it changes whenever the password does."""
-    return hashlib.sha256((hashed_password or "").encode()).hexdigest()
 
 
 async def admin_for_subject(

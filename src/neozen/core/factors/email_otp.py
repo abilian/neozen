@@ -206,19 +206,10 @@ class EmailOTPFactor:
         if email is None:
             return answer
 
-        # Rate limit
-        since = now - self.config.rate_limit_window
-        pending = await self.code_repository.count_pending(subject_id, since)
-        if pending >= self.config.max_pending_per_subject:
-            _log.info("Email OTP refused for %s: too many pending", subject_id)
-            return answer
-
-        # Generate code
         code = _generate_code(self.config.code_length)
         code_hash = get_token_hash(code, key=self.code_hash_key)
         expires_at = now + self.config.code_lifetime
-
-        await self.code_repository.create(
+        record = await self.code_repository.create(
             subject_id=subject_id,
             code_hash=code_hash,
             email=email,
@@ -227,6 +218,15 @@ class EmailOTPFactor:
             used_at=None,
             attempts=0,
         )
+
+        # Counted once stored, so that requests at once count one another:
+        # each pending code buys `max_attempts` guesses.
+        since = now - self.config.rate_limit_window
+        pending = await self.code_repository.count_pending(subject_id, since)
+        if pending > self.config.max_pending_per_subject:
+            await self.code_repository.mark_used(record.id, now)  # never sent
+            _log.info("Email OTP refused for %s: too many pending", subject_id)
+            return answer
 
         # Send email
         message = email_otp_email(
@@ -276,8 +276,9 @@ class EmailOTPFactor:
         if not hmac.compare_digest(record.code_hash, expected_hash):
             return False
 
-        # An account disabled since the email was sent.
-        if await self.subject_email_lookup.get_email(subject_id) is None:
+        # An account disabled, or whose address changed, since the email was
+        # sent: the old mailbox may be someone else's now.
+        if await self.subject_email_lookup.get_email(subject_id) != record.email:
             return False
 
         # Of two concurrent requests with the right code, one gets through.

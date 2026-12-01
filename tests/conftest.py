@@ -205,6 +205,14 @@ class MockStorage[Model](RepositoryProtocol[Model]):
         setattr(obj, field, value)
         return True
 
+    async def swap(
+        self, obj: Model, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        if getattr(obj, field) != expected:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         if obj not in self._data:
             raise DoesNotExist

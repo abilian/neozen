@@ -57,7 +57,8 @@ if ok:
 
 - Codes are short (6 digits) and short-lived (10 minutes)
 - Hashes (HMAC-SHA256) are stored, not plain codes
-- Rate limited per subject
+- Rate limited per subject, requests sent at once included: each pending code buys `max_attempts` guesses
+- Bound to the address: a code sent to an address the subject has changed since is refused
 - Single-use: marked as used after verification
 - Max attempts: codes are invalidated after too many wrong guesses
 - Constant-time comparison

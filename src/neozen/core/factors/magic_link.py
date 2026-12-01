@@ -231,24 +231,12 @@ class MagicLinkFactor:
         if email is None:
             return answer
 
-        # Check rate limit
-        since = now - self.config.rate_limit_window
-        pending_count = await self.token_repository.count_pending(subject_id, since)
-
-        if pending_count >= self.config.max_pending_per_subject:
-            _log.info("Magic link refused for %s: too many pending", subject_id)
-            return answer
-
-        # Generate token
         token, token_hash = generate_token_hash_pair(
             self.token_hash_key,
             prefix=self.config.token_prefix,
         )
-
         expires_at = now + self.config.token_lifetime
-
-        # Store token hash
-        await self.token_repository.create(
+        record = await self.token_repository.create(
             subject_id=subject_id,
             token_hash=token_hash,
             email=email,
@@ -257,6 +245,14 @@ class MagicLinkFactor:
             used_at=None,
             ip_address=ip_address,
         )
+
+        # Counted once stored, so that requests at once count one another.
+        since = now - self.config.rate_limit_window
+        pending = await self.token_repository.count_pending(subject_id, since)
+        if pending > self.config.max_pending_per_subject:
+            await self.token_repository.mark_used(record.id, now)  # never sent
+            _log.info("Magic link refused for %s: too many pending", subject_id)
+            return answer
 
         # Build magic link URL
         magic_link_url = f"{self.config.link_base_url}?token={token}"
@@ -303,8 +299,9 @@ class MagicLinkFactor:
         if token_state(token_record, now) is not TokenState.USABLE:
             return False
 
-        # An account disabled since the email was sent.
-        if await self.subject_email_lookup.get_email(subject_id) is None:
+        # An account disabled, or whose address changed, since the email was
+        # sent: the old mailbox may be someone else's now.
+        if await self.subject_email_lookup.get_email(subject_id) != token_record.email:
             return False
 
         # Decided in the database: of two concurrent requests, one gets through.

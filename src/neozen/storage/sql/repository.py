@@ -175,6 +175,27 @@ class SQLRepository[Model: DataclassInstance]:
         setattr(obj, field, value)
         return True
 
+    async def swap(
+        self, obj: Model, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` if it still holds `expected`; see
+        `ClaimingRepositoryProtocol.swap`."""
+        [column] = self._columns([field])
+        query = (
+            f"UPDATE {self.table_name} SET {column} = :value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
+            f" WHERE {self.primary_key} = :pk_value AND {column} = :expected"
+            f" RETURNING {self.primary_key}"
+        )
+        params = {
+            "value": value,
+            "expected": expected,
+            "pk_value": getattr(obj, self.primary_key),
+        }
+        if await self.database.fetch_one(query, params) is None:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         """Delete a model instance; DoesNotExist if it was already gone.
 

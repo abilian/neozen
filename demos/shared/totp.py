@@ -35,3 +35,16 @@ class TOTPSubjectRepoAdapter:
         if done:
             setattr(obj, field, value)
         return done
+
+    async def swap(self, obj: Any, field: str, expected: Any, value: Any) -> bool:
+        """Decided in the database: an enrollment acts on the subject as it
+        still is."""
+        async with self._sessions() as session:
+            repo = SubjectRepository(session=session)
+            done = await repo.swap(
+                await repo.get_one_by(id=obj.id), field, expected, value
+            )
+            await session.commit()
+        if done:
+            setattr(obj, field, value)
+        return done

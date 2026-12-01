@@ -134,6 +134,25 @@ class PeeweeRepository[Model: peewee.Model]:
         setattr(obj, field, value)
         return True
 
+    async def swap(
+        self, obj: Model, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` if it still holds `expected`; see
+        `ClaimingRepositoryProtocol.swap`."""
+
+        def _swap() -> int:
+            column = getattr(self.model_type, field)
+            primary_key = self.model_type._meta.primary_key
+            update = self.model_type.update({column: value}).where(
+                primary_key == obj.get_id(), column == expected
+            )
+            return typing.cast("int", update.execute())
+
+        if await self._run_sync(_swap) == 0:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         """Delete a model instance."""
 

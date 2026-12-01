@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import anyio
 import anyio.lowlevel
@@ -90,6 +90,50 @@ class TestInMemoryRateLimitStore:
     async def test_delete_nonexistent(self, store: InMemoryRateLimitStore) -> None:
         """Test deleting a nonexistent key doesn't raise."""
         await store.delete("nonexistent")  # Should not raise
+
+    @pytest.mark.anyio
+    async def test_a_lock_in_force_isnt_taken_again(
+        self, store: InMemoryRateLimitStore
+    ) -> None:
+        until = datetime.now(UTC) + timedelta(minutes=5)
+
+        assert await store.lock("key1", until)
+        assert not await store.lock("key1", until + timedelta(minutes=5))
+        entry = await store.get("key1")
+        assert entry is not None
+        assert entry.locked_until == until
+
+    @pytest.mark.anyio
+    async def test_a_lock_that_ended_is_taken(
+        self, store: InMemoryRateLimitStore
+    ) -> None:
+        now = datetime.now(UTC)
+        await store.set("key1", RateLimitEntry(locked_until=now - timedelta(seconds=1)))
+
+        assert await store.lock("key1", now + timedelta(minutes=5))
+
+    @pytest.mark.anyio
+    async def test_forget_drops_what_came_before(
+        self, store: InMemoryRateLimitStore
+    ) -> None:
+        await store.increment("key1")
+
+        await store.forget("key1", datetime.now(UTC) + timedelta(seconds=1))
+
+        assert await store.get("key1") is None
+
+    @pytest.mark.anyio
+    async def test_forget_keeps_an_attempt_counted_since(
+        self, store: InMemoryRateLimitStore
+    ) -> None:
+        before = datetime.now(UTC) - timedelta(seconds=1)
+        await store.increment("key1")
+
+        await store.forget("key1", before)
+
+        entry = await store.get("key1")
+        assert entry is not None
+        assert entry.attempts == 1
 
 
 class TestRateLimitConfig:

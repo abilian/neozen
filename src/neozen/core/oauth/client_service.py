@@ -81,8 +81,9 @@ class OAuthClientService[OC: OAuthClientModel]:
         self._dependent_repositories = {
             "grant_repository": grant_repository,
             "authorization_code_repository": authorization_code_repository,
-            "access_token_repository": access_token_repository,
+            # Refresh tokens before access tokens: see `_delete_matching`.
             "refresh_token_repository": refresh_token_repository,
+            "access_token_repository": access_token_repository,
         }
         self.client_id_length = client_id_length
         self.client_secret_length = client_secret_length
@@ -469,7 +470,9 @@ async def _delete_matching(
     repositories: list[RepositoryProtocol[Any]], **filters: Any
 ) -> None:
     for repository in repositories:
-        # Loop: a repository may cap `get_many_by`.
+        # Loop: a repository may cap `get_many_by`, and a refresh committing
+        # meanwhile adds a token. Deleting the one it rotates waits for it, so
+        # the access tokens, taken after, include the one it issued.
         # ponytail: one DELETE per row; add a bulk delete to the
         # repository protocol if a client ever holds that many tokens.
         while batch := await repository.get_many_by(**filters):

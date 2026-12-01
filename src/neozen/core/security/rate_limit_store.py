@@ -5,7 +5,7 @@ Provides storage abstraction for rate limiting data.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -38,11 +38,23 @@ class RateLimitStore(Protocol):
         entry: RateLimitEntry,
         ttl: timedelta | None = None,
     ) -> None:
-        """Set rate limit entry with optional TTL."""
+        """Set the entry's lock. When it ends (or after `ttl`), the attempts
+        counted until then go with it."""
+        ...
+
+    async def lock(self, key: str, until: datetime) -> bool:
+        """Lock `key` until `until`, unless it is locked already; whether
+        this call did. Of concurrent calls, one does."""
         ...
 
     async def increment(self, key: str) -> RateLimitEntry:
         """Increment attempt count and return updated entry."""
+        ...
+
+    async def forget(self, key: str, before: datetime) -> None:
+        """Forget the attempts made before `before`, and a lock that ended by
+        then. Unlike `delete`, it keeps what concurrent requests counted
+        since: two requests starting a new window both count."""
         ...
 
     async def delete(self, key: str) -> None:
@@ -79,6 +91,16 @@ class InMemoryRateLimitStore:
         elif key in self._expirations:
             del self._expirations[key]
 
+    async def lock(self, key: str, until: datetime) -> bool:
+        """Lock `key` until `until`, unless it is locked already."""
+        now = datetime.now(UTC)
+        entry = await self.get(key)
+        if entry is not None and entry.locked_until and entry.locked_until > now:
+            return False
+        locked = replace(entry or RateLimitEntry(), locked_until=until)
+        await self.set(key, locked, ttl=until - now)
+        return True
+
     async def increment(self, key: str) -> RateLimitEntry:
         """Increment attempt count and return updated entry."""
         now = datetime.now(UTC)
@@ -102,6 +124,18 @@ class InMemoryRateLimitStore:
         # Keys can be attacker-chosen: nothing stays forever.
         self._expirations.setdefault(key, now + MAX_IDLE)
         return entry
+
+    async def forget(self, key: str, before: datetime) -> None:
+        """Forget the entry if nothing in it is at or after `before`; it
+        keeps no time per attempt, so it can't forget some only."""
+        entry = self._entries.get(key)
+        if entry is None:
+            return
+        last = entry.last_attempt_at
+        if (last is None or last < before) and (
+            entry.locked_until is None or entry.locked_until <= before
+        ):
+            await self.delete(key)
 
     async def delete(self, key: str) -> None:
         """Delete rate limit entry."""

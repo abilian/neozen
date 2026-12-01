@@ -115,6 +115,46 @@ async def test_previous_key_dropped_after_retention(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
+async def test_each_retired_key_stays_for_retention(tmp_path: Path) -> None:
+    """A second rotation used to drop the first key, whose tokens were live."""
+    path = tmp_path / "oidc.pem"
+    manager = FileKeyManager(path, retention=timedelta(hours=1))
+    first = await manager.get_active_signing_key()
+    second = await manager.rotate_key()
+    third = await manager.rotate_key()
+
+    restarted = FileKeyManager(path, retention=timedelta(hours=1))
+    kids = {first.kid, second.kid, third.kid}
+    assert {k.kid for k in (await restarted.get_jwks()).keys} == kids
+    assert await restarted.get_key_by_id(first.kid) is not None
+
+
+def _age_retired_keys(directory: Path, *, hours: int) -> None:
+    then = time.time() - hours * 3600
+    for retired in directory.glob("*.previous*"):
+        os.utime(retired, (then, then))
+
+
+def _names(directory: Path) -> list[str]:
+    return sorted(p.name for p in directory.iterdir())
+
+
+@pytest.mark.anyio
+async def test_a_rotation_deletes_the_keys_past_retention(tmp_path: Path) -> None:
+    path = tmp_path / "oidc.pem"
+    manager = FileKeyManager(path, retention=timedelta(hours=1))
+    await manager.rotate_key()
+    await manager.rotate_key()
+    _age_retired_keys(tmp_path, hours=2)
+
+    last = await manager.rotate_key()
+
+    assert _names(tmp_path) == ["oidc.pem", "oidc.pem.previous"]
+    assert len((await manager.get_jwks()).keys) == 2
+    assert (await manager.get_active_signing_key()).kid == last.kid
+
+
+@pytest.mark.anyio
 async def test_a_rotation_reaches_other_workers(tmp_path: Path) -> None:
     path = tmp_path / "key.pem"
     rotating = FileKeyManager(path)

@@ -178,6 +178,9 @@ class PasswordResetToken(Base):
         nullable=True,
     )
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    # The address the link went to: one changed since resets nothing. None
+    # in links sent before 0.15.
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
     __table_args__ = (
         Index("ix_password_reset_subject_created", "subject_id", "created_at"),

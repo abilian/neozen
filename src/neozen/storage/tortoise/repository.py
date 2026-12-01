@@ -75,6 +75,19 @@ class TortoiseRepository[ModelT: Model]:
         setattr(obj, field, value)
         return True
 
+    async def swap(
+        self, obj: ModelT, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """Set `field` if it still holds `expected`; see
+        `ClaimingRepositoryProtocol.swap`."""
+        updated = await self.model_type.filter(pk=obj.pk, **{field: expected}).update(**{
+            field: value
+        })
+        if not updated:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: ModelT) -> None:
         """Delete a model instance; DoesNotExist if it was already gone."""
         if not await self.model_type.filter(pk=obj.pk).delete():

@@ -122,7 +122,7 @@ async def logout_submit(request: Request) -> Response:
 
 ## Changing a Password
 
-After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays, and stands for the new password; call it in the request that changes the password, or the current session ends too, as any session does when the password it was signed in with changes:
 
 ```python
 from neozen.ext.litestar import logout_other_sessions

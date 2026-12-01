@@ -58,7 +58,7 @@ After enrollment, verify TOTP codes during login:
 valid = await factor.authenticate(user, code="123456")
 ```
 
-A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own implements `advance(obj, field, value)` the same way: set the field only if it is still NULL or lower, in one conditional update, and say whether it did.
+A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own implements `advance(obj, field, value)` the same way: set the field only if it is still NULL or lower, in one conditional update, and say whether it did. It implements `swap(obj, field, expected, value)` too, which sets the field only if it still holds `expected`: enrollment acts on the subject as the request read it, and a confirmation, a new enrollment or a disable may have changed it since.
 
 A stored secret that isn't base32, or is under 112 bits once decoded (NIST SP 800-63B), raises `UnusableTOTPSecretError`, whatever the code. The secrets NeoZen generates are 160 bits; a shorter one can only come from elsewhere, such as a migration from another system. The error is an `InvalidTOTPCodeError`, so a handler of wrong codes refuses it too; catch it first to tell the user to set up TOTP again.
 
