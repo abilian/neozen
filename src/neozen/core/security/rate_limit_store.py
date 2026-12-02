@@ -48,13 +48,16 @@ class RateLimitStore(Protocol):
         ...
 
     async def increment(self, key: str) -> RateLimitEntry:
-        """Increment attempt count and return updated entry."""
+        """Increment attempt count and return updated entry, with the
+        key's lock: it may have been locked since it was read."""
         ...
 
     async def forget(self, key: str, before: datetime) -> None:
         """Forget the attempts made before `before`, and a lock that ended by
         then. Unlike `delete`, it keeps what concurrent requests counted
-        since: two requests starting a new window both count."""
+        since: two requests starting a new window both count. An attempt
+        made before `before` but written after doesn't count either; its
+        `increment` returns a lock ending after the attempt."""
         ...
 
     async def delete(self, key: str) -> None:

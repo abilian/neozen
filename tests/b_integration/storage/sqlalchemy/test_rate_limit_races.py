@@ -7,15 +7,16 @@ together one locks.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 import anyio
 import pyotp
 import pytest
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from neozen.core.factors.totp import (
     InvalidTOTPCodeError,
@@ -23,9 +24,11 @@ from neozen.core.factors.totp import (
     TOTPFactor,
     TOTPLockedError,
 )
+from neozen.core.security import rate_limit
 from neozen.core.security.lockout import LockoutConfig, LockoutManager
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
 from neozen.core.security.rate_limit_store import RateLimitEntry
+from neozen.storage.sqlalchemy import security_repositories
 from neozen.storage.sqlalchemy.security_models import LoginAttempt, RateLimitLock
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyRateLimitStore
 from tests.concurrency import at_once
@@ -228,3 +231,90 @@ async def test_a_burst_in_a_new_window_gets_the_limit(
     await at_once(*[attempt] * 20)
 
     assert allowed <= 2
+
+
+class Clock:
+    """Stands for `datetime` in the limiter and its store: `now` is `at`."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self, tz: tzinfo | None = None) -> datetime:
+        return self.at
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock(datetime.now(UTC))
+    monkeypatch.setattr(rate_limit, "datetime", clock)
+    monkeypatch.setattr(security_repositories, "datetime", clock)
+    return clock
+
+
+async def test_a_request_across_the_end_of_its_window_is_not_one_too_many(
+    async_engine: AsyncEngine, clock: Clock
+) -> None:
+    """A request counted just before its window ended, then read the count
+    once another had started the next window: its attempt forgotten with the
+    others, it was let through, one more than the limit in its window."""
+    pausing: ContextVar[bool] = ContextVar("pausing", default=False)
+    written = anyio.Event()
+    resume = anyio.Event()
+
+    class Session(AsyncSession):
+        async def commit(self) -> None:
+            await super().commit()
+            if pausing.get():
+                pausing.set(False)
+                written.set()
+                await resume.wait()
+
+    sessions = async_sessionmaker(async_engine, class_=Session, expire_on_commit=False)
+    limiter = RateLimiter(
+        RateLimitConfig(max_attempts=2, window=timedelta(minutes=15)),
+        SQLAlchemyRateLimitStore(sessions),
+    )
+    key = "sign_in:sub:eve@example.com"
+    start = clock.at
+    for _ in range(2):
+        assert (await limiter.check(key, increment=True)).allowed
+    clock.at = start + timedelta(minutes=14)
+    late = []
+
+    async def across() -> None:
+        pausing.set(True)  # once its attempt is written
+        late.append(await limiter.check(key, increment=True))
+
+    async def next_window() -> None:
+        await written.wait()
+        clock.at = start + timedelta(minutes=16)
+        assert (await limiter.check(key, increment=True)).allowed
+        resume.set()
+
+    await at_once(across, next_window)
+
+    assert not late[0].allowed
+
+
+async def test_an_attempt_written_after_its_window_was_forgotten_is_not_counted(
+    session_factory: Sessions, clock: Clock
+) -> None:
+    """It used to start the window again, earlier than it began."""
+    store = SQLAlchemyRateLimitStore(session_factory)
+    limiter = RateLimiter(
+        RateLimitConfig(max_attempts=2, window=timedelta(minutes=15)), store
+    )
+    key = "sign_in:sub:fay@example.com"
+    start = clock.at
+    await limiter.check(key, increment=True)
+    clock.at = start + timedelta(minutes=16)
+    await limiter.check(key, increment=True)  # a new window
+    clock.at = start + timedelta(minutes=14)  # a request that read the time then
+    await store.increment(key)
+    clock.at = start + timedelta(minutes=17)
+
+    entry = await store.get(key)
+
+    assert entry is not None
+    assert entry.attempts == 1
+    assert entry.first_attempt_at == start + timedelta(minutes=16)

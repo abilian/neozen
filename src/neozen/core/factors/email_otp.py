@@ -103,6 +103,11 @@ class EmailOTPCodeRepository(Protocol):
         """
         ...
 
+    async def arm(self, code_id: str) -> bool:
+        """Set the code's attempts to 0 if it is still unused, in one
+        statement; whether it was."""
+        ...
+
     async def count_pending(self, subject_id: str, since: datetime) -> int:
         """Count the subject's unused codes created since `since`.
 
@@ -206,26 +211,31 @@ class EmailOTPFactor:
         if email is None:
             return answer
 
+        # Counted once stored, so that requests at once count one another:
+        # each pending code buys `max_attempts` guesses. Stored spent, and
+        # armed once counted: guessed before, until its request withdrew it,
+        # it would buy guesses too.
         code = _generate_code(self.config.code_length)
-        code_hash = get_token_hash(code, key=self.code_hash_key)
-        expires_at = now + self.config.code_lifetime
-        record = await self.code_repository.create(
+        codes = self.code_repository
+        record = await codes.create(
             subject_id=subject_id,
-            code_hash=code_hash,
+            code_hash=get_token_hash(code, key=self.code_hash_key),
             email=email,
             created_at=now,
-            expires_at=expires_at,
+            expires_at=now + self.config.code_lifetime,
             used_at=None,
-            attempts=0,
+            attempts=self.config.max_attempts,
         )
-
-        # Counted once stored, so that requests at once count one another:
-        # each pending code buys `max_attempts` guesses.
         since = now - self.config.rate_limit_window
-        pending = await self.code_repository.count_pending(subject_id, since)
-        if pending > self.config.max_pending_per_subject:
-            await self.code_repository.mark_used(record.id, now)  # never sent
+        if await codes.count_pending(subject_id, since) > (
+            self.config.max_pending_per_subject
+        ):
+            await codes.mark_used(record.id, now)  # never sent
             _log.info("Email OTP refused for %s: too many pending", subject_id)
+            return answer
+        # Not if a sign-in spent the subject's codes meanwhile: it also freed
+        # the places that others counted, which may be sending theirs.
+        if not await codes.arm(record.id):
             return answer
 
         # Send email

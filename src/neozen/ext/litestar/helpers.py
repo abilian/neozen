@@ -198,7 +198,7 @@ async def logout_user(
 
 
 async def logout_other_sessions(
-    request: Request[typing.Any, typing.Any, typing.Any],
+    request: Request[typing.Any, typing.Any, typing.Any], subject: SubjectLike
 ) -> int:
     """Revoke every session of the signed-in user but the current one.
 
@@ -208,6 +208,8 @@ async def logout_other_sessions(
 
     Args:
         request: A request with a signed-in user
+        subject: The signed-in user, with the password hash this request
+            stored (or checked, if it changed none)
 
     Returns:
         The number of sessions revoked
@@ -216,7 +218,7 @@ async def logout_other_sessions(
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
-    return await get_config(request).keep_session(session)
+    return await get_config(request).keep_session(session, subject)
 
 
 def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bool:

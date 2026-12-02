@@ -547,16 +547,17 @@ class OAuthTokenService[
                 got there first; the access token this one gave is revoked.
         """
         previous = stored_refresh.access_token_hash
-        if not await self.refresh_token_repository.swap(
+        refresh_tokens = self.refresh_token_repository
+        # A revocation since the token was read leaves `access_token_hash` as
+        # it was: hence the second check, which sees it once the swap has
+        # it (the swap holds the row: a revocation still running waits).
+        tracked = await refresh_tokens.swap(
             stored_refresh, "access_token_hash", previous, result.access_token_hash
-        ):
-            await _revoke_matching(
-                self.access_token_repository,
-                now,
-                token_hash=result.access_token_hash,
-                revoked_at=None,
-            )
-            raise RefreshTokenRevokedError
+        ) and await refresh_tokens.exists(
+            token_hash=stored_refresh.token_hash, revoked_at=None
+        )
+        # The one before goes either way: replaced, or its refresh token
+        # revoked by a revocation that may have read the new one already.
         if previous:
             await _revoke_matching(
                 self.access_token_repository,
@@ -564,6 +565,14 @@ class OAuthTokenService[
                 token_hash=previous,
                 revoked_at=None,
             )
+        if not tracked:
+            await _revoke_matching(
+                self.access_token_repository,
+                now,
+                token_hash=result.access_token_hash,
+                revoked_at=None,
+            )
+            raise RefreshTokenRevokedError
 
     async def _code_replayed(self, auth_code: OAC) -> typing.NoReturn:
         """Refuse a code used before, revoking what it gave (RFC 6749 §4.1.2).

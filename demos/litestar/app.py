@@ -232,6 +232,13 @@ class InMemoryEmailOTPCodeRepository:
         code.used_at = used_at
         return True
 
+    async def arm(self, code_id: str) -> bool:
+        code = self._codes.get(code_id)
+        if code is None or code.used_at is not None:
+            return False
+        code.attempts = 0
+        return True
+
     async def increment_attempts(self, code_id: str) -> int:
         if code_id not in self._codes:
             return 0

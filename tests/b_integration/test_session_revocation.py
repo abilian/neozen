@@ -40,6 +40,7 @@ from neozen.storage.sqlalchemy import SessionServiceFactory, create_subject_load
 from neozen.storage.sqlalchemy.base import Base, create_engine
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.storage.sqlalchemy.repositories import SubjectRepository
+from neozen.web.auth.backend import AuthBackendBase
 
 SUBJECT_ID = "subject-1"
 
@@ -92,7 +93,10 @@ class TestLitestar:
 
         @post("/password", guards=[nz_litestar.login_required(redirect=False)])
         async def password(request: Request) -> dict[str, int]:
-            return {"revoked": await nz_litestar.logout_other_sessions(request)}
+            revoked = await nz_litestar.logout_other_sessions(
+                request, _User(SUBJECT_ID)
+            )
+            return {"revoked": revoked}
 
         @get("/me", guards=[nz_litestar.login_required(redirect=False)])
         async def me() -> None:
@@ -125,7 +129,9 @@ class TestStarlette:
         other = await sessions.create_session(SUBJECT_ID)
 
         async def password(request: StarletteRequest) -> JSONResponse:
-            revoked = await nz_starlette.logout_other_sessions(request)
+            revoked = await nz_starlette.logout_other_sessions(
+                request, _User(SUBJECT_ID)
+            )
             return JSONResponse({"revoked": revoked})
 
         async def me(request: StarletteRequest) -> JSONResponse:
@@ -163,7 +169,7 @@ class TestFlask:
         @app.post("/password")
         @nz_flask.login_required
         def password() -> dict[str, int]:
-            return {"revoked": nz_flask.logout_other_sessions()}
+            return {"revoked": nz_flask.logout_other_sessions(_User(SUBJECT_ID))}
 
         @app.get("/me")
         def me() -> dict[str, bool]:
@@ -196,7 +202,8 @@ class TestPasswordStamp:
         @post("/password", guards=[nz_litestar.login_required(redirect=False)])
         async def password(request: Request) -> dict[str, int]:
             await _set_password(db, "newer-hash")
-            return {"revoked": await nz_litestar.logout_other_sessions(request)}
+            revoked = await nz_litestar.logout_other_sessions(request, _newer())
+            return {"revoked": revoked}
 
         @get("/me", guards=[nz_litestar.login_required(redirect=False)])
         async def me() -> None:
@@ -235,7 +242,7 @@ class TestPasswordStamp:
 
         async def password(request: StarletteRequest) -> JSONResponse:
             await _set_password(db, "newer-hash")
-            revoked = await nz_starlette.logout_other_sessions(request)
+            revoked = await nz_starlette.logout_other_sessions(request, _newer())
             return JSONResponse({"revoked": revoked})
 
         async def me(request: StarletteRequest) -> JSONResponse:
@@ -286,7 +293,7 @@ class TestPasswordStamp:
         @nz_flask.login_required
         def password() -> dict[str, int]:
             run_sync(_set_password(db, "newer-hash"))
-            return {"revoked": nz_flask.logout_other_sessions()}
+            return {"revoked": nz_flask.logout_other_sessions(_newer())}
 
         @app.get("/me")
         def me() -> dict[str, bool]:
@@ -299,6 +306,13 @@ class TestPasswordStamp:
         assert client.get("/me").json == {"signed_in": True}
         client.post("/password")
         assert client.get("/me").json == {"signed_in": True}
+
+
+def _newer() -> Subject:
+    """The subject as the password change left it."""
+    return Subject(
+        id=SUBJECT_ID, email="alice@example.com", hashed_password="newer-hash"
+    )
 
 
 async def _set_password(db: async_sessionmaker[AsyncSession], hashed: str) -> None:
@@ -318,6 +332,77 @@ async def _deactivate(admin: AdminService) -> None:
 async def _update_inactive(admin: AdminService) -> None:
     """The way a CSV import deactivates."""
     await admin.update_subject(SUBJECT_ID, is_active=False)
+
+
+class TestKeepSession:
+    """`logout_other_sessions` stamps the session with the subject it is
+    given, never with the hash stored when it runs."""
+
+    @staticmethod
+    async def _signed_in(
+        db: async_sessionmaker[AsyncSession], hashed: str
+    ) -> tuple[AuthBackendBase, SessionServiceFactory, str]:
+        await _set_password(db, hashed)
+        sessions = SessionServiceFactory(db, "secret")
+        backend = AuthBackendBase(
+            session_service=sessions, subject_loader=create_subject_loader(db)
+        )
+        token = await sessions.create_session(
+            SUBJECT_ID, password_stamp=password_stamp(hashed)
+        )
+        return backend, sessions, token
+
+    @staticmethod
+    async def _usable(
+        backend: AuthBackendBase, sessions: SessionServiceFactory, token: str
+    ) -> bool:
+        session = await sessions.validate_session(token)
+        return (
+            session is not None and await backend.session_subject(session) is not None
+        )
+
+    @pytest.mark.anyio
+    async def test_a_stolen_session_doesnt_take_the_new_password(
+        self, db: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Its request read the subject before the owner's change committed."""
+        backend, sessions, stolen = await self._signed_in(db, "old-hash")
+        session = await sessions.validate_session(stolen)
+        assert session is not None
+        subject = await backend.session_subject(session)  # the request's guard
+        assert subject is not None
+
+        await _set_password(db, "new-hash")  # the owner's change
+        await backend.keep_session(session, subject)
+
+        assert not await self._usable(backend, sessions, stolen)
+
+    @pytest.mark.anyio
+    async def test_the_changer_keeps_its_session_before_committing(
+        self, db: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """The new hash is not stored yet when the session is stamped."""
+        backend, sessions, mine = await self._signed_in(db, "old-hash")
+        session = await sessions.validate_session(mine)
+        assert session is not None
+
+        changed = Subject(
+            id=SUBJECT_ID, email="alice@example.com", hashed_password="new-hash"
+        )
+        await backend.keep_session(session, changed)
+        await _set_password(db, "new-hash")  # the request commits
+
+        assert await self._usable(backend, sessions, mine)
+
+    @pytest.mark.anyio
+    async def test_another_subject_is_refused(
+        self, db: async_sessionmaker[AsyncSession]
+    ) -> None:
+        backend, sessions, mine = await self._signed_in(db, "old-hash")
+        session = await sessions.validate_session(mine)
+        assert session is not None
+        with pytest.raises(ValueError, match="own subject"):
+            await backend.keep_session(session, _User("someone-else"))
 
 
 class TestAdminConsole:

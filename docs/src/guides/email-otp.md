@@ -26,7 +26,7 @@ factor = EmailOTPFactor(
 )
 ```
 
-`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
+`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses, and its `arm` must reset the attempts of a code only if it is still unused, in one statement: a code is stored spent, and armed once its request is within the limit. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
 
 ## Flow
 

@@ -567,5 +567,83 @@ class TestEnrollmentOnASubjectReadEarlier:
             await self._totp(first).confirm_enrollment(read_first, code)
             await first.commit()
 
-            with pytest.raises(TOTPAlreadyEnabledError):
+            with pytest.raises(InvalidTOTPCodeError):
                 await self._totp(second).confirm_enrollment(read_second, code)
+
+    @pytest.mark.anyio
+    async def test_a_disable_that_read_before_a_confirmation_disables(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """It cleared the secret only, and left TOTP enabled without one."""
+        secret = await self._begin(sessions)
+        async with sessions() as disabling, sessions() as confirming:
+            read_before = await self._load(disabling)
+            await self._totp(confirming).confirm_enrollment(
+                await self._load(confirming), pyotp.TOTP(secret).now()
+            )
+            await confirming.commit()
+
+            await self._totp(disabling).disable(read_before)
+            await disabling.commit()
+
+        async with sessions() as session:
+            subject = await self._load(session)
+        assert (subject.totp_enabled, subject.totp_secret) == (False, None)
+
+    @pytest.mark.anyio
+    async def test_a_step_spent_before_a_new_enrollment_stays_spent(
+        self, sessions: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """A sign-in that read the subject before a disable and a new
+        enrollment took the step another had spent."""
+        secret = await self._begin(sessions)
+        async with sessions() as session:
+            await self._totp(session).confirm_enrollment(
+                await self._load(session), pyotp.TOTP(secret).now()
+            )
+            await session.commit()
+        next_step = pyotp.TOTP(secret).at(datetime.now(UTC) + timedelta(seconds=30))
+
+        async with sessions() as stale:
+            read_before = await self._load(stale)
+            async with sessions() as session:
+                assert await self._totp(session).verify(
+                    await self._load(session), next_step
+                )
+                await session.commit()
+            async with sessions() as session:
+                await self._totp(session).disable(await self._load(session))
+                await session.commit()
+            await self._begin(sessions)
+
+            with pytest.raises(InvalidTOTPCodeError):
+                await self._totp(stale).verify(read_before, next_step)
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("steps_later", [0, 1])
+    async def test_a_disable_that_read_no_enrollment_leaves_a_later_one(
+        self, sessions: async_sessionmaker[AsyncSession], steps_later: int
+    ) -> None:
+        """It turned the enrollment made since off, but left its secret: a
+        confirmation read before then turned it on again, with the first
+        one's code or a later one."""
+        async with sessions() as disabling:
+            read_before = await self._load(disabling)
+            secret = await self._begin(sessions)
+            totp = pyotp.TOTP(secret)
+            async with sessions() as first, sessions() as second:
+                read_second = await self._load(second)
+                await self._totp(first).confirm_enrollment(
+                    await self._load(first), totp.now()
+                )
+                await first.commit()
+                await self._totp(disabling).disable(read_before)
+                await disabling.commit()
+
+                later = totp.at(datetime.now(UTC) + timedelta(seconds=30 * steps_later))
+                with pytest.raises(TOTPError):
+                    await self._totp(second).confirm_enrollment(read_second, later)
+
+        async with sessions() as session:
+            subject = await self._load(session)
+        assert (subject.totp_enabled, subject.totp_secret) == (True, secret)

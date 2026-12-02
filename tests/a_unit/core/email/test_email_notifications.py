@@ -293,6 +293,13 @@ class MockOTPCodeRepository:
                 return True
         return False
 
+    async def arm(self, code_id: str) -> bool:
+        for c in self._codes:
+            if c.id == code_id and c.used_at is None:
+                c.attempts = 0
+                return True
+        return False
+
     async def increment_attempts(self, code_id: str) -> int:
         for c in self._codes:
             if c.id == code_id:

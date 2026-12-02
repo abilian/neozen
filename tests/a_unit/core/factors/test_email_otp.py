@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from neozen.core.factors import email_otp
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
 
 CONFIG = EmailOTPConfig(max_pending_per_subject=3, max_attempts=5)
@@ -40,6 +41,13 @@ class Codes:
         if code.used_at is not None:
             return False
         code.used_at = used_at
+        return True
+
+    async def arm(self, code_id: str) -> bool:
+        code = self.codes[int(code_id)]
+        if code.used_at is not None:
+            return False
+        code.attempts = 0
         return True
 
     async def increment_attempts(self, code_id: str) -> int:
@@ -97,3 +105,53 @@ async def test_a_spent_code_fails_even_when_right() -> None:
         await factor.complete_authentication("alice", "not-it")
 
     assert not await factor.complete_authentication("alice", right)
+
+
+@pytest.mark.anyio
+async def test_a_request_over_the_limit_buys_no_guess(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its code, stored before the count, was the one to guess until the
+    request withdrew it: each request over the limit bought guesses."""
+    monkeypatch.setattr(email_otp, "_generate_code", lambda _length: "123456")
+    guesses: list[bool] = []
+
+    class GuessedWhileCounting(Codes):
+        armed = False
+
+        async def count_pending(self, subject_id: str, since: datetime) -> int:
+            if self.armed:
+                guesses.append(await factor.complete_authentication("alice", "123456"))
+            return await super().count_pending(subject_id, since)
+
+    codes, outbox = GuessedWhileCounting(), Outbox()
+    factor = EmailOTPFactor(CONFIG, codes, Emails(), outbox, code_hash_key="k")
+    for _ in range(CONFIG.max_pending_per_subject):
+        await factor.begin_authentication("alice")
+    codes.armed = True
+
+    await factor.begin_authentication("alice")
+
+    assert guesses == [False]
+    assert len(outbox.sent) == CONFIG.max_pending_per_subject
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_during_a_request_frees_no_place_for_it() -> None:
+    """The sign-in spent the codes another request had counted, which then
+    sent its own, though over the limit."""
+    outbox = Outbox()
+
+    class SignedInWhileCounting(Codes):
+        async def count_pending(self, subject_id: str, since: datetime) -> int:
+            pending = await super().count_pending(subject_id, since)
+            for code in self.codes:  # `invalidate_all`, by a sign-in
+                code.used_at = code.used_at or code.created_at
+            return pending
+
+    factor = EmailOTPFactor(
+        CONFIG, SignedInWhileCounting(), Emails(), outbox, code_hash_key="k"
+    )
+    await factor.begin_authentication("alice")
+
+    assert outbox.sent == []

@@ -388,7 +388,7 @@ class TOTPFactor[S: TOTPSubjectModel]:
 
         Raises:
             TOTPError: If no enrollment is pending.
-            InvalidTOTPCodeError: If the code is invalid.
+            InvalidTOTPCodeError: If the code is invalid, or its step spent.
             UnusableTOTPSecretError: If the stored secret is under 112 bits.
 
         """
@@ -403,18 +403,19 @@ class TOTPFactor[S: TOTPSubjectModel]:
 
         # Enabled with the secret the code was checked against, and once: a
         # new enrollment, a disable, or another confirmation may have gone
-        # first since the subject was read.
+        # first since the subject was read. The step is spent before: a
+        # confirmation undone by a disable can't be made again with it.
         repository = self.subject_repository
         if not await repository.swap(subject, "totp_secret", checked, checked):
             raise TOTPError(_NO_ENROLLMENT_PENDING)
+        if not await repository.advance(subject, "totp_last_counter", counter):
+            raise InvalidTOTPCodeError
         if not await repository.swap(
             subject, "totp_enabled", expected=False, value=True
         ):
             raise TOTPAlreadyEnabledError
         updated_subject = await repository.update_obj(
-            subject,
-            totp_confirmed_at=datetime.now(UTC),
-            totp_last_counter=counter,
+            subject, totp_confirmed_at=datetime.now(UTC)
         )
 
         # Generate backup codes
@@ -523,11 +524,16 @@ class TOTPFactor[S: TOTPSubjectModel]:
         same moment, one gets through.
 
         Raises:
-            InvalidTOTPCodeError: Another request just spent this step.
+            InvalidTOTPCodeError: Another request just spent this step, or
+                the secret the code was checked against is gone.
         """
-        if not await self.subject_repository.advance(
-            subject, "totp_last_counter", counter
-        ):
+        # Still the secret read: after a disable and a new enrollment, the
+        # last step starts over, and this one would be accepted again.
+        repository = self.subject_repository
+        secret = subject.totp_secret
+        if not await repository.swap(
+            subject, "totp_secret", secret, secret
+        ) or not await repository.advance(subject, "totp_last_counter", counter):
             raise InvalidTOTPCodeError
 
     async def _count_attempt(self, subject: S) -> str:
@@ -630,6 +636,11 @@ class TOTPFactor[S: TOTPSubjectModel]:
             The updated subject.
 
         """
+        # Nothing to disable, as read: writing anyway would act on what an
+        # enrollment since then stored, and only in part (see below).
+        if not subject.totp_enabled and subject.totp_secret is None:
+            return subject
+
         # Delete backup codes
         if self.backup_code_repository:
             existing = await self.backup_code_repository.get_many_by(
@@ -639,12 +650,18 @@ class TOTPFactor[S: TOTPSubjectModel]:
                 await self.backup_code_repository.delete(code)
 
         # Disable TOTP
-        return await self.subject_repository.update_obj(
+        disabled = await self.subject_repository.update_obj(
             subject,
             totp_secret=None,
             totp_enabled=False,
             totp_confirmed_at=None,
         )
+        # An ORM writes only what differs from `subject` as read: a
+        # confirmation since then would be left enabled, with no secret.
+        await self.subject_repository.swap(
+            disabled, "totp_enabled", expected=True, value=False
+        )
+        return disabled
 
     async def regenerate_backup_codes(self, subject: S) -> list[str]:
         """Regenerate backup codes for a subject.

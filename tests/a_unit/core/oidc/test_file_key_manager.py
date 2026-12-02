@@ -8,10 +8,13 @@ import threading
 import time
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
+import anyio
 import jwt
 import pytest
 
+from neozen.core.oidc import keys
 from neozen.core.oidc.keys import FileKeyManager, KeyFileError
 
 
@@ -166,6 +169,34 @@ async def test_a_rotation_reaches_other_workers(tmp_path: Path) -> None:
     assert (await other.get_active_signing_key()).kid == new.kid
     assert {key.kid for key in (await other.get_jwks()).keys} == {old.kid, new.kid}
     assert await other.get_key_by_id(old.kid) is not None
+
+
+@pytest.mark.anyio
+async def test_a_worker_reading_during_a_rotation_keeps_every_retired_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It listed the older keys, then found the last one moved among them."""
+    path = tmp_path / "key.pem"
+    reading = FileKeyManager(path)
+    rotating = FileKeyManager(path)
+    first = await reading.get_active_signing_key()
+    await rotating.rotate_key()
+    load = keys._load_key_file
+    rotated = False
+
+    def load_while_rotating(key_path: Path, **kwargs: Any) -> keys.SigningKey:
+        nonlocal rotated
+        if key_path == reading.previous_path and not rotated:
+            rotated = True  # another process rotates once more, meanwhile
+            worker = threading.Thread(target=anyio.run, args=(rotating.rotate_key,))
+            worker.start()
+            worker.join()
+        return load(key_path, **kwargs)
+
+    monkeypatch.setattr(keys, "_load_key_file", load_while_rotating)
+
+    assert await reading.get_key_by_id(first.kid) is not None
+    assert rotated
 
 
 def test_workers_starting_together_agree_on_one_key(tmp_path: Path) -> None:

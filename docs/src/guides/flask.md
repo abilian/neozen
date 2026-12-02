@@ -117,17 +117,17 @@ NeoZen doesn't keep login statistics on the subject: a receiver like this one do
 
 ## Changing a Password
 
-After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays, and stands for the new password; call it in the request that changes the password, or the current session ends too, as any session does when the password it was signed in with changes:
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays, and stands for the password of the subject you pass, as this request stored it; call it in the request that changes the password, or the current session ends too, as any session does when the password it was signed in with changes:
 
 ```python
-from neozen.ext.flask import logout_other_sessions
+from neozen.ext.flask import current_user, logout_other_sessions
 
 
 @app.route("/account/password", methods=["POST"])
 @login_required
 def change_password():
-    ...  # check the current password, store the new hash
-    logout_other_sessions()
+    ...  # check the current password, store the new hash on `current_user`
+    logout_other_sessions(current_user)
     return redirect(url_for("account"))
 ```
 

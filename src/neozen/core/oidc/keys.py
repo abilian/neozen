@@ -9,6 +9,7 @@ generated via the `cryptography` library.
 from __future__ import annotations
 
 import base64
+import contextlib
 import glob
 import hashlib
 import json
@@ -16,6 +17,7 @@ import os
 import secrets
 import stat
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -303,31 +305,42 @@ class FileKeyManager:
             _create_key_file(self.path)
         self._load()
 
-    def _retired_paths(self) -> list[Path]:
-        """The files of the retired keys, the last one first."""
+    def _retired_paths(self) -> Iterator[Path]:
+        """The files of the retired keys, the last one first, and read
+        before the others are listed: a rotation links it among them, then
+        replaces it, so a key it retires is always in one or the other."""
+        yield self.previous_path
         pattern = f"{glob.escape(self.previous_path.name)}.[0-9]*"
-        older = sorted(self.path.parent.glob(pattern), reverse=True)
-        return [self.previous_path, *older]
+        yield from sorted(self.path.parent.glob(pattern), reverse=True)
+
+    def _stamp(self) -> tuple[int, int]:
+        """Which key file `path` is: a rotation replaces it with another
+        inode, whose mtime alone may equal the last one's."""
+        status = self.path.stat()
+        return status.st_ino, status.st_mtime_ns
 
     def _load(self) -> None:
-        self._loaded_stamp = self.path.stat().st_mtime_ns
+        self._loaded_stamp = self._stamp()
         self._active = _load_key_file(
             self.path, is_active=True, forbidden_mode=self._forbidden_mode
         )
         self._retired: list[tuple[float, SigningKey]] = []
+        seen = {self._active.kid}  # a rotation in progress has two names for one
         for path in self._retired_paths():
             try:
                 rotated_at = path.stat().st_mtime
                 key = _load_key_file(
                     path, is_active=False, forbidden_mode=self._forbidden_mode
                 )
-            except FileNotFoundError:  # moved or deleted by a rotation
+            except FileNotFoundError:  # deleted by a rotation
                 continue
-            self._retired.append((rotated_at, key))
+            if key.kid not in seen:
+                seen.add(key.kid)
+                self._retired.append((rotated_at, key))
 
     def _follow_rotation(self) -> None:
         """Pick up a rotation done by another process."""
-        if self.path.stat().st_mtime_ns != self._loaded_stamp:
+        if self._stamp() != self._loaded_stamp:
             self._load()
 
     def _live_keys(self) -> list[SigningKey]:
@@ -351,7 +364,7 @@ class FileKeyManager:
     async def rotate_key(self) -> SigningKey:
         staging = _staged_key_file(self.path)
         oldest = time.time() - self.retention.total_seconds()
-        for path in self._retired_paths():
+        for path in list(self._retired_paths()):
             try:
                 rotated = path.stat()
             except FileNotFoundError:
@@ -359,7 +372,11 @@ class FileKeyManager:
             if rotated.st_mtime < oldest:
                 path.unlink(missing_ok=True)
             elif path == self.previous_path:  # its tokens may still be live
-                path.replace(path.with_name(f"{path.name}.{rotated.st_mtime_ns}"))
+                # Linked, not moved: a process reading the keys meanwhile
+                # finds it under one name or the other.
+                kept = path.with_name(f"{path.name}.{rotated.st_mtime_ns}")
+                with contextlib.suppress(FileExistsError):  # kept already
+                    os.link(path, kept)
         # `path` never goes missing, so another process can read it throughout.
         keep = _unique_sibling(self.previous_path)
         os.link(self.path, keep)

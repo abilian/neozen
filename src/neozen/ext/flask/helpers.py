@@ -170,12 +170,16 @@ def logout_user() -> bool:
     return True
 
 
-def logout_other_sessions() -> int:
+def logout_other_sessions(subject: SubjectLike) -> int:
     """Revoke every session of the signed-in user but the current one.
 
     Call it after the user changes their password, so a stolen session
     stops working: the current one then stands for the new password, as
     any other ends when the password it was opened with changes.
+
+    Args:
+        subject: The signed-in user, with the password hash this request
+            stored (or checked, if it changed none)
 
     Returns:
         The number of sessions revoked
@@ -184,6 +188,9 @@ def logout_other_sessions() -> int:
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
+    if subject.id != session.subject_id:
+        msg = "logout_other_sessions takes the signed-in user."
+        raise ValueError(msg)
     neozen = _get_neozen()
     sessions = neozen._get_state().session_service
     assert sessions is not None  # the current session came from it
@@ -192,9 +199,8 @@ def logout_other_sessions() -> int:
             session.subject_id, except_token_hash=session.token_hash
         )
     )
-    loader = neozen._subject_loader
-    subject = None if loader is None else loader(session.subject_id)
-    stamp = None if subject is None else subject_stamp(subject)
+    # Not read again: see `AuthBackendBase.keep_session`.
+    stamp = subject_stamp(subject)
     if stamp is not None:
         run_sync(sessions.stamp_session(session.token_hash, stamp))
     return revoked

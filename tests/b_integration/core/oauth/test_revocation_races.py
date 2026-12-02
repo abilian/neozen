@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import anyio
 import pytest
@@ -243,6 +244,57 @@ async def test_revoking_a_refresh_token_that_doesnt_rotate_revokes_its_access_to
     async with session_factory() as session:
         assert await token_service(session).revoke_refresh_token("rt-1", CLIENT)
         await session.commit()
+
+    assert await live_tokens(session_factory) == (0, 0)
+
+
+async def test_a_refresh_token_revoked_during_its_refresh_leaves_no_token(
+    session_factory: Sessions,
+) -> None:
+    """The refresh that read it live gave an access token nothing revoked."""
+    await a_client(session_factory, client_type="confidential")
+    async with session_factory() as refreshing:
+        service = token_service(refreshing)
+        service.rotate_refresh_tokens = False
+        stored = await service.validate_refresh_token("rt-1", CLIENT)
+        client = await service.get_client(CLIENT)
+
+        async with session_factory() as revoking:
+            assert await token_service(revoking).revoke_refresh_token("rt-1", CLIENT)
+            await revoking.commit()
+
+        with pytest.raises(RefreshTokenRevokedError):
+            await service.refresh_access_token(stored, client, stored.scope)
+        await refreshing.commit()
+
+    assert await live_tokens(session_factory) == (0, 0)
+
+
+async def test_a_revocation_after_the_swap_leaves_no_token(
+    session_factory: Sessions,
+) -> None:
+    """Each call committing on its own, the revocation read the new access
+    token, and the refresh, refused, left the one before live."""
+    await a_client(session_factory, client_type="confidential")
+
+    class RevokedAfterTheSwap(OAuthRefreshTokenRepository):
+        async def exists(self, *filters: Any, **kwargs: Any) -> bool:
+            await self.session.commit()
+            async with session_factory() as revoking:
+                service = token_service(revoking)
+                assert await service.revoke_refresh_token("rt-1", CLIENT)
+                await revoking.commit()
+            return await super().exists(*filters, **kwargs)
+
+    async with session_factory() as refreshing:
+        service = token_service(refreshing)
+        service.rotate_refresh_tokens = False
+        service.refresh_token_repository = RevokedAfterTheSwap(session=refreshing)
+        stored = await service.validate_refresh_token("rt-1", CLIENT)
+        client = await service.get_client(CLIENT)
+        with pytest.raises(RefreshTokenRevokedError):
+            await service.refresh_access_token(stored, client, stored.scope)
+        await refreshing.commit()
 
     assert await live_tokens(session_factory) == (0, 0)
 

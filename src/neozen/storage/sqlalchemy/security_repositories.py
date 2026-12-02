@@ -26,6 +26,7 @@ from neozen.storage.sqlalchemy.security_models import (
 )
 
 if typing.TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
     from sqlalchemy.engine import CursorResult
 
     from neozen.core import factors, verification
@@ -127,26 +128,38 @@ class SQLAlchemyRateLimitStore:
     async def get(self, key: str) -> RateLimitEntry | None:
         """Get rate limit entry for key."""
         async with self._session_factory() as session:
-            # Get the count of attempts for this key
-            stmt = select(
-                func.count(LoginAttempt.id).label("attempts"),
-                func.min(LoginAttempt.timestamp).label("first_attempt"),
-                func.max(LoginAttempt.timestamp).label("last_attempt"),
-            ).where(LoginAttempt.key == key)
+            return await self._entry(session, key)
 
-            row = (await session.execute(stmt)).one()
-            # A lock outlives its attempts: they may be purged first.
-            lock = await session.get(RateLimitLock, key)
-            locked_until = ensure_utc(lock.locked_until) if lock else None
-            if row.attempts == 0:
-                return RateLimitEntry(locked_until=locked_until) if lock else None
+    async def _entry(self, session: AsyncSession, key: str) -> RateLimitEntry | None:
+        """The key's attempts and lock, in one statement.
 
-            return RateLimitEntry(
-                attempts=row.attempts,
-                first_attempt_at=ensure_utc(row.first_attempt),
-                last_attempt_at=ensure_utc(row.last_attempt),
-                locked_until=locked_until,
-            )
+        Attempts made before a lock that ended don't count, even those
+        written since: their request read the time before the lock ended (or
+        the window, `forget`) and wrote after.
+        """
+        void = exists().where(
+            RateLimitLock.key == key,
+            RateLimitLock.locked_until <= datetime.now(UTC),
+            LoginAttempt.timestamp < RateLimitLock.locked_until,
+        )
+        lock = select(RateLimitLock.locked_until).where(RateLimitLock.key == key)
+        stmt = select(
+            func.count(LoginAttempt.id).label("attempts"),
+            func.min(LoginAttempt.timestamp).label("first_attempt"),
+            func.max(LoginAttempt.timestamp).label("last_attempt"),
+            lock.scalar_subquery().label("locked_until"),
+        ).where(LoginAttempt.key == key, ~void)
+        row = (await session.execute(stmt)).one()
+        # A lock outlives its attempts: they may be purged first.
+        locked_until = ensure_utc(row.locked_until) if row.locked_until else None
+        if row.attempts == 0:
+            return RateLimitEntry(locked_until=locked_until) if locked_until else None
+        return RateLimitEntry(
+            attempts=row.attempts,
+            first_attempt_at=ensure_utc(row.first_attempt),
+            last_attempt_at=ensure_utc(row.last_attempt),
+            locked_until=locked_until,
+        )
 
     async def set(
         self,
@@ -165,23 +178,10 @@ class SQLAlchemyRateLimitStore:
                 )
                 await session.commit()
                 return
-            # Insert, else update. Of two requests locking one key at once,
-            # the second insert waits for the first, fails, and updates.
-            # (Updating first deadlocks on MariaDB: its gap locks.)
-            session.add(RateLimitLock(key=key, locked_until=entry.locked_until))
-            try:
-                await session.commit()
-            except IntegrityError:
-                await session.rollback()
-                await session.execute(
-                    update(RateLimitLock)
-                    .where(RateLimitLock.key == key)
-                    .values(locked_until=entry.locked_until)
-                )
-                await session.commit()
+            await self._put_lock(session, key, entry.locked_until)
 
     async def increment(self, key: str) -> RateLimitEntry:
-        """Increment attempt count."""
+        """Increment attempt count; the entry has the key's lock."""
         async with self._session_factory() as session:
             now = datetime.now(UTC)
             attempt = LoginAttempt(
@@ -196,7 +196,8 @@ class SQLAlchemyRateLimitStore:
             )
             # A lock that ended goes with the attempts it counted, as in
             # `InMemoryRateLimitStore`, whose entry expires with its lock:
-            # left, they would lock again at the next failure.
+            # left, they would lock again at the next failure. The lock
+            # stays: attempts made before it ended may be written yet.
             ended = (
                 RateLimitLock.key == LoginAttempt.key,
                 RateLimitLock.locked_until < now,
@@ -204,66 +205,69 @@ class SQLAlchemyRateLimitStore:
             await session.execute(
                 delete(LoginAttempt).where(
                     exists().where(
-                        *ended, LoginAttempt.timestamp <= RateLimitLock.locked_until
+                        *ended, LoginAttempt.timestamp < RateLimitLock.locked_until
                     )
                 )
             )
             await session.execute(
-                delete(RateLimitLock).where(RateLimitLock.locked_until < now)
+                delete(RateLimitLock).where(RateLimitLock.locked_until < now - MAX_IDLE)
             )
             await session.commit()
-
-            stmt = select(
-                func.count(LoginAttempt.id).label("attempts"),
-                func.min(LoginAttempt.timestamp).label("first_attempt"),
-                func.max(LoginAttempt.timestamp).label("last_attempt"),
-            ).where(LoginAttempt.key == key)
-            row = (await session.execute(stmt)).one()
-            if row.attempts == 0:  # cleared meanwhile (`delete`)
-                return RateLimitEntry()
-            return RateLimitEntry(
-                attempts=row.attempts,
-                first_attempt_at=ensure_utc(row.first_attempt),
-                last_attempt_at=ensure_utc(row.last_attempt),
-            )
+            # Cleared meanwhile (`delete`): none.
+            return await self._entry(session, key) or RateLimitEntry()
 
     async def lock(self, key: str, until: datetime) -> bool:
         """Lock `key` until `until`, unless it is locked already."""
         async with self._session_factory() as session:
-            # Insert, else take a lock that ended: as `set`, inserting first.
-            session.add(RateLimitLock(key=key, locked_until=until))
-            try:
-                await session.commit()
-            except IntegrityError:
-                await session.rollback()
-            else:
-                return True
-            result = await session.execute(
-                update(RateLimitLock)
-                .where(
-                    RateLimitLock.key == key,
-                    RateLimitLock.locked_until <= datetime.now(UTC),
-                )
-                .values(locked_until=until)
+            return await self._put_lock(
+                session, key, until, RateLimitLock.locked_until <= datetime.now(UTC)
             )
-            await session.commit()
-            return typing.cast("CursorResult[typing.Any]", result).rowcount == 1
 
     async def forget(self, key: str, before: datetime) -> None:
         """Forget the attempts made before `before`, and a lock that ended by
         then; see `RateLimitStore.forget`."""
         async with self._session_factory() as session:
+            # A lock ended at `before` voids those written later (`_entry`).
+            lock = select(RateLimitLock.locked_until).where(RateLimitLock.key == key)
+            until = (await session.execute(lock)).scalar_one_or_none()
+            if until is None or ensure_utc(until) < before:
+                await self._put_lock(
+                    session, key, before, RateLimitLock.locked_until < before
+                )
             await session.execute(
                 delete(LoginAttempt).where(
                     LoginAttempt.key == key, LoginAttempt.timestamp < before
                 )
             )
-            await session.execute(
-                delete(RateLimitLock).where(
-                    RateLimitLock.key == key, RateLimitLock.locked_until <= before
-                )
-            )
             await session.commit()
+
+    async def _put_lock(
+        self,
+        session: AsyncSession,
+        key: str,
+        until: datetime,
+        *where: ColumnElement[bool],
+    ) -> bool:
+        """Insert the key's lock, else update it if `where`; whether done.
+
+        Of two requests locking one key at once, the second insert waits for
+        the first, fails, and updates. (Updating first deadlocks on MariaDB:
+        its gap locks.)
+        """
+        session.add(RateLimitLock(key=key, locked_until=until))
+        try:
+            await session.commit()
+        except IntegrityError:
+            await session.rollback()
+        else:
+            return True
+        result = await session.execute(
+            update(RateLimitLock)
+            .where(RateLimitLock.key == key, *where)
+            .values(locked_until=until)
+        )
+        await session.commit()
+        return typing.cast("CursorResult[typing.Any]", result).rowcount == 1
 
     async def delete(self, key: str) -> None:
         """Delete rate limit entry."""
@@ -419,6 +423,17 @@ class SQLAlchemyEmailOTPCodeRepository(_SingleUseRepository[EmailOTPCode]):
                 .limit(1)
             )
             return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def arm(self, code_id: str) -> bool:
+        """Let the code be guessed, if it is still unused."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                update(EmailOTPCode)
+                .where(EmailOTPCode.id == code_id, EmailOTPCode.used_at.is_(None))
+                .values(attempts=0)
+            )
+            await session.commit()
+            return typing.cast("CursorResult[typing.Any]", result).rowcount == 1
 
     async def increment_attempts(self, code_id: str) -> int:
         """Count one guess in the database, not in Python: none is lost."""

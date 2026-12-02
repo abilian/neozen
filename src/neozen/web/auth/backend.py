@@ -182,18 +182,27 @@ class AuthBackendBase:
             password_stamp=password_stamp,
         )
 
-    async def keep_session(self, session: SessionModel) -> int:
+    async def keep_session(self, session: SessionModel, subject: SubjectLike) -> int:
         """After a password change: end the subject's other sessions, and
-        let this one stand for the new password.
+        let this one stand for `subject`'s password as this request holds it.
+
+        Not read again: the stored hash may be one this request never saw,
+        set by another since this one checked the session, or not yet
+        committed by this one.
 
         Returns:
             The number of sessions revoked.
+
+        Raises:
+            ValueError: `subject` is not the session's.
         """
+        if subject.id != session.subject_id:
+            msg = "keep_session takes the session's own subject."
+            raise ValueError(msg)
         revoked = await self.session_service.revoke_all_sessions(
             session.subject_id, except_token_hash=session.token_hash
         )
-        subject = await self.subject_loader(session.subject_id)
-        stamp = None if subject is None else subject_stamp(subject)
+        stamp = subject_stamp(subject)
         if stamp is not None:
             await self.session_service.stamp_session(session.token_hash, stamp)
         return revoked

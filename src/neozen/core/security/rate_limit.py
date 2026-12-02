@@ -171,15 +171,8 @@ class RateLimiter:
         """
         now = datetime.now(UTC)
         entry = await self.store.get(key)
-
-        if entry is not None and entry.locked_until and entry.locked_until > now:
-            return RateLimitResult(
-                allowed=False,
-                remaining_attempts=0,
-                reset_at=entry.locked_until,
-                retry_after=entry.locked_until - now,
-                current_attempts=entry.attempts,
-            )
+        if denied := self._locked(entry, now):
+            return denied
 
         if entry is not None and entry.first_attempt_at is not None:
             window_end = entry.first_attempt_at + self.config.window
@@ -190,12 +183,31 @@ class RateLimiter:
 
         if increment:
             entry = await self.store.increment(key)
+            # Locked since `get`, or the window ended since and was
+            # forgotten (`forget` records it as a lock that ended then):
+            # this attempt may no longer be in the count.
+            if denied := self._locked(entry, now):
+                return denied
 
         result = self._decide(entry, now, counted=increment)
         if not result.allowed:
             locked = replace(entry or RateLimitEntry(), locked_until=result.reset_at)
             await self.store.set(key, locked, ttl=self.config.lockout_duration)
         return result
+
+    def _locked(
+        self, entry: RateLimitEntry | None, now: datetime
+    ) -> RateLimitResult | None:
+        """Denied, if `entry` is locked after `now`."""
+        if entry is None or entry.locked_until is None or entry.locked_until <= now:
+            return None
+        return RateLimitResult(
+            allowed=False,
+            remaining_attempts=0,
+            reset_at=entry.locked_until,
+            retry_after=entry.locked_until - now,
+            current_attempts=entry.attempts,
+        )
 
     def _decide(
         self, entry: RateLimitEntry | None, now: datetime, *, counted: bool

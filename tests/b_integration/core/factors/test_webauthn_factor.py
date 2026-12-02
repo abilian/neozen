@@ -615,7 +615,8 @@ async def test_a_sign_in_that_read_an_older_count_keeps_the_higher(
     session_factory: async_sessionmaker[AsyncSession], webauthn_config: WebAuthnConfig
 ) -> None:
     """Two sign-ins read count 0; the one with count 2 wrote first, and the
-    one with count 1, checked against the 0 it read, wrote over it."""
+    one with count 1, checked against the 0 it read, wrote over it. It is
+    refused now, as it would have been had it read the 2."""
     authenticator = SoftAuthenticator(webauthn_config.rp_id, webauthn_config.origin)
 
     def factor(session: AsyncSession, credentials: type = WebAuthnCredentialRepository):
@@ -647,9 +648,10 @@ async def test_a_sign_in_that_read_an_older_count_keeps_the_higher(
             return credential
 
     async with session_factory() as session:
-        await factor(session, ReadBeforeTheOther).complete_authentication(
-            first, logins[0].challenge
-        )
+        with pytest.raises(WebAuthnAuthenticationError, match="sign count"):
+            await factor(session, ReadBeforeTheOther).complete_authentication(
+                first, logins[0].challenge
+            )
         await session.commit()
 
     async with session_factory() as session:
@@ -657,3 +659,47 @@ async def test_a_sign_in_that_read_an_older_count_keeps_the_higher(
             subject_id="s1"
         )
     assert stored.sign_count == 2
+
+
+@pytest.mark.anyio
+async def test_a_clones_assertion_with_the_same_count_is_refused(
+    session_factory: async_sessionmaker[AsyncSession], webauthn_config: WebAuthnConfig
+) -> None:
+    """Both read count 0 and both passed: the second's count did not go up."""
+    authenticator = SoftAuthenticator(webauthn_config.rp_id, webauthn_config.origin)
+
+    def factor(session: AsyncSession, credentials: type = WebAuthnCredentialRepository):
+        return WebAuthnFactor(
+            config=webauthn_config,
+            credential_repository=credentials(session=session),
+            challenge_repository=WebAuthnChallengeRepository(session=session),
+        )
+
+    async with session_factory() as session:
+        subject = await SubjectRepository(session=session).create(
+            id="s1", email="s1@example.com", is_active=True
+        )
+        options = await factor(session).begin_registration(subject)
+        await factor(session).complete_registration(
+            subject, "laptop", authenticator.register(options.challenge)
+        )
+        logins = [await factor(session).begin_authentication(subject) for _ in "12"]
+        await session.commit()
+    genuine = authenticator.sign_in(logins[0].challenge)
+    authenticator.sign_count = 0  # the clone's copy of the counter
+    clone = authenticator.sign_in(logins[1].challenge)
+    async with session_factory() as session:
+        await factor(session).complete_authentication(genuine, logins[0].challenge)
+        await session.commit()
+
+    class ReadBeforeTheOther(WebAuthnCredentialRepository):
+        async def get_one_by(self, **filters: Any) -> Any:
+            credential = await super().get_one_by(**filters)
+            set_committed_value(credential, "sign_count", 0)
+            return credential
+
+    async with session_factory() as session:
+        with pytest.raises(WebAuthnAuthenticationError, match="sign count"):
+            await factor(session, ReadBeforeTheOther).complete_authentication(
+                clone, logins[1].challenge
+            )

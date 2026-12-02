@@ -668,7 +668,7 @@ def test_logout_other_sessions_needs_a_signed_in_user() -> None:
     app = _app()
     NeoZen(app, session_service=_Sessions())
     with app.test_request_context(), pytest.raises(RuntimeError, match="signed-in"):
-        logout_other_sessions()
+        logout_other_sessions(_User("1"))
 
 
 @pytest.mark.parametrize("decorator", [roles_required, permissions_required])

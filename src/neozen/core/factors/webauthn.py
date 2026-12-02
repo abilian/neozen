@@ -518,10 +518,17 @@ class WebAuthnFactor[S: Subject]:
             raise WebAuthnAuthenticationError(msg) from e
 
         # Only up: of two assertions checked at once, the lower count must not
-        # overwrite the higher, or a cloned authenticator could replay it.
-        await self.credential_repository.advance(
-            cred_record, "sign_count", verification.new_sign_count
-        )
+        # overwrite the higher, and of two with one count, one is a clone's.
+        # An authenticator that keeps no counter sends 0 every time.
+        new_count = verification.new_sign_count
+        if (
+            not await self.credential_repository.advance(
+                cred_record, "sign_count", new_count
+            )
+            and new_count != 0
+        ):
+            msg = "Authentication verification failed: sign count not above stored"
+            raise WebAuthnAuthenticationError(msg)
         updated_cred = await self.credential_repository.update_obj(
             cred_record, last_used_at=datetime.now(UTC)
         )

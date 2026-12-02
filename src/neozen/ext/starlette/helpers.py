@@ -163,7 +163,7 @@ async def logout_user(request: Request, response: Response) -> None:
     request.state.neozen_user_loaded = True
 
 
-async def logout_other_sessions(request: Request) -> int:
+async def logout_other_sessions(request: Request, subject: SubjectLike) -> int:
     """Revoke every session of the signed-in user but the current one.
 
     Call it after the user changes their password, so a stolen session
@@ -172,6 +172,8 @@ async def logout_other_sessions(request: Request) -> int:
 
     Args:
         request: A request with a signed-in user
+        subject: The signed-in user, with the password hash this request
+            stored (or checked, if it changed none)
 
     Returns:
         The number of sessions revoked
@@ -180,7 +182,7 @@ async def logout_other_sessions(request: Request) -> int:
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
-    return await get_backend(request).keep_session(session)
+    return await get_backend(request).keep_session(session, subject)
 
 
 def is_authenticated(request: Request) -> bool:
