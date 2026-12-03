@@ -46,20 +46,26 @@ async def create_role(
     name = form_data.get("name", "").strip()
     description = form_data.get("description", "").strip()
     permissions_str = form_data.get("permissions", "").strip()
+    includes_str = form_data.get("includes", "").strip()
 
     if not name:
         flash(request, "Role name is required.", "error")
         return redirect(request, "/roles/create")
 
     permissions = [p.strip() for p in permissions_str.split(",") if p.strip()]
-    if not permissions:
-        flash(request, "At least one permission is required.", "error")
+    includes = [n.strip() for n in includes_str.split(",") if n.strip()]
+    if not permissions and not includes:
+        flash(request, "At least one permission or included role is required.", "error")
         return redirect(request, "/roles/create")
 
     try:
-        await service.create_role(name, permissions, description)
+        await service.create_role(name, permissions, description, includes=includes)
         await commit_audited(
-            request, service, role=name, permissions=",".join(permissions)
+            request,
+            service,
+            role=name,
+            permissions=",".join(permissions),
+            includes=",".join(includes),
         )
         flash(request, f"Role '{name}' created successfully.", "success")
         return redirect(request, "/roles")

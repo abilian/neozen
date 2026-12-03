@@ -152,6 +152,9 @@ def _with_roles(provider: ScimProvider, *grants: tuple[str, str]) -> None:
             service = AdminService(session)
             await service.ensure_builtin_roles()
             await service.role_service.create_role("owner", permissions=["*:*"])
+            await service.role_service.create_role(
+                "lead", permissions=[], includes=["admin"]
+            )
             for subject_id, role in grants:
                 if await service.subject_repo.get_one_or_none(id=subject_id) is None:
                     await service.subject_repo.create(
@@ -166,7 +169,7 @@ def _with_roles(provider: ScimProvider, *grants: tuple[str, str]) -> None:
 ALICE = f"{SCIM}/Users/alice"
 
 
-@pytest.mark.parametrize("role", ["superuser", "admin", "owner"])
+@pytest.mark.parametrize("role", ["superuser", "admin", "owner", "lead"])
 @pytest.mark.parametrize(
     "change",
     [

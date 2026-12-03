@@ -16,11 +16,13 @@ from neozen.core.authz.exceptions import (
     PermissionDenied,
     RoleAlreadyExists,
     RoleAssignmentNotFound,
+    RoleIncluded,
     RoleNotFound,
     SystemRoleError,
 )
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
+    INCLUDES_ROOM,
     OWNER_ROLE,
     Anonymous,
     GrantedScopes,
@@ -30,6 +32,7 @@ from neozen.core.authz.models import (
     Role,
     Scope,
     ScopeType,
+    expand_roles,
     group_may_hold,
 )
 from neozen.core.authz.policy import Policy, PolicyChain
@@ -66,6 +69,54 @@ class RoleModelProtocol(typing.Protocol):
     def get_permissions_list(self) -> list[str]:
         """Return permissions as a list."""
         ...
+
+
+@typing.runtime_checkable
+class IncludingRoleModel(typing.Protocol):
+    """A role model that keeps the roles a role includes. NeoZen's SQL one
+    does; with another, roles include nothing.
+
+    `permissions` then holds everything the role grants, the included
+    roles' too, as `RoleService` keeps them.
+    """
+
+    @property
+    def includes(self) -> str:
+        """The names of the roles it includes, comma-separated."""
+        ...
+
+    @property
+    def included(self) -> str:
+        """All of them, transitively."""
+        ...
+
+    @property
+    def own_permissions(self) -> str | None:
+        """Its own permissions; None while it includes nothing."""
+        ...
+
+
+def _names(text: str) -> list[str]:
+    return [n.strip() for n in text.split(",") if n.strip()]
+
+
+def included_names(role: object) -> frozenset[str]:
+    """The roles a stored role includes, transitively."""
+    if isinstance(role, IncludingRoleModel):
+        return frozenset(_names(role.included))
+    return frozenset()
+
+
+def own_permissions(role: RoleModelProtocol) -> list[str]:
+    """A stored role's own permissions, without those it includes."""
+    return _declared(role)[0]
+
+
+def _declared(role: RoleModelProtocol) -> tuple[list[str], list[str]]:
+    """A stored role's own permissions and the roles it names."""
+    if isinstance(role, IncludingRoleModel) and role.own_permissions is not None:
+        return _names(role.own_permissions), _names(role.includes)
+    return role.get_permissions_list(), []
 
 
 class HeldRoleProtocol(typing.Protocol):
@@ -226,6 +277,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         permissions: list[str],
         *,
         description: str = "",
+        includes: Collection[str] = (),
     ) -> R:
         """Create a new role.
 
@@ -233,14 +285,16 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             name: Unique role name
             permissions: List of permission strings
             description: Human-readable description
+            includes: The roles it includes, whose permissions it holds
 
         Returns:
             The created role
 
         Raises:
             RoleAlreadyExists: If a role with this name already exists
-            ValueError: A name other than letters, digits and ``_.:-``, or
-                a malformed permission.
+            ValueError: A name other than letters, digits and ``_.:-``, a
+                malformed permission, or an unknown role to include.
+            TypeError: `includes` with a role model that can't keep them
         """
         # It goes into URLs and forms as it is (the admin console's).
         if not ROLE_NAME.fullmatch(name):
@@ -256,6 +310,8 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         # Validate permissions format
         for perm in permissions:
             Permission.parse(perm)  # Raises ValueError if invalid
+        if includes:
+            await self._check_includes(name, list(permissions), list(includes))
 
         role = await self.role_repository.create(
             id=self._id_generator(),
@@ -264,6 +320,9 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             permissions=",".join(permissions),
             is_system=False,
         )
+        if includes:
+            await self._expand({name: (list(permissions), list(includes))})
+            return await self.get_role(name)
         return role
 
     async def get_role(self, name: str) -> R:
@@ -314,13 +373,15 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         *,
         permissions: list[str] | None = None,
         description: str | None = None,
+        includes: Collection[str] | None = None,
     ) -> R:
-        """Update a role.
+        """Update a role, and the roles that include it.
 
         Args:
             name: The role name
-            permissions: New permissions (optional)
+            permissions: New permissions of its own (optional)
             description: New description (optional)
+            includes: The roles it includes, replacing those it did
 
         Returns:
             The updated role
@@ -328,24 +389,80 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Raises:
             RoleNotFound: If the role does not exist
             SystemRoleError: If trying to modify a system role
+            ValueError: A malformed permission, or an unknown role to
+                include, or one that includes this one
+            TypeError: `includes` with a role model that can't keep them
         """
         role = await self.get_role(name)
 
         if role.is_system:
             raise SystemRoleError(name, "update")
 
-        updates: dict[str, typing.Any] = {}
-        if permissions is not None:
-            # Validate permissions format
-            for perm in permissions:
-                Permission.parse(perm)
-            updates["permissions"] = ",".join(permissions)
         if description is not None:
-            updates["description"] = description
+            role = await self.role_repository.update_obj(role, description=description)
+        if permissions is None and includes is None:
+            return role
+        for perm in permissions or ():
+            Permission.parse(perm)
+        own, named = _declared(role)
+        own = own if permissions is None else list(permissions)
+        named = named if includes is None else list(includes)
+        if named:
+            await self._check_includes(name, own, named)
+        await self._expand({name: (own, named)})
+        return await self.get_role(name)
 
-        if updates:
-            return await self.role_repository.update_obj(role, **updates)
-        return role
+    async def _check_includes(
+        self, name: str, permissions: list[str], includes: list[str]
+    ) -> None:
+        """Refuse what the stored roles can't include, before writing.
+
+        Raises:
+            TypeError: A role model that keeps no included roles
+            ValueError: `organization:owner`, an unknown role, a cycle, or
+                more names than the column holds
+        """
+        if not hasattr(self.role_repository.model_type, "includes"):
+            msg = "This role model keeps no included roles (IncludingRoleModel)"
+            raise TypeError(msg)
+        if OWNER_ROLE in includes:
+            msg = f"{OWNER_ROLE} is given by OrganizationService only"
+            raise ValueError(msg)
+        stored = await self.role_repository.get_many_by()
+        declared = {r.name: _declared(r) for r in stored}
+        declared[name] = (permissions, includes)
+        expanded = expand_roles(declared)
+        if len(",".join(sorted(expanded[name].included))) > INCLUDES_ROOM:
+            msg = f"{name!r} includes too many roles to store"
+            raise ValueError(msg)
+
+    async def _expand(self, changed: Mapping[str, tuple[list[str], list[str]]]) -> None:
+        """Store the `changed` roles' own permissions and included roles,
+        and what every role then holds: theirs, and their includers'.
+
+        Raises:
+            ValueError: An unknown role to include, or a cycle; nothing is
+                written then
+        """
+        # ponytail: reads every role, as `_role_table` does; two changes at
+        # once can each miss the other's, until the next change of either.
+        stored = {r.name: r for r in await self.role_repository.get_many_by()}
+        declared = {n: _declared(r) for n, r in stored.items()} | dict(changed)
+        expanded = expand_roles(declared)
+        for name, role in stored.items():
+            own, named = declared[name]
+            # Its own first, in their order: a role that includes nothing
+            # is written as it was given.
+            granted = [*own, *sorted(expanded[name].permissions - set(own))]
+            values: dict[str, str | None] = {"permissions": ",".join(granted)}
+            if isinstance(role, IncludingRoleModel):
+                values |= {
+                    "included": ",".join(sorted(expanded[name].included)),
+                    "includes": ",".join(named),
+                    "own_permissions": ",".join(own) if named else None,
+                }
+            if any(getattr(role, k) != v for k, v in values.items()):
+                await self.role_repository.update_obj(role, **values)
 
     async def delete_role(self, name: str) -> None:
         """Delete a role.
@@ -356,11 +473,19 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         Raises:
             RoleNotFound: If the role does not exist
             SystemRoleError: If trying to delete a system role
+            RoleIncluded: Another role includes it
         """
         role = await self.get_role(name)
 
         if role.is_system:
             raise SystemRoleError(name, "delete")
+        includers = sorted(
+            r.name
+            for r in await self.role_repository.get_many_by()
+            if name in _declared(r)[1]
+        )
+        if includers:
+            raise RoleIncluded(name, includers)
 
         await self.role_repository.delete(role)
 
@@ -501,7 +626,10 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
         place = _place(scope, ScopeType.GLOBAL, None)
         role = await self.get_role(role_name)
         if not group_may_hold(
-            role.name, role.get_permissions_list(), self.withheld_from_groups
+            role.name,
+            role.get_permissions_list(),
+            self.withheld_from_groups,
+            included_names(role),
         ):
             raise GroupRoleError(role_name)
         if role.is_system and place.scope_type == ScopeType.ORGANIZATION:
@@ -686,7 +814,10 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
                 for h in await repository.get_held(subject_id, scopes)
                 if h.group_id is None
                 or group_may_hold(
-                    h.role.name, h.role.permissions, self.withheld_from_groups
+                    h.role.name,
+                    h.role.permissions,
+                    self.withheld_from_groups,
+                    h.role.includes,
                 )
             ]
         if scopes is None:
@@ -718,6 +849,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
                 description=r.description,
                 is_system=r.is_system,
                 created_at=r.created_at,
+                includes=included_names(r),
             )
             for r in await self.role_repository.get_many_by()
         }

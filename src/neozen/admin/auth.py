@@ -86,7 +86,7 @@ async def admin_for_subject(
     roles = await service.role_service.get_subject_roles(
         subject.id, scope_type=ScopeType.GLOBAL
     )
-    role = admin_role_for({r.name for r in roles}, require_role)
+    role = admin_role_for({n for r in roles for n in r.names}, require_role)
     if role is None:
         return None
     return AdminUser(

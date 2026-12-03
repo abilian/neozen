@@ -6,6 +6,7 @@ import contextlib
 import json
 import operator
 import time
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, overload
@@ -23,7 +24,12 @@ from neozen.core.authz.models import (
     ScopeType,
     group_may_hold,
 )
-from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
+from neozen.core.authz.services import (
+    GroupRoleAssignmentProtocol,
+    RoleService,
+    included_names,
+    own_permissions,
+)
 from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
 from neozen.core.organizations.exceptions import OrganizationNotFoundError
@@ -640,6 +646,8 @@ class AdminService:
         name: str,
         permissions: list[str],
         description: str = "",
+        *,
+        includes: Collection[str] = (),
     ) -> Role:
         """Create a new role.
 
@@ -647,6 +655,7 @@ class AdminService:
             name: Role name
             permissions: List of permission strings
             description: Role description
+            includes: The roles whose permissions it holds too
 
         Returns:
             The created role
@@ -655,6 +664,7 @@ class AdminService:
             name=name,
             permissions=permissions,
             description=description,
+            includes=includes,
         )
 
     async def delete_role(self, name: str) -> None:
@@ -698,15 +708,16 @@ class AdminService:
             The updated role
         """
         role = await self.get_role(role_name)
-        permissions = set(role.get_permissions_list())
+        permissions = set(own_permissions(role))
 
         if enabled:
             permissions.add(permission)
         else:
             permissions.discard(permission)
 
-        role.set_permissions_list(sorted(permissions))
-        return await self.role_repo.update(role)
+        return await self.role_service.update_role(
+            role_name, permissions=sorted(permissions)
+        )
 
     async def get_all_permissions(self) -> list[str]:
         """Get all unique permissions across all roles.
@@ -808,6 +819,7 @@ class AdminService:
             role.name,
             role.get_permissions_list(),
             self.role_service.withheld_from_groups,
+            included_names(role),
         )
 
     async def get_subjects_with_permission(

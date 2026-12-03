@@ -103,13 +103,14 @@ def holds_any_role(
 ) -> bool:
     """Whether the signed-in subject holds at least one of `roles`.
 
-    `held` is the subject's roles from the app's role service, or None
+    A role counts with those it includes. `held` is the subject's roles
+    from the app's role service, or None
     when it has none: then the user object answers, through its own
     `has_role` or `roles`.
     """
     if held is None:
         return check_user_roles_any(user, roles)
-    return not {role.name for role in held}.isdisjoint(roles)
+    return not {name for role in held for name in role.names}.isdisjoint(roles)
 
 
 def missing_permission(

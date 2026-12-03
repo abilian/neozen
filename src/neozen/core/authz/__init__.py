@@ -19,6 +19,7 @@ from neozen.core.authz.exceptions import (
     PermissionDenied,
     RoleAlreadyExists,
     RoleAssignmentNotFound,
+    RoleIncluded,
     RoleNotFound,
     SystemRoleError,
 )
@@ -37,6 +38,7 @@ from neozen.core.authz.models import (
     RoleAssignment,
     Scope,
     ScopeType,
+    expand_roles,
     group_may_hold,
     group_scope,
     organization,
@@ -70,6 +72,7 @@ __all__ = [
     "RoleAssignment",
     "Scope",
     "ScopeType",
+    "expand_roles",
     "group_may_hold",
     "group_scope",
     "organization",
@@ -80,6 +83,7 @@ __all__ = [
     "PermissionDenied",
     "RoleAlreadyExists",
     "RoleAssignmentNotFound",
+    "RoleIncluded",
     "RoleNotFound",
     "SystemRoleError",
     # Decisions

@@ -283,6 +283,13 @@ def _add_role_command(subparsers: _Subparsers) -> None:
         help="Permission string (e.g., 'user:read'). Can be repeated.",
     )
     role_create.add_argument(
+        "--include",
+        "-i",
+        action="append",
+        dest="includes",
+        help="A role it includes, whose permissions it holds. Can be repeated.",
+    )
+    role_create.add_argument(
         "--description",
         "-d",
         help="Role description",

@@ -37,6 +37,24 @@ admin_role = Role(
 assert admin_role.has_permission("user:read")
 ```
 
+### Roles That Include Roles
+
+A role can include others, and whoever holds it holds them too: their permissions, and their names for `roles_required` and `holds_any_role`.
+
+```python
+roles = role_service(session)
+await roles.create_role("ticket", ["issue:create"])
+await roles.create_role("collaborator", ["repo:push"], includes=["ticket"])
+await roles.create_role("committer", ["repo:merge"], includes=["collaborator"])
+
+await roles.update_role("ticket", permissions=["issue:create", "issue:comment"])
+# committer now grants issue:comment too
+```
+
+`RoleService` stores, with each role, everything it grants, so a check reads one row per role. It recomputes the roles that include a role whenever that role changes, through `create_role`, `update_role`, or the console. A role that includes an unknown one, or itself through others, is refused, and so is `organization:owner`. A role that others include can't be deleted (`RoleIncluded`). A group can't hold a role that includes one a group can't hold.
+
+The console and `neozen role create --include NAME` take included roles too. Inclusion needs a role model with `includes`, `included` and `own_permissions` (`IncludingRoleModel`), as NeoZen's own has since schema revision `0_16_role_includes`.
+
 ### Built-in Roles
 
 NeoZen provides four system roles:
@@ -96,8 +114,8 @@ await roles.assign_role(ann.id, "editor", scope=organization(agency.id))
 await roles.assign_role(bob.id, "viewer", scope=resource("project", str(project.id)))
 ```
 
-- **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use its ids.
-- **A resource** is the application's: NeoZen knows its type, a name you choose, and its id, as text: `str(project.id)` if yours are numbers or UUIDs. A role on the project 42 is none on the document 42.
+- **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use those ids.
+- **A resource** is the application's. NeoZen knows the resource's type, a name you choose. Ids are text: `str(project.id)` if yours are numbers or UUIDs. A role on the project 42 is none on the document 42.
 - A role is held once in a scope: assigning it again renews it, with the new expiry.
 - The built-in roles `superuser`, `admin` and `user` are refused in an organization.
 
@@ -115,7 +133,7 @@ allowed = await authorization.has_permission(
 ```
 
 !!! danger "The organization comes from the resource's row"
-    Load the project, then take its `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
+    Load the project, then take the project's `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
 
 `require_permission` takes `scopes` too. The decorators (`roles_required`, `permissions_required`) read global roles only, and ask the same policies (below): a check within an organization needs the resource, so it belongs in the handler.
 
@@ -184,7 +202,7 @@ It converts the ids to the columns' types. A policy of yours has no SQL form: `p
 
 `scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: a resource without a type, or an organization. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
 
-0.15 removed `ScopeType.TEAM`, and its upgrade stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
+0.15 removed `ScopeType.TEAM`. The upgrade to 0.15 stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
 
 ## Policies and Decisions
 
@@ -214,7 +232,7 @@ str(decision)
 
 `ANONYMOUS` stands for a visitor who isn't signed in and holds no role. A policy may allow them ("anyone reads a public project").
 
-The decision itself is a pure function, `decide(held, policies, subject_id, permission, resource)`, sync. An application whose roles live in its own tables builds `HeldRole` values and calls it from a git hook or a command, without NeoZen's storage.
+The decision itself is a pure function, `decide(held, policies, subject_id, permission, resource)`, sync. An application whose roles live in tables of its own builds `HeldRole` values and calls it from a git hook or a command, without NeoZen's storage.
 
 ## Testing Your Rules
 

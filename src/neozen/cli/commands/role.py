@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.cli.database import in_session
+from neozen.core.authz.exceptions import RoleIncluded
 from neozen.core.utils import ensure_utc
 
 if TYPE_CHECKING:
@@ -29,6 +30,7 @@ async def _create_role(
     name: str,
     permissions: list[str],
     description: str,
+    includes: list[str],
 ) -> dict:
     """Create a new role in the database."""
     service = _role_service(session)
@@ -37,13 +39,18 @@ async def _create_role(
         name=name,
         permissions=permissions,
         description=description,
+        includes=includes,
     )
+    return _described(role)
 
+
+def _described(role: Any) -> dict:
     return {
         "id": role.id,
         "name": role.name,
         "description": role.description,
         "permissions": role.permissions.split(",") if role.permissions else [],
+        "includes": role.includes.split(",") if role.includes else [],
         "is_system": role.is_system,
     }
 
@@ -52,18 +59,7 @@ async def _list_roles(session: AsyncSession) -> list[dict]:
     """List all roles from the database."""
     service = _role_service(session)
 
-    roles = await service.list_roles()
-
-    return [
-        {
-            "id": r.id,
-            "name": r.name,
-            "description": r.description,
-            "permissions": r.permissions.split(",") if r.permissions else [],
-            "is_system": r.is_system,
-        }
-        for r in roles
-    ]
+    return [_described(r) for r in await service.list_roles()]
 
 
 async def _delete_role(session: AsyncSession, name: str) -> None:
@@ -170,14 +166,18 @@ def create(args: argparse.Namespace) -> int:
     """Create a new role."""
     name = args.name
     permissions: list[str] = args.permissions or []
+    includes: list[str] = args.includes or []
     description = args.description or ""
 
-    if not permissions:
-        print("Error: At least one permission is required.", file=sys.stderr)
+    if not permissions and not includes:
+        print(
+            "Error: At least one permission or included role is required.",
+            file=sys.stderr,
+        )
         return 1
 
     async def run(session: AsyncSession) -> dict[str, Any]:
-        return await _create_role(session, name, permissions, description)
+        return await _create_role(session, name, permissions, description, includes)
 
     try:
         result = in_session(run)
@@ -190,6 +190,8 @@ def create(args: argparse.Namespace) -> int:
     print(f"  Name:        {result['name']}")
     print(f"  Description: {result['description'] or '(none)'}")
     print(f"  Permissions: {', '.join(result['permissions'])}")
+    if result["includes"]:
+        print(f"  Includes:    {', '.join(result['includes'])}")
     return 0
 
 
@@ -235,7 +237,11 @@ def delete(args: argparse.Namespace) -> int:
         print(f"Role '{name}' deleted successfully.")
         return 0
 
-    return in_session(run)
+    try:
+        return in_session(run)
+    except RoleIncluded as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
 
 
 def assign(args: argparse.Namespace) -> int:

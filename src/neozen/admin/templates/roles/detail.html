@@ -66,6 +66,15 @@
     {% else %}
     <p class="text-muted">No permissions assigned.</p>
     {% endif %}
+    {% if role.includes %}
+    <p>
+        Includes
+        {% for included in role.includes.split(",") %}
+        <a href="roles/{{ included }}" class="badge">{{ included }}</a>
+        {% endfor %}
+        : the permissions above count theirs.
+    </p>
+    {% endif %}
 </article>
 
 <article>

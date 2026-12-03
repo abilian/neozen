@@ -38,7 +38,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, synonym
 from sqlalchemy.types import TypeDecorator
 
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import INCLUDES_ROOM, ScopeType
 from neozen.storage.sqlalchemy.base import Base
 
 
@@ -239,10 +239,20 @@ class Role(AuditColumns, Base):
         String(64), unique=True, nullable=False, index=True
     )
     description: Mapped[str] = mapped_column(Text(), nullable=False, default="")
-    permissions: Mapped[str] = mapped_column(
-        Text(), nullable=False, default=""
-    )  # Comma-separated permission strings
+    # Comma-separated permission strings: all the role grants, those of the
+    # roles it includes too, as `RoleService` keeps them.
+    permissions: Mapped[str] = mapped_column(Text(), nullable=False, default="")
     is_system: Mapped[bool] = mapped_column(Boolean(), default=False, nullable=False)
+    # The names of the roles it includes, comma-separated; `included`, all of
+    # them, transitively; `own_permissions`, its own permissions once it
+    # includes some (NULL: `permissions` are all its own).
+    includes: Mapped[str] = mapped_column(
+        String(INCLUDES_ROOM), nullable=False, default="", server_default=""
+    )
+    included: Mapped[str] = mapped_column(
+        String(INCLUDES_ROOM), nullable=False, default="", server_default=""
+    )
+    own_permissions: Mapped[str | None] = mapped_column(Text(), nullable=True)
 
     def __repr__(self) -> str:
         return f"<Role id={self.id} name={self.name}>"

@@ -56,7 +56,7 @@ def unreadable_name_index() -> Generator[None]:
 
 # The Alembic revision the models describe. A test keeps it equal to the
 # head of `migrations/versions/`.
-SCHEMA_REVISION = "0_15_removals"
+SCHEMA_REVISION = "0_16_role_includes"
 
 # NeoZen's own Alembic version table, so that a host's Alembic chain,
 # in `alembic_version`, and NeoZen's don't overwrite each other.

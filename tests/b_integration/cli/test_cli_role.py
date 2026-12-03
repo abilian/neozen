@@ -152,6 +152,23 @@ def test_delete(capsys: pytest.CaptureFixture[str]) -> None:
     assert run_json(capsys, "role", "list")["roles"] == []
 
 
+def test_a_role_including_another_holds_its_permissions(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main(["role", "create", "-n", "editor", "-p", "post:read"])
+    assert main(["role", "create", "-n", "chief", "-i", "editor"]) == 0
+    assert "Includes:    editor" in capsys.readouterr().out
+
+    chief = next(
+        r for r in run_json(capsys, "role", "list")["roles"] if r["name"] == "chief"
+    )
+    assert chief["permissions"] == ["post:read"]
+    assert chief["includes"] == ["editor"]
+
+    assert main(["role", "delete", "editor"]) == 1
+    assert "included by chief" in capsys.readouterr().err
+
+
 def test_the_table_shortens_long_permission_lists(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

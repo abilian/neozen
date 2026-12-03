@@ -44,8 +44,12 @@ role = Role(
 | `id` | str | Unique identifier |
 | `name` | str | Role name |
 | `description` | str | Human-readable description |
-| `permissions` | frozenset[str] | Granted permissions |
+| `permissions` | frozenset[str] | Granted permissions, those of the roles it includes too |
 | `is_system` | bool | System role (cannot be deleted) |
+| `includes` | frozenset[str] | The roles it includes, transitively |
+| `names` | frozenset[str] | The role's name and those of the roles it includes: what `roles_required` reads |
+
+`expand_roles(declared)` takes each role's own permissions and included names, and gives what each holds: a pure function, for roles kept elsewhere than in `RoleService`.
 
 ### Built-in Roles
 
@@ -110,20 +114,22 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 
 | Method | Description |
 |--------|-------------|
-| `create_role(name, permissions)` | Create a role |
+| `create_role(name, permissions, *, description, includes)` | Create a role; it holds what the roles it `includes` hold |
+| `update_role(name, *, permissions, description, includes)` | Change a role's own permissions or included roles; the roles that include it follow |
+| `delete_role(name)` | Delete a role; `RoleIncluded` while another includes it |
 | `assign_role(subject_id, role_name, *, scope, expires_at, granted_by)` | Give a role, everywhere without a scope; renews one already held there |
 | `revoke_role(subject_id, role_name, *, scope)` | Take it back |
 | `roles_applying(subject_id, scopes)` | The subject's global roles, and those in any of the scopes |
-| `held_applying(subject_id, scopes)` | The same, as `HeldRole` values: each with its scope and the group it comes through, as `decide` reads them |
+| `held_applying(subject_id, scopes)` | The same, as `HeldRole` values: each with the scope and the group it comes through, as `decide` reads them |
 | `held_roles(subject_id)` | Every role in force the subject holds, wherever it applies: for a list's filter (`permitted`) |
-| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles give a permission: `everywhere`, `organizations`, `resources` |
+| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles grant a permission: `everywhere`, `organizations`, `resources` |
 | `ensure_builtin_roles(*, owner_permissions)` | Create the built-in roles that are missing, and add to the permissions of `organization:owner` |
 
 ## AuthorizationService
 
 | Method | Description |
 |--------|-------------|
-| `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one of its rows |
+| `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one row |
 | `has_permission(subject_id, permission, *, scopes, resource)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role |
 | `decide(...)` | The same arguments, returning the `Decision` |
 | `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied`, whose `decision` says why |
@@ -136,7 +142,7 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 |------|-------------|
 | `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
 | `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
-| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by its `name` (`NamedPolicy`), or else its class |
+| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by the `name` property (`NamedPolicy`), or else by the class |
 | `HeldRole(role, scope_type=GLOBAL, scope_id=None, resource_type=None, expires_at=None, group_id=None)` | A role held, where, until when, and through which group |
 | `in_scopes(held, scopes)` | The roles that apply in the scopes: the global ones and those given in one |
 | `granting(held, permission, resource_type=None)` | `GrantedScopes`: where the roles grant the permission |

@@ -85,6 +85,18 @@ class GroupRoleError(AuthorizationError):
         )
 
 
+class RoleIncluded(AuthorizationError):
+    """A role that others include can't be deleted."""
+
+    def __init__(self, role_name: str, includers: list[str]) -> None:
+        self.role_name = role_name
+        self.includers = includers
+        super().__init__(
+            f"Role '{role_name}' is included by {', '.join(includers)}: "
+            "remove it from them first"
+        )
+
+
 class SystemRoleError(AuthorizationError):
     """Raised when trying to modify a system role."""
 

@@ -27,8 +27,14 @@
 
         <label for="permissions">
             Permissions
-            <input type="text" id="permissions" name="permissions" placeholder="e.g., posts:read, posts:write, comments:*" required>
+            <input type="text" id="permissions" name="permissions" placeholder="e.g., posts:read, posts:write, comments:*">
             <small>Comma-separated list of permissions. Format: <code>resource:action</code> or <code>resource:action:scope</code></small>
+        </label>
+
+        <label for="includes">
+            Includes
+            <input type="text" id="includes" name="includes" placeholder="e.g., collaborator">
+            <small>Comma-separated names of roles whose permissions this one holds too.</small>
         </label>
 
         <div class="grid">

@@ -243,7 +243,7 @@ def has_role(name: str) -> bool:
     Asks the extension's ``role_service``, once per request whatever the
     number of checks, so a host's ``User.has_role`` can delegate to it.
     """
-    return any(role.name == name for role in _subject_roles())
+    return any(name in role.names for role in _subject_roles())
 
 
 def has_permission(permission: str) -> bool:

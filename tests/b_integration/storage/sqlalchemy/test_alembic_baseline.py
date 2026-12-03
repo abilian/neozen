@@ -198,7 +198,8 @@ class TestBaselineDowngrade:
         with pytest.raises(RuntimeError, match=r"one-way.*backup"):
             command.downgrade(alembic_cfg, REVERSIBLE)
 
-        assert _revision(alembic_db_url) == SCHEMA_REVISION
+        # The later revisions step down; the removals stay.
+        assert _revision(alembic_db_url) == "0_15_removals"
 
 
 class TestBaselineMetadata:

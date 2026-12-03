@@ -10,7 +10,7 @@ Defines the core models for role-based access control:
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
@@ -197,9 +197,12 @@ class Role:
         id: Unique identifier
         name: Role name (e.g., "admin", "editor", "viewer")
         description: Human-readable description
-        permissions: Set of permissions granted by this role
+        permissions: Set of permissions granted by this role, those of the
+            roles it includes too
         is_system: Whether this is a built-in role that cannot be deleted
         created_at: When the role was created
+        includes: The names of the roles it includes, transitively: whoever
+            holds it holds them, for `roles_required` too
     """
 
     id: str
@@ -208,6 +211,12 @@ class Role:
     description: str = ""
     is_system: bool = False
     created_at: datetime | None = None
+    includes: frozenset[str] = frozenset()
+
+    @property
+    def names(self) -> frozenset[str]:
+        """Its name and those of the roles it includes."""
+        return self.includes | {self.name}
 
     def has_permission(self, permission: str | Permission) -> bool:
         """Check if this role has a specific permission.
@@ -228,6 +237,58 @@ class Role:
             if perm.matches(required):
                 return True
         return False
+
+
+# Room for the names a role includes, comma-separated, in NeoZen's table.
+INCLUDES_ROOM = 1024
+
+
+@dataclass(frozen=True)
+class Expanded:
+    """What a role holds once its inclusions are followed."""
+
+    permissions: frozenset[str]
+    included: frozenset[str]
+
+
+def expand_roles(
+    declared: Mapping[str, tuple[Iterable[str], Iterable[str]]],
+) -> dict[str, Expanded]:
+    """For each role, by name, every permission it grants and every role it
+    includes, transitively.
+
+    Args:
+        declared: For each role, its own permissions and the names of the
+            roles it includes
+
+    Raises:
+        ValueError: A role that includes an unknown one, or itself through
+            others
+    """
+    done: dict[str, Expanded] = {}
+
+    def visit(name: str, path: tuple[str, ...]) -> Expanded:
+        if name in path:
+            msg = f"Roles that include one another: {' > '.join((*path, name))}"
+            raise ValueError(msg)
+        if name in done:
+            return done[name]
+        if name not in declared:
+            msg = f"{path[-1]!r} includes {name!r}, which isn't a role"
+            raise ValueError(msg)
+        own, includes = declared[name]
+        permissions: set[str] = set(own)
+        included: set[str] = set()
+        for other in includes:
+            expanded = visit(other, (*path, name))
+            permissions |= expanded.permissions
+            included |= expanded.included | {other}
+        done[name] = Expanded(frozenset(permissions), frozenset(included))
+        return done[name]
+
+    for name in declared:
+        visit(name, ())
+    return done
 
 
 @dataclass(frozen=True)
@@ -361,16 +422,21 @@ _EVERYTHING = Permission.parse("*:*")
 
 
 def group_may_hold(
-    name: str, permissions: Iterable[str], withheld: Collection[str] = ()
+    name: str,
+    permissions: Iterable[str],
+    withheld: Collection[str] = (),
+    included: Collection[str] = (),
 ) -> bool:
     """Whether a group may hold the role of that name and permissions.
 
     Not one of `GROUPS_CANT_HOLD`, nor one granting ``*:*`` (which a role can
     gain after it was given), nor one of `withheld`: the console's
-    `require_role`, which can change after it was given.
+    `require_role`, which can change after it was given. Nor one including
+    any of them (`included`, transitively).
     """
+    names = {name, *included}
     return (
-        name not in GROUPS_CANT_HOLD
-        and name not in withheld
+        names.isdisjoint(GROUPS_CANT_HOLD)
+        and names.isdisjoint(withheld)
         and not any(Permission.parse(p).matches(_EVERYTHING) for p in permissions)
     )

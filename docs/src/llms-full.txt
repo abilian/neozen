@@ -3005,6 +3005,24 @@ admin_role = Role(
 assert admin_role.has_permission("user:read")
 ```
 
+### Roles That Include Roles
+
+A role can include others, and whoever holds it holds them too: their permissions, and their names for `roles_required` and `holds_any_role`.
+
+```python
+roles = role_service(session)
+await roles.create_role("ticket", ["issue:create"])
+await roles.create_role("collaborator", ["repo:push"], includes=["ticket"])
+await roles.create_role("committer", ["repo:merge"], includes=["collaborator"])
+
+await roles.update_role("ticket", permissions=["issue:create", "issue:comment"])
+# committer now grants issue:comment too
+```
+
+`RoleService` stores, with each role, everything it grants, so a check reads one row per role. It recomputes the roles that include a role whenever that role changes, through `create_role`, `update_role`, or the console. A role that includes an unknown one, or itself through others, is refused, and so is `organization:owner`. A role that others include can't be deleted (`RoleIncluded`). A group can't hold a role that includes one a group can't hold.
+
+The console and `neozen role create --include NAME` take included roles too. Inclusion needs a role model with `includes`, `included` and `own_permissions` (`IncludingRoleModel`), as NeoZen's own has since schema revision `0_16_role_includes`.
+
 ### Built-in Roles
 
 NeoZen provides four system roles:
@@ -3064,8 +3082,8 @@ await roles.assign_role(ann.id, "editor", scope=organization(agency.id))
 await roles.assign_role(bob.id, "viewer", scope=resource("project", str(project.id)))
 ```
 
-- **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use its ids.
-- **A resource** is the application's: NeoZen knows its type, a name you choose, and its id, as text: `str(project.id)` if yours are numbers or UUIDs. A role on the project 42 is none on the document 42.
+- **An organization** is its id. NeoZen's `organizations` table isn't required: an application with a tenants table of its own may use those ids.
+- **A resource** is the application's. NeoZen knows the resource's type, a name you choose. Ids are text: `str(project.id)` if yours are numbers or UUIDs. A role on the project 42 is none on the document 42.
 - A role is held once in a scope: assigning it again renews it, with the new expiry.
 - The built-in roles `superuser`, `admin` and `user` are refused in an organization.
 
@@ -3083,7 +3101,7 @@ allowed = await authorization.has_permission(
 ```
 
 !!! danger "The organization comes from the resource's row"
-    Load the project, then take its `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
+    Load the project, then take the project's `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
 
 `require_permission` takes `scopes` too. The decorators (`roles_required`, `permissions_required`) read global roles only, and ask the same policies (below): a check within an organization needs the resource, so it belongs in the handler.
 
@@ -3152,7 +3170,7 @@ It converts the ids to the columns' types. A policy of yours has no SQL form: `p
 
 `scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: a resource without a type, or an organization. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
 
-0.15 removed `ScopeType.TEAM`, and its upgrade stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
+0.15 removed `ScopeType.TEAM`. The upgrade to 0.15 stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
 
 ## Policies and Decisions
 
@@ -3182,7 +3200,7 @@ str(decision)
 
 `ANONYMOUS` stands for a visitor who isn't signed in and holds no role. A policy may allow them ("anyone reads a public project").
 
-The decision itself is a pure function, `decide(held, policies, subject_id, permission, resource)`, sync. An application whose roles live in its own tables builds `HeldRole` values and calls it from a git hook or a command, without NeoZen's storage.
+The decision itself is a pure function, `decide(held, policies, subject_id, permission, resource)`, sync. An application whose roles live in tables of its own builds `HeldRole` values and calls it from a git hook or a command, without NeoZen's storage.
 
 ## Testing Your Rules
 
@@ -5432,8 +5450,12 @@ role = Role(
 | `id` | str | Unique identifier |
 | `name` | str | Role name |
 | `description` | str | Human-readable description |
-| `permissions` | frozenset[str] | Granted permissions |
+| `permissions` | frozenset[str] | Granted permissions, those of the roles it includes too |
 | `is_system` | bool | System role (cannot be deleted) |
+| `includes` | frozenset[str] | The roles it includes, transitively |
+| `names` | frozenset[str] | The role's name and those of the roles it includes: what `roles_required` reads |
+
+`expand_roles(declared)` takes each role's own permissions and included names, and gives what each holds: a pure function, for roles kept elsewhere than in `RoleService`.
 
 ### Built-in Roles
 
@@ -5498,20 +5520,22 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 
 | Method | Description |
 |--------|-------------|
-| `create_role(name, permissions)` | Create a role |
+| `create_role(name, permissions, *, description, includes)` | Create a role; it holds what the roles it `includes` hold |
+| `update_role(name, *, permissions, description, includes)` | Change a role's own permissions or included roles; the roles that include it follow |
+| `delete_role(name)` | Delete a role; `RoleIncluded` while another includes it |
 | `assign_role(subject_id, role_name, *, scope, expires_at, granted_by)` | Give a role, everywhere without a scope; renews one already held there |
 | `revoke_role(subject_id, role_name, *, scope)` | Take it back |
 | `roles_applying(subject_id, scopes)` | The subject's global roles, and those in any of the scopes |
-| `held_applying(subject_id, scopes)` | The same, as `HeldRole` values: each with its scope and the group it comes through, as `decide` reads them |
+| `held_applying(subject_id, scopes)` | The same, as `HeldRole` values: each with the scope and the group it comes through, as `decide` reads them |
 | `held_roles(subject_id)` | Every role in force the subject holds, wherever it applies: for a list's filter (`permitted`) |
-| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles give a permission: `everywhere`, `organizations`, `resources` |
+| `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles grant a permission: `everywhere`, `organizations`, `resources` |
 | `ensure_builtin_roles(*, owner_permissions)` | Create the built-in roles that are missing, and add to the permissions of `organization:owner` |
 
 ## AuthorizationService
 
 | Method | Description |
 |--------|-------------|
-| `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one of its rows |
+| `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one row |
 | `has_permission(subject_id, permission, *, scopes, resource)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role |
 | `decide(...)` | The same arguments, returning the `Decision` |
 | `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied`, whose `decision` says why |
@@ -5524,7 +5548,7 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 |------|-------------|
 | `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
 | `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
-| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by its `name` (`NamedPolicy`), or else its class |
+| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by the `name` property (`NamedPolicy`), or else by the class |
 | `HeldRole(role, scope_type=GLOBAL, scope_id=None, resource_type=None, expires_at=None, group_id=None)` | A role held, where, until when, and through which group |
 | `in_scopes(held, scopes)` | The roles that apply in the scopes: the global ones and those given in one |
 | `granting(held, permission, resource_type=None)` | `GrantedScopes`: where the roles grant the permission |

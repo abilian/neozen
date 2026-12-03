@@ -41,6 +41,7 @@ from advanced_alchemy.exceptions import IntegrityError
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import CursorResult, exc, select, update
 
+from neozen.core.authz.services import included_names
 from neozen.core.factors.password import verify_hash
 from neozen.core.groups import GroupService
 from neozen.core.groups.service import GroupAlreadyExistsError
@@ -188,7 +189,9 @@ class SCIMSubjectAdapter:
     async def _administers(self, subject: Subject) -> bool:
         roles = await roles_in_force(self.subjects.session, subject.id)
         return any(
-            role.name == self.require_role or makes_superadmin(role) for role in roles
+            self.require_role in {role.name, *included_names(role)}
+            or makes_superadmin(role)
+            for role in roles
         )
 
     async def _let_go(self, subject: Subject) -> None:
