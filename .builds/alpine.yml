@@ -17,7 +17,7 @@ tasks:
   - install: |
       cd neozen*
       # Playwright has no musl wheels; browser tests run on Ubuntu.
-      uv sync --no-group playwright
+      uv sync -q --no-group playwright
       # Each task is a new login, so the group applies from the next task on.
       sudo addgroup build docker
       sudo service docker start

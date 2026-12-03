@@ -30,7 +30,7 @@ tasks:
       echo "Building on Ubuntu 2404"
       sudo pip install --break-system-packages -U uv nox
       cd neozen*
-      uv sync
+      uv sync -q
       uv run playwright install --with-deps chromium
 
   - test: |
