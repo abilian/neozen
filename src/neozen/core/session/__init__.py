@@ -10,7 +10,12 @@ from neozen.core.session.service import (
     SessionRevokedError,
     SessionService,
 )
-from neozen.core.session.stamps import password_stamp, stamp_holds, subject_stamp
+from neozen.core.session.stamps import (
+    keep_session,
+    password_stamp,
+    stamp_holds,
+    subject_stamp,
+)
 
 __all__ = [
     "SessionError",
@@ -19,6 +24,7 @@ __all__ = [
     "SessionNotFoundError",
     "SessionRevokedError",
     "SessionService",
+    "keep_session",
     "password_stamp",
     "stamp_holds",
     "subject_stamp",

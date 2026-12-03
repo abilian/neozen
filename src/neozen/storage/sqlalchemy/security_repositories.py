@@ -191,23 +191,10 @@ class SQLAlchemyRateLimitStore:
             )
             session.add(attempt)
             # Nothing else deletes the attempts on a key nobody tries again.
+            # Those a lock counted stay until then, and don't count once it
+            # ended (`_entry`): its row outlives them, deleted later still.
             await session.execute(
                 delete(LoginAttempt).where(LoginAttempt.timestamp < now - MAX_IDLE)
-            )
-            # A lock that ended goes with the attempts it counted, as in
-            # `InMemoryRateLimitStore`, whose entry expires with its lock:
-            # left, they would lock again at the next failure. The lock
-            # stays: attempts made before it ended may be written yet.
-            ended = (
-                RateLimitLock.key == LoginAttempt.key,
-                RateLimitLock.locked_until < now,
-            )
-            await session.execute(
-                delete(LoginAttempt).where(
-                    exists().where(
-                        *ended, LoginAttempt.timestamp < RateLimitLock.locked_until
-                    )
-                )
             )
             await session.execute(
                 delete(RateLimitLock).where(RateLimitLock.locked_until < now - MAX_IDLE)

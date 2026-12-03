@@ -9,6 +9,7 @@ import typing
 
 from tortoise import Model
 from tortoise.exceptions import DoesNotExist as TortoiseDoesNotExist
+from tortoise.expressions import Q
 
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 
@@ -81,6 +82,19 @@ class TortoiseRepository[ModelT: Model]:
         """Set `field` if it still holds `expected`; see
         `ClaimingRepositoryProtocol.swap`."""
         updated = await self.model_type.filter(pk=obj.pk, **{field: expected}).update(**{
+            field: value
+        })
+        if not updated:
+            return False
+        setattr(obj, field, value)
+        return True
+
+    async def advance(self, obj: ModelT, field: str, value: typing.Any) -> bool:
+        """Set `field` if NULL or lower, in one conditional update; whether
+        this call did (the TOTP and WebAuthn factors' `advance`)."""
+        is_null: dict[str, typing.Any] = {f"{field}__isnull": True}
+        lower = Q(**is_null) | Q(**{f"{field}__lt": value})
+        updated = await self.model_type.filter(lower, pk=obj.pk).update(**{
             field: value
         })
         if not updated:

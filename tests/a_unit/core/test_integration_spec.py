@@ -532,6 +532,14 @@ class CustomUserRepo:
             setattr(obj, k, v)
         return obj
 
+    async def swap(
+        self, obj: CustomUser, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        if getattr(obj, field) != expected:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: CustomUser) -> None:
         self._users.remove(obj)
 

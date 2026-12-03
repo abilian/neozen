@@ -163,34 +163,44 @@ class SQLRepository[Model: DataclassInstance]:
 
     async def claim(self, obj: Model, field: str, value: typing.Any) -> bool:
         """Set `field` if it is still NULL; see `ClaimingRepositoryProtocol.claim`."""
-        [column] = self._columns([field])
-        query = (
-            f"UPDATE {self.table_name} SET {column} = :value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
-            f" WHERE {self.primary_key} = :pk_value AND {column} IS NULL"
-            f" RETURNING {self.primary_key}"
-        )
-        params = {"value": value, "pk_value": getattr(obj, self.primary_key)}
-        if await self.database.fetch_one(query, params) is None:
-            return False
-        setattr(obj, field, value)
-        return True
+        return await self._set_where(obj, field, value, "IS NULL")
 
     async def swap(
         self, obj: Model, field: str, expected: typing.Any, value: typing.Any
     ) -> bool:
         """Set `field` if it still holds `expected`; see
         `ClaimingRepositoryProtocol.swap`."""
+        if expected is None:
+            return await self._set_where(obj, field, value, "IS NULL")
+        return await self._set_where(obj, field, value, "= :expected", expected)
+
+    async def advance(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if NULL or lower, in one conditional update; whether
+        this call did (the TOTP and WebAuthn factors' `advance`)."""
+        return await self._set_where(
+            obj, field, value, "IS NULL OR {column} < :expected", value
+        )
+
+    async def _set_where(
+        self,
+        obj: Model,
+        field: str,
+        value: typing.Any,
+        condition: str,
+        expected: typing.Any = None,
+    ) -> bool:
+        """Set `field` where the row still meets `condition` on it, a fixed
+        fragment of this class's (`{column} <condition>`); whether it did."""
         [column] = self._columns([field])
+        holds = f"{column} {condition.format(column=column)}"
         query = (
             f"UPDATE {self.table_name} SET {column} = :value"  # ruff: ignore[hardcoded-sql-expression]  # ken: names checked by _columns
-            f" WHERE {self.primary_key} = :pk_value AND {column} = :expected"
+            f" WHERE {self.primary_key} = :pk_value AND ({holds})"
             f" RETURNING {self.primary_key}"
         )
-        params = {
-            "value": value,
-            "expected": expected,
-            "pk_value": getattr(obj, self.primary_key),
-        }
+        params = {"value": value, "pk_value": getattr(obj, self.primary_key)}
+        if ":expected" in condition:
+            params["expected"] = expected
         if await self.database.fetch_one(query, params) is None:
             return False
         setattr(obj, field, value)

@@ -11,7 +11,7 @@ class PasswordFactor[S: PasswordSubjectModel]:
     def __init__(
         self,
         identifier: IdentifierProtocol[S],
-        subject_storage: RepositoryProtocol[S],
+        subject_storage: PasswordSubjectStorage[S],
         hasher: PasswordHasherProtocol,
     ) -> None: ...
 ```
@@ -45,6 +45,13 @@ class UserRepoAdapter:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
+
+    async def swap(self, obj: User, field: str, expected, value) -> bool:
+        # One conditional UPDATE: set `field` to `value` where the row still
+        # holds `expected` (NULL for None); True if it matched a row, then
+        # set it on `obj` too. A sign-in stores a rehashed password this way,
+        # so a password changed meanwhile isn't overwritten.
+        ...
 
     # Other methods can raise NotImplementedError if unused
 

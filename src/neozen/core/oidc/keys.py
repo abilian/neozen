@@ -16,14 +16,18 @@ import json
 import os
 import secrets
 import stat
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from neozen.core.exceptions import NeoZenException
+
+if sys.platform != "win32":
+    import fcntl
 
 SigningAlgorithm = Literal["RS256", "ES256"]
 
@@ -283,8 +287,10 @@ class FileKeyManager:
     after its rotation, which must exceed the lifetime of the tokens it
     signed, however many rotations follow; a rotation deletes those older.
     The rotation time is the file's mtime, so copying the key files keeps
-    it only with `cp -p`. One rotation at a time: two at once can lose the
-    key the first made.
+    it only with `cp -p`. Rotations take turns, on a lock on `<path>.lock`
+    that the system releases if the process dies; two at once could lose
+    the key the first made. Not on Windows, which has no such lock: rotate
+    from one process there.
 
     The constructor reads (or creates) the files synchronously, so a bad
     key file fails at startup rather than at the first token request.
@@ -362,6 +368,10 @@ class FileKeyManager:
         return next((k for k in self._live_keys() if k.kid == kid), None)
 
     async def rotate_key(self) -> SigningKey:
+        with _one_rotation_at_a_time(self.path):
+            return self._rotate()
+
+    def _rotate(self) -> SigningKey:
         staging = _staged_key_file(self.path)
         oldest = time.time() - self.retention.total_seconds()
         for path in list(self._retired_paths()):
@@ -385,6 +395,20 @@ class FileKeyManager:
         staging.replace(self.path)
         self._load()
         return self._active
+
+
+@contextlib.contextmanager
+def _one_rotation_at_a_time(path: Path) -> Generator[None]:
+    """Wait for any other rotation of `path`'s key, then hold its lock."""
+    if sys.platform == "win32":
+        yield
+        return
+    lock = os.open(path.with_name(path.name + ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(lock)  # and with it the lock
 
 
 def _unique_sibling(path: Path) -> Path:

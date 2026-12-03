@@ -65,6 +65,17 @@ class PasswordSubjectModel(Subject):
     hashed_password: str | None
 
 
+class PasswordSubjectStorage[S](RepositoryProtocol[S], typing.Protocol):
+    """Where the factor finds and updates subjects."""
+
+    async def swap(
+        self, obj: S, field: str, expected: typing.Any, value: typing.Any
+    ) -> bool:
+        """See `ClaimingRepositoryProtocol.swap`. Required: a sign-in stores
+        its rehash over the hash it checked only."""
+        ...
+
+
 class PasswordAuthenticateRequest(BaseModel):
     """Request model for password authentication."""
 
@@ -97,7 +108,7 @@ class PasswordFactor[S: PasswordSubjectModel]:
     def __init__(
         self,
         identifier: IdentifierProtocol[S],
-        subject_storage: RepositoryProtocol[S],
+        subject_storage: PasswordSubjectStorage[S],
         hasher: PasswordHasherProtocol,
         *,
         active_attribute: str | None = "is_active",
@@ -157,28 +168,37 @@ class PasswordFactor[S: PasswordSubjectModel]:
         if not is_valid or not self._is_active(subject):
             raise InvalidCredentialsError
 
-        if updated_hash is not None:
-            subject = await self._rehash(subject, updated_hash)
-        return subject
+        if updated_hash is None:
+            return subject
+        checked = subject.hashed_password
+        # Over the hash checked only: a password changed meanwhile stays.
+        if await self.subject_storage.swap(
+            subject, "hashed_password", checked, updated_hash
+        ):
+            return subject
+        return await self._stored_meanwhile(identifier, checked, request.password)
 
-    async def _rehash(self, subject: S, updated_hash: str) -> S:
-        """Store the checked password's hash anew (stronger settings).
+    async def _stored_meanwhile(
+        self, identifier: typing.Any, checked: str, password: str
+    ) -> S:
+        """The subject, if the hash stored since the check is of this password.
 
-        Over the hash checked only, where the storage can say (`swap`): a
-        password changed meanwhile stays, and this sign-in, with the former
-        one, fails.
+        Another sign-in rehashing it too stored it, and this one stands. A
+        new password, or a storage that serves the row as this request first
+        read it (the same hash), fails it.
 
         Raises:
-            InvalidCredentialsError: The password changed meanwhile.
+            InvalidCredentialsError: Not this password, or can't tell.
         """
-        swap = getattr(self.subject_storage, "swap", None)
-        if swap is None:
-            return await self.subject_storage.update_obj(
-                subject, hashed_password=updated_hash
-            )
-        if not await swap(
-            subject, "hashed_password", subject.hashed_password, updated_hash
-        ):
+        try:
+            subject = await self.identifier.get_by_identifier(identifier)
+        except DoesNotExist:
+            raise InvalidCredentialsError from None
+        stored = subject.hashed_password
+        if stored is None or stored == checked or not self._is_active(subject):
+            raise InvalidCredentialsError
+        is_valid, _ = await verify_hash(self.hasher, password, stored)
+        if not is_valid:
             raise InvalidCredentialsError
         return subject
 
@@ -236,7 +256,7 @@ def subject_is_active(
 
 def create_password_factor(
     identifier: IdentifierProtocol[typing.Any],
-    subject_storage: RepositoryProtocol[typing.Any],
+    subject_storage: PasswordSubjectStorage[typing.Any],
     hasher: PasswordHasherProtocol,
     *,
     active_attribute: str | None = "is_active",
@@ -269,6 +289,7 @@ __all__ = [
     "PasswordFactorError",
     "PasswordHasherProtocol",
     "PasswordSubjectModel",
+    "PasswordSubjectStorage",
     "create_password_factor",
     "subject_is_active",
     "verify_hash",

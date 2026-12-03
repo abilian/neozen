@@ -131,11 +131,12 @@ def _unusable_secrets(subjects: list[dict[str, Any]]) -> list[str]:
 
 
 def _team_roles(dumped: dict[str, Any]) -> int:
-    """Roles in a team, which 0.15 removed: only their owner knows whether
-    each is an organization's or a resource's, and which."""
+    """Roles in a team, which 0.15 removed, held or offered by an invitation:
+    only their owner knows whether each is an organization's or a
+    resource's, and which."""
     return sum(
-        row.get("scope_type") == "team"
-        for table in ("role_assignments", "group_role_assignments")
+        str(row.get("scope_type")).lower() == "team"
+        for table in ("role_assignments", "group_role_assignments", "invitation_grants")
         for row in dumped.get(table, [])
     )
 

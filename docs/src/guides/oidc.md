@@ -123,7 +123,7 @@ from neozen.core.oidc import FileKeyManager
 manager = FileKeyManager("/etc/myapp/oidc-signing-key.pem", retention=timedelta(days=1))
 ```
 
-The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, and the one there to `<path>.previous.<time>`: each stays in the JWKS for `retention` after its rotation (set it above your ID and access token lifetimes), however many rotations follow, and a rotation deletes those older. Rotate from one process at a time. Back up the files.
+The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, and the one there to `<path>.previous.<time>`: each stays in the JWKS for `retention` after its rotation (set it above your ID and access token lifetimes), however many rotations follow, and a rotation deletes those older. Rotations take turns, on a lock on `<path>.lock` (not on Windows: rotate from one process there). Back up the files.
 
 For a database or KMS, implement the `KeyManager` protocol.
 

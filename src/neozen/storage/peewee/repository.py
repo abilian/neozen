@@ -153,6 +153,23 @@ class PeeweeRepository[Model: peewee.Model]:
         setattr(obj, field, value)
         return True
 
+    async def advance(self, obj: Model, field: str, value: typing.Any) -> bool:
+        """Set `field` if NULL or lower, in one conditional update; whether
+        this call did (the TOTP and WebAuthn factors' `advance`)."""
+
+        def _advance() -> int:
+            column = getattr(self.model_type, field)
+            primary_key = self.model_type._meta.primary_key
+            update = self.model_type.update({column: value}).where(
+                primary_key == obj.get_id(), column.is_null() | (column < value)
+            )
+            return typing.cast("int", update.execute())
+
+        if await self._run_sync(_advance) == 0:
+            return False
+        setattr(obj, field, value)
+        return True
+
     async def delete(self, obj: Model) -> None:
         """Delete a model instance."""
 

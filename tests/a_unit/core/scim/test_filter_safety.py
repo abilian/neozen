@@ -13,8 +13,17 @@ from neozen.core.scim.models import User
 
 
 @dataclasses.dataclass
+class Kind:
+    name: str = "default"
+    since: datetime = dataclasses.field(
+        default_factory=lambda: datetime(2020, 1, 1, tzinfo=UTC)
+    )
+
+
+@dataclasses.dataclass
 class Resource:
     user_name: str = "alice"
+    kind: type[Kind] = Kind  # a class, not an instance
     password: str = "s3cret"
     age: int = 30
     last_modified: datetime = dataclasses.field(
@@ -50,6 +59,12 @@ def test_password_is_not_an_oracle() -> None:
 def test_methods_are_not_attributes() -> None:
     assert not _matches("to_dict pr")
     assert not _matches("to_dict gt 1")
+
+
+def test_a_class_has_no_attributes() -> None:
+    """A dataclass's class gave its defaults, or crashed on a factory's."""
+    assert not _matches('kind.name eq "default"')
+    assert not _matches("kind.since pr")
 
 
 def test_a_non_string_username_is_refused() -> None:

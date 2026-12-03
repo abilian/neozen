@@ -227,9 +227,16 @@ class NeoZenRepository[Model: ModelProtocol](SQLAlchemyAsyncRepository[Model]):
 
 
 class SubjectRepository(NeoZenRepository[Subject]):
-    """Repository for Subject model."""
+    """Repository for Subject model.
+
+    `get_one_by` reads the row as stored now, not as this session first read
+    it: a sign-in that lost its rehash to another one looks again.
+    """
 
     model_type = Subject
+
+    async def get_one_by(self, **filters: typing.Any) -> Subject:
+        return await super().get_one_by(execution_options=_AS_NOW, **filters)
 
 
 class ApiTokenRepository(NeoZenRepository[ApiToken]):

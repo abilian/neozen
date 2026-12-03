@@ -38,6 +38,9 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 ASSIGNMENTS = ("role_assignments", "group_role_assignments")
+# Where a scope is stored: the assignments, as the enum's names; the grants of
+# pending invitations, as its values, which 0.15 would fail to read.
+SCOPED = (*ASSIGNMENTS, "invitation_grants")
 BEFORE = ("GLOBAL", "TEAM", "RESOURCE", "ORGANIZATION")
 AFTER = ("GLOBAL", "RESOURCE", "ORGANIZATION")
 DROPPED = {
@@ -78,6 +81,8 @@ def upgrade() -> None:
     }
     _refuse_teams(connection)
     _refuse_shared_names(connection)
+    if connection.dialect.name == "sqlite" and "parent_id" in present["groups"]:
+        _refuse_other_groups(inspector)
     told = _what_goes(connection, present)
     for index in inspector.get_indexes("groups"):
         name = index["name"]
@@ -136,7 +141,8 @@ def _drop_parent_id(connection: sa.Connection) -> None:
             for key in inspector.get_foreign_keys(name)
         )
     ]
-    # As stored: the columns have no types, so nothing is converted.
+    # As stored: the columns have no types, so nothing is converted. In
+    # memory, which suits SQLite's sizes.
     kept = [(table, connection.execute(sa.select(table)).all()) for table in referring]
     with op.batch_alter_table("groups", copy_from=_groups_before()) as batch:
         batch.drop_column("parent_id")
@@ -144,6 +150,19 @@ def _drop_parent_id(connection: sa.Connection) -> None:
         connection.execute(table.delete())
         if rows:
             connection.execute(table.insert(), [row._asdict() for row in rows])
+
+
+def _refuse_other_groups(inspector: sa.Inspector) -> None:
+    """SQLite makes `groups` again from 0.14's definition: a column the host
+    added, or one missing, would be lost or fail the copy."""
+    live = {c["name"] for c in inspector.get_columns("groups")}
+    if differ := sorted(live ^ {c.name for c in _groups_before().columns}):
+        msg = (
+            "groups differs from NeoZen 0.14's, which SQLite makes it again "
+            f"from: {', '.join(differ)}. Put it back as 0.14 left it, then "
+            "upgrade again."
+        )
+        raise RuntimeError(msg)
 
 
 def _groups_before() -> sa.Table:
@@ -202,9 +221,11 @@ def _refuse_teams(connection: sa.Connection) -> None:
             sa
             .select(sa.func.count())
             .select_from(sa.table(table, sa.column("scope_type")))
-            .where(sa.cast(sa.column("scope_type"), sa.String(16)) == "TEAM")
+            .where(
+                sa.func.lower(sa.cast(sa.column("scope_type"), sa.String(16))) == "team"
+            )
         )
-        for table in ASSIGNMENTS
+        for table in SCOPED
     }
     if any(counts.values()):
         found = ", ".join(f"{table}: {count}" for table, count in counts.items())

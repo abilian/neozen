@@ -10,7 +10,7 @@ from flask.globals import app_ctx
 from werkzeug.local import LocalProxy
 
 from neozen.core.authz.models import Permission
-from neozen.core.session import SessionError, subject_stamp
+from neozen.core.session import SessionError, keep_session, subject_stamp
 from neozen.core.sync import run_sync
 
 from .extension import _get_neozen
@@ -188,22 +188,9 @@ def logout_other_sessions(subject: SubjectLike) -> int:
     if session is None:
         msg = "logout_other_sessions needs a signed-in user."
         raise RuntimeError(msg)
-    if subject.id != session.subject_id:
-        msg = "logout_other_sessions takes the signed-in user."
-        raise ValueError(msg)
-    neozen = _get_neozen()
-    sessions = neozen._get_state().session_service
+    sessions = _get_neozen()._get_state().session_service
     assert sessions is not None  # the current session came from it
-    revoked = run_sync(
-        sessions.revoke_all_sessions(
-            session.subject_id, except_token_hash=session.token_hash
-        )
-    )
-    # Not read again: see `AuthBackendBase.keep_session`.
-    stamp = subject_stamp(subject)
-    if stamp is not None:
-        run_sync(sessions.stamp_session(session.token_hash, stamp))
-    return revoked
+    return run_sync(keep_session(sessions, session, subject))
 
 
 def confirm_login(*, remember: bool = False) -> None:

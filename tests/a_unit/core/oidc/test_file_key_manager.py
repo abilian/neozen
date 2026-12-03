@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import threading
 import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+
+if sys.platform != "win32":
+    import fcntl
 
 import anyio
 import jwt
@@ -152,7 +156,7 @@ async def test_a_rotation_deletes_the_keys_past_retention(tmp_path: Path) -> Non
 
     last = await manager.rotate_key()
 
-    assert _names(tmp_path) == ["oidc.pem", "oidc.pem.previous"]
+    assert _names(tmp_path) == ["oidc.pem", "oidc.pem.lock", "oidc.pem.previous"]
     assert len((await manager.get_jwks()).keys) == 2
     assert (await manager.get_active_signing_key()).kid == last.kid
 
@@ -216,3 +220,27 @@ def test_workers_starting_together_agree_on_one_key(tmp_path: Path) -> None:
     assert len(kids) == 6
     assert len(set(kids)) == 1
     assert sorted(p.name for p in tmp_path.iterdir()) == ["key.pem"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no flock on Windows")
+def test_a_rotation_waits_for_the_one_under_way(tmp_path: Path) -> None:
+    """Another process rotating holds the lock: this one starts after it."""
+    path = tmp_path / "key.pem"
+    manager = FileKeyManager(path)
+    before = manager._active.kid
+    rotated: list[str] = []
+
+    def rotate() -> None:
+        rotated.append(anyio.run(manager.rotate_key).kid)
+
+    with (tmp_path / "key.pem.lock").open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        thread = threading.Thread(target=rotate)
+        thread.start()
+        thread.join(timeout=0.5)
+        assert thread.is_alive()
+        assert manager._active.kid == before
+    thread.join(timeout=10)
+
+    assert not thread.is_alive()
+    assert rotated == [manager._active.kid] != [before]

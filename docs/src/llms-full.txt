@@ -215,7 +215,7 @@ What works in NeoZen, and what doesn't yet. NeoZen is 0.x: even a stable feature
 | Peewee, Tortoise ORM and plain SQL (`databases`) storage | The generic repository only. Sessions, OAuth, roles, groups and the admin console need SQLAlchemy |
 | `neozen.toml` | `neozen serve` reads `database`, `security.secret_key`, `session.cookie_secure` and `oauth_server`, and `create_admin_app()` without a config reads `database.url` and `security.secret_key`; `NeoZenFactory` also reads `password`, `totp`, `webauthn`, `oauth.providers` and `oauth_server`. `email`, `authorization`, `admin`, `logging`, the rest of `session` and `oauth.state_lifetime` and `default_scopes` are read by nothing (`admin` is validated, not applied), though `neozen config init` writes them |
 | PostgreSQL | The integration tests that use the database fixtures run on PostgreSQL in CI, and locally with `NEOZEN_TEST_DATABASE_URL` or `make test-postgres-docker`. The other tests use SQLite |
-| MariaDB, MySQL | Not supported yet. `DATETIME` keeps whole seconds, so what happens within a second can't be ordered (the password history, a renewed invitation). Nothing in the database stops a role from being assigned twice. With the default isolation level, two changes of a group's members at once can be mixed, or refused with an error. Downgrades of the schema fail. The integration tests run there (`make test-mariadb-docker`), and some fail for these reasons |
+| MariaDB, MySQL | Not supported yet. `DATETIME` keeps whole seconds, so what happens within a second can't be ordered (the password history, a renewed invitation). Nothing in the database stops a role from being assigned twice. With the default isolation level, two changes of a group's members at once can be mixed, or refused with an error. Downgrades of the schema fail. Nothing stops two groups of one keeper from sharing a name (no index on expressions). Revoking all of a subject's OAuth tokens reads from the transaction's snapshot, so it can miss a refresh committed meanwhile; `swap` needs a driver that reports the rows matched (`CLIENT_FOUND_ROWS`), not those changed. The integration tests run there (`make test-mariadb-docker`), and some fail for these reasons |
 
 ## Sketch
 
@@ -1111,7 +1111,7 @@ identifier = create_email_identifier(my_user_repo_adapter)
 factor = create_password_factor(identifier, my_user_repo_adapter, hasher)
 ```
 
-Adapter only needs `get_one_by(**filters)` and `update_obj(obj, **data)` for `PasswordFactor`.
+Adapter only needs `get_one_by(**filters)`, `update_obj(obj, **data)` and `swap(obj, field, expected, value)` for `PasswordFactor` ([how](https://neozen.lab.abilian.com/guides/bring-your-own-model/)).
 
 ## Email
 
@@ -1455,7 +1455,7 @@ class PasswordFactor[S: PasswordSubjectModel]:
     def __init__(
         self,
         identifier: IdentifierProtocol[S],
-        subject_storage: RepositoryProtocol[S],
+        subject_storage: PasswordSubjectStorage[S],
         hasher: PasswordHasherProtocol,
     ) -> None: ...
 ```
@@ -1489,6 +1489,13 @@ class UserRepoAdapter:
         for k, v in data.items():
             setattr(obj, k, v)
         return obj
+
+    async def swap(self, obj: User, field: str, expected, value) -> bool:
+        # One conditional UPDATE: set `field` to `value` where the row still
+        # holds `expected` (NULL for None); True if it matched a row, then
+        # set it on `obj` too. A sign-in stores a rehashed password this way,
+        # so a password changed meanwhile isn't overwritten.
+        ...
 
     # Other methods can raise NotImplementedError if unused
 
@@ -3925,7 +3932,7 @@ from neozen.core.oidc import FileKeyManager
 manager = FileKeyManager("/etc/myapp/oidc-signing-key.pem", retention=timedelta(days=1))
 ```
 
-The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, and the one there to `<path>.previous.<time>`: each stays in the JWKS for `retention` after its rotation (set it above your ID and access token lifetimes), however many rotations follow, and a rotation deletes those older. Rotate from one process at a time. Back up the files.
+The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, and the one there to `<path>.previous.<time>`: each stays in the JWKS for `retention` after its rotation (set it above your ID and access token lifetimes), however many rotations follow, and a rotation deletes those older. Rotations take turns, on a lock on `<path>.lock` (not on Windows: rotate from one process there). Back up the files.
 
 For a database or KMS, implement the `KeyManager` protocol.
 

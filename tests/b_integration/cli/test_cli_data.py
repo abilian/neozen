@@ -217,9 +217,14 @@ def test_a_dump_of_0_14_restores_without_what_went(
     (tmp_path / "0.14.json").write_text(json.dumps(dumped))
     tables["role_assignments"][0]["scope_type"] = "team"
     (tmp_path / "teams.json").write_text(json.dumps(dumped))
+    tables["role_assignments"][0]["scope_type"] = "resource"
+    tables["invitation_grants"] = [{"id": "ig1", "scope_type": "team"}]
+    (tmp_path / "offered.json").write_text(json.dumps(dumped))
 
     _use_an_empty_database(monkeypatch, tmp_path)
     assert main(["data", "restore", "--input", str(tmp_path / "teams.json")]) == 1
+    assert "1 roles are in a team scope" in capsys.readouterr().err
+    assert main(["data", "restore", "--input", str(tmp_path / "offered.json")]) == 1
     assert "1 roles are in a team scope" in capsys.readouterr().err
     assert _dump(tmp_path, "empty.json")["tables"]["subjects"] == []
     assert main(["data", "restore", "--input", str(tmp_path / "0.14.json")]) == 0

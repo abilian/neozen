@@ -239,7 +239,8 @@ def _get_one(item: Any, name: str) -> Any:
             if k.lower() == lower:
                 return v
         return None
-    if not dataclasses.is_dataclass(item):  # `displayName.x`
+    # `displayName.x`, or a class held in a field: no data of its own.
+    if not dataclasses.is_dataclass(item) or isinstance(item, type):
         return None
     # Object: only its data fields, in snake_case (SCIM uses camelCase). A
     # filter on `password` would be an oracle, one on `to_dict` a crash.
@@ -255,9 +256,9 @@ _NEVER_FILTERABLE = {"password"}
 _FILTERABLE: dict[type, frozenset[str]] = {}
 
 
-def _filterable(item: DataclassInstance | type[DataclassInstance]) -> frozenset[str]:
+def _filterable(item: DataclassInstance) -> frozenset[str]:
     """A dataclass's fields a filter may read: once per class, not per item."""
-    kind = item if isinstance(item, type) else type(item)
+    kind = type(item)
     if (names := _FILTERABLE.get(kind)) is None:
         names = frozenset(f.name for f in dataclasses.fields(item)) - _NEVER_FILTERABLE
         _FILTERABLE[kind] = names

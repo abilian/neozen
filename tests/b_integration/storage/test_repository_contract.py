@@ -33,6 +33,11 @@ from neozen.storage.tortoise import TortoiseRepository
 USED = datetime(2026, 1, 1, tzinfo=UTC)
 
 
+EARLIER = datetime(2026, 1, 2, 11, tzinfo=UTC)
+NOON = datetime(2026, 1, 2, 12, tzinfo=UTC)
+LATER = datetime(2026, 1, 2, 13, tzinfo=UTC)
+
+
 class _Base(DeclarativeBase):
     pass
 
@@ -209,6 +214,41 @@ async def test_a_swap_is_decided_by_the_stored_row(repository: Any) -> None:
     assert not await repository.swap(stale, "name", "old", "older")
 
     assert (await repository.get_one_by(id="a")).name == "new"
+
+
+@pytest.mark.anyio
+async def test_a_swap_to_the_same_value_is_a_check(repository: Any) -> None:
+    """It counts the row it matched, changed or not: TOTP checks a secret so."""
+    ticket = await repository.create(id="a", name="old", used_at=None)
+    stale = await repository.get_one_by(id="a")
+
+    assert await repository.swap(ticket, "name", "old", "old")
+    assert await repository.swap(ticket, "name", "old", "new")
+    assert not await repository.swap(stale, "name", "old", "old")
+
+
+@pytest.mark.anyio
+async def test_a_swap_from_none_matches_null(repository: Any) -> None:
+    ticket = await repository.create(id="a", name="x", used_at=None)
+    stale = await repository.get_one_by(id="a")
+
+    assert await repository.swap(ticket, "used_at", None, NOON)
+    assert not await repository.swap(stale, "used_at", None, LATER)
+
+    assert not await repository.advance(ticket, "used_at", EARLIER)  # stored
+
+
+@pytest.mark.anyio
+async def test_advance_only_goes_up(repository: Any) -> None:
+    """From NULL, or from a lower value: a passkey's counter, a TOTP step."""
+    ticket = await repository.create(id="a", name="x", used_at=None)
+
+    assert await repository.advance(ticket, "used_at", NOON)
+    assert not await repository.advance(ticket, "used_at", NOON)
+    assert not await repository.advance(ticket, "used_at", EARLIER)
+    assert await repository.advance(ticket, "used_at", LATER)
+
+    assert not await repository.advance(ticket, "used_at", LATER)  # stored
 
 
 @pytest.mark.anyio

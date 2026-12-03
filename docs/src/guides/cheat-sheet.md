@@ -297,7 +297,7 @@ identifier = create_email_identifier(my_user_repo_adapter)
 factor = create_password_factor(identifier, my_user_repo_adapter, hasher)
 ```
 
-Adapter only needs `get_one_by(**filters)` and `update_obj(obj, **data)` for `PasswordFactor`.
+Adapter only needs `get_one_by(**filters)`, `update_obj(obj, **data)` and `swap(obj, field, expected, value)` for `PasswordFactor` ([how](bring-your-own-model.md)).
 
 ## Email
 

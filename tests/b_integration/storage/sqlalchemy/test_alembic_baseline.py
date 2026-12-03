@@ -498,6 +498,25 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     assert "created_by" not in {c["name"] for c in inspector.get_columns("groups")}
 
 
+def test_upgrade_stops_on_a_column_the_host_added_to_groups(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """On SQLite: the table made again from 0.14's would lose it, and its
+    values. Elsewhere `parent_id` is dropped in place."""
+    engine = _engine(alembic_db_url)
+    if engine.dialect.name != "sqlite":
+        pytest.skip("only SQLite makes groups again")
+    command.upgrade(alembic_cfg, REVERSIBLE)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE groups ADD COLUMN color VARCHAR(8)")
+
+    with pytest.raises(RuntimeError, match=r"0\.14's.*: color"):
+        command.upgrade(alembic_cfg, "head")
+
+    assert _revision(alembic_db_url) == REVERSIBLE
+    assert "color" in {c["name"] for c in inspect(engine).get_columns("groups")}
+
+
 def test_upgrade_stops_on_groups_of_the_same_name_then_keeps_their_members(
     alembic_db_url: str, alembic_cfg: Config, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -721,13 +740,42 @@ def test_upgrade_stops_on_roles_in_a_team_then_goes_on_once_converted(
             )
         )
 
-    with pytest.raises(RuntimeError, match=r"team scope \(role_assignments: 1,"):
+        # Offered by an organization's invitation, as 0.14 allowed.
+        conn.execute(
+            text(
+                "INSERT INTO invitations (id, token_hash, email, role_names_json, "
+                "group_ids_json, message, status, organization_id, as_member, "
+                "by_application, created_at, expires_at) VALUES ('i1', 'h1', "
+                "'eve@example.com', '[]', '[]', '', 'pending', 'o1', FALSE, TRUE, "
+                "'2026-01-01', '2026-01-08')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO invitation_grants (id, invitation_id, role_id, "
+                "scope_type, scope_id) VALUES ('ig1', 'i1', 'r1', 'team', 'a')"
+            )
+        )
+
+    with pytest.raises(
+        RuntimeError,
+        match=r"team scope \(role_assignments: 1, .*invitation_grants: 1\)",
+    ):
         command.upgrade(alembic_cfg, "head")
     assert _revision(alembic_db_url) == REVERSIBLE
     with engine.begin() as conn:
         conn.execute(
             text(
                 "UPDATE role_assignments SET scope_type = 'ORGANIZATION' WHERE id = 't'"
+            )
+        )
+    with pytest.raises(RuntimeError, match=r"invitation_grants: 1\)"):
+        command.upgrade(alembic_cfg, "head")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE invitation_grants SET scope_type = 'organization', "
+                "scope_id = 'o1'"
             )
         )
     command.upgrade(alembic_cfg, "head")

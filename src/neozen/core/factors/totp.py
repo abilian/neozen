@@ -147,7 +147,10 @@ class SubjectRepositoryProtocol[S: TOTPSubjectModel](typing.Protocol):
         the database; whether this call did. `obj` is updated if so.
 
         Required: an enrollment acts on the subject as it was read, and a
-        concurrent one, or a disable, may have changed it since.
+        concurrent one, or a disable, may have changed it since. With
+        `expected == value` it is a check, which holds only if this
+        repository's writes for one request share a transaction (see
+        `ClaimingRepositoryProtocol.swap`).
         """
         ...
 

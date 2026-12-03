@@ -136,10 +136,18 @@ class ClaimingRepositoryProtocol[Model](RepositoryProtocol[Model], typing.Protoc
         self, obj: Model, field: str, expected: typing.Any, value: typing.Any
     ) -> bool:
         """Set `field` to `value`, if it still holds `expected` in the
-        database (not NULL): a write that a concurrent one can't undo.
+        database: a write that a concurrent one can't undo. `expected=None`
+        matches NULL.
+
+        It counts the row it matched, changed or not, so `expected == value`
+        checks the stored value: the TOTP factor checks a secret so. The
+        check holds while the row stays locked, until the transaction ends:
+        the factor's later writes must share it, as they do on one
+        SQLAlchemy session. A MySQL driver must report matched rows
+        (`CLIENT_FOUND_ROWS`, which SQLAlchemy's dialects set).
 
         Returns:
-            Whether this call set it. `obj` is updated if so.
+            Whether the row held `expected`. `obj` is updated if so.
         """
         ...
 
