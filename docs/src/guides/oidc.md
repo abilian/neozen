@@ -155,6 +155,8 @@ Standard OIDC scope-to-claims mapping is built in:
 | `phone` | phone_number, phone_number_verified |
 | `address` | address |
 
+NeoZen's subjects have no phone number or address, so the discovery document lists `openid`, `profile` and `email` only. If your subjects have `phone_number` or `address`, `DefaultClaimsProvider` returns them: add the scopes to `OIDCProviderMetadata(scopes_supported=...)`.
+
 The ID token and UserInfo contain the standard claims the granted scopes allow. For custom claims (a role, `groups`), return them in `SubjectClaims.extra` from your `ClaimsProvider`; they are not filtered by scope, since the provider receives the scopes and decides.
 
 ## Embedding in a Host Application

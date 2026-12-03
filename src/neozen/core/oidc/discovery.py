@@ -28,15 +28,10 @@ class OIDCProviderMetadata:
     revocation_endpoint: str | None = None
     end_session_endpoint: str | None = None
 
-    # Supported scopes (default: standard OIDC scopes)
+    # The scopes NeoZen's subjects have claims for. A host whose subjects
+    # have `address` or `phone_number` adds "address" or "phone".
     scopes_supported: list[str] = field(
-        default_factory=lambda: [
-            "openid",
-            "profile",
-            "email",
-            "address",
-            "phone",
-        ]
+        default_factory=lambda: ["openid", "profile", "email"]
     )
 
     # Response types (OIDC Core 1.0 Section 3)

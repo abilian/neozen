@@ -50,6 +50,9 @@ Requests that run at the same moment, in every version up to 0.14.0:
 - A passkey's sign counter only goes up: of two sign-ins checked at once, the lower count could overwrite the higher, which weakens the detection of a cloned authenticator. Of two with one count, as a clone's would be, the second is refused; an authenticator that keeps no counter (always 0) still signs in.
 - Revoking an API token twice at once revokes it, and writes it in the audit log, once.
 - A reset link, a magic link or an email code that expires while its use is being checked isn't spent.
+- The console's group page offered every account to add, members included, and for a group of an organization, people the console then refused: it offers those not in the group yet and, for an organization's group, its members.
+- The discovery document listed the `address` and `phone` scopes, for which NeoZen's subjects have no claims. A host whose subjects have `address` or `phone_number` adds them to `OIDCProviderMetadata(scopes_supported=...)`.
+- A SCIM filter listed an object's fields again for each attribute of each resource: `GET /Users` with a filter over 1,000 users takes 2.3 ms instead of 6.0.
 
 ### Changed
 

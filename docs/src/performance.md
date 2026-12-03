@@ -21,7 +21,7 @@ Measured on 2026-11-29, NeoZen 0.14.0, on an Apple M1 (8 cores, 16 GB), macOS 14
 | `permission_check` | `has_permission` for a subject with five roles, the match in the last | 0.7 | 0.9 | 0.6 |
 | `permission_through_groups` | `has_permission` for a subject in three groups of two roles each, the match in the last group's | 0.7 | 0.9 | |
 
-`scim_list` takes as long on 0.13.1: it slowed between 0.9.1 and 0.13.1, not in 0.14. A permission check is one query, whether the subject's roles come directly or through groups.
+`scim_list` took as long on 0.13.1: it slowed between 0.9.1 and 0.13.1, when filters stopped reading anything but an object's data fields, which were then listed for every attribute of every user. Listed once per class since, it takes 2.3 ms (median of three runs, 2026-12-03, same machine). A permission check is one query, whether the subject's roles come directly or through groups.
 
 Argon2 dominates anything that checks a password, on purpose: its cost is what makes a stolen hash expensive to crack. A confidential OAuth client pays it too, since its secret is stored the same way, so its token exchange takes about 35 ms more than the public client's above.
 

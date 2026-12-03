@@ -19,13 +19,17 @@ brackets is refused.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from neozen.core.scim.errors import SCIMFilterError
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 class FilterOp(StrEnum):
@@ -239,9 +243,8 @@ def _get_one(item: Any, name: str) -> Any:
         return None
     # Object: only its data fields, in snake_case (SCIM uses camelCase). A
     # filter on `password` would be an oracle, one on `to_dict` a crash.
-    fields = {f.name for f in dataclasses.fields(item)} - _NEVER_FILTERABLE
     snake = _camel_to_snake(name)
-    if snake in fields:
+    if snake in _filterable(item):
         return getattr(item, snake)
     return None
 
@@ -249,6 +252,19 @@ def _get_one(item: Any, name: str) -> Any:
 _NEVER_FILTERABLE = {"password"}
 
 
+_FILTERABLE: dict[type, frozenset[str]] = {}
+
+
+def _filterable(item: DataclassInstance | type[DataclassInstance]) -> frozenset[str]:
+    """A dataclass's fields a filter may read: once per class, not per item."""
+    kind = item if isinstance(item, type) else type(item)
+    if (names := _FILTERABLE.get(kind)) is None:
+        names = frozenset(f.name for f in dataclasses.fields(item)) - _NEVER_FILTERABLE
+        _FILTERABLE[kind] = names
+    return names
+
+
+@functools.lru_cache(maxsize=256)  # bounded: the names come from the client
 def _camel_to_snake(name: str) -> str:
     """Convert camelCase to snake_case."""
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()

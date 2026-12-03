@@ -493,6 +493,20 @@ class TestOIDCProviderMetadata:
         assert "RS256" in d["id_token_signing_alg_values_supported"]
         assert "S256" in d["code_challenge_methods_supported"]
 
+    def test_it_lists_the_scopes_it_has_claims_for(self) -> None:
+        """Not `address` and `phone`: subjects have neither."""
+        meta = OIDCProviderMetadata(
+            issuer="https://auth.example.com",
+            authorization_endpoint="https://auth.example.com/oauth/authorize",
+            token_endpoint="https://auth.example.com/oauth/token",
+            userinfo_endpoint="https://auth.example.com/userinfo",
+            jwks_uri="https://auth.example.com/.well-known/jwks.json",
+        )
+
+        for scope in set(meta.scopes_supported) - {"openid"}:
+            assert set(SCOPE_CLAIMS[scope]) & set(meta.claims_supported), scope
+        assert not {"address", "phone"} & set(meta.scopes_supported)
+
     def test_to_dict_omits_none(self) -> None:
         meta = OIDCProviderMetadata(
             issuer="https://auth.example.com",

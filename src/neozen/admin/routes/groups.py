@@ -119,7 +119,7 @@ async def group_detail(
             # They add whom they like, and the newcomer holds the roles.
             "in_charge": await service.get_group_keepers(group_id),
             "all_roles": await service.list_roles(),
-            "all_users": await service.list_subjects(limit=100),
+            "candidates": await service.group_candidates(group),
             "active_tab": tab,
         },
     )

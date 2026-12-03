@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, overload
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from neozen.core.audit.types import AuditLogEntry, AuditOutcome
@@ -1193,6 +1193,27 @@ class AdminService:
             added_at=datetime.now(UTC),
         )
         return await self.group_membership_repo.add(membership)
+
+    async def group_candidates(
+        self, group: Group, *, limit: int = 100
+    ) -> list[Subject]:
+        """Who may join the group: not in it yet, and a member of its
+        organization if it has one, as `add_group_member` requires."""
+        query = select(Subject).where(
+            ~exists().where(
+                GroupMembership.group_id == group.id,
+                GroupMembership.subject_id == Subject.id,
+            )
+        )
+        if group.organization_id is not None:
+            query = query.join(
+                OrganizationMembership,
+                (OrganizationMembership.subject_id == Subject.id)
+                & (OrganizationMembership.organization_id == group.organization_id),
+            )
+        return list(
+            await self.session.scalars(query.order_by(Subject.email).limit(limit))
+        )
 
     async def remove_group_member(self, group_id: str, subject_id: str) -> None:
         """Remove a member from a group.

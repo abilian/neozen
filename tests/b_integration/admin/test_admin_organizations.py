@@ -327,3 +327,32 @@ def test_an_application_tells_its_console_which_resources(
     else:
         assert (members, held) == ({ann, bob}, [3])
         assert "only the application knows" in answer.text
+
+
+def test_a_group_offers_whom_it_can_take(app: Litestar) -> None:
+    """Its organization's members, but those in it already; anyone, for a group
+    of no organization."""
+    with superadmin_client(app) as client:
+        agency, ann, bob = _run(client, app, _agency)
+
+        async def groups(service: AdminService) -> tuple[str, str, str]:
+            eve = await service.create_subject(email="eve@example.com")
+            await service.organization_service.add_member(
+                agency, eve.id, actor_id=APPLICATION
+            )
+            ours = await service.create_group("Juniors", organization_id=agency)
+            await service.add_group_member(ours.id, ann)
+            anyones = await service.create_group("Everyone")
+            return ours.id, anyones.id, eve.id
+
+        ours, anyones, eve = _run(client, app, groups)
+        offered = {
+            group: client.get(f"/groups/{group}").text.split('id="subject_id"')[1]
+            for group in (ours, anyones)
+        }
+
+    def options(page: str) -> set[str]:
+        return {who for who in (ann, bob, eve) if f'value="{who}"' in page}
+
+    assert options(offered[ours]) == {eve}  # Ann is in it, Bob a guest
+    assert options(offered[anyones]) == {ann, bob, eve}
