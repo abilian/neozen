@@ -1831,17 +1831,17 @@ NeoZen doesn't keep login statistics on the subject: a receiver like this one do
 
 ## Changing a Password
 
-After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays, and stands for the password of the subject you pass, as this request stored it; call it in the request that changes the password, or the current session ends too, as any session does when the password it was signed in with changes:
 
 ```python
-from neozen.ext.flask import logout_other_sessions
+from neozen.ext.flask import current_user, logout_other_sessions
 
 
 @app.route("/account/password", methods=["POST"])
 @login_required
 def change_password():
-    ...  # check the current password, store the new hash
-    logout_other_sessions()
+    ...  # check the current password, store the new hash on `current_user`
+    logout_other_sessions(current_user)
     return redirect(url_for("account"))
 ```
 
@@ -2061,16 +2061,17 @@ async def logout_submit(request: Request) -> Response:
 
 ## Changing a Password
 
-After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays:
+After the signed-in user sets a new password, end their other sessions, so a stolen one stops working. The current session stays, and stands for the password of the subject you pass, as this request stored it; call it in the request that changes the password, or the current session ends too, as any session does when the password it was signed in with changes:
 
 ```python
-from neozen.ext.litestar import logout_other_sessions
+from neozen.ext.litestar import get_current_user, logout_other_sessions
 
 
 @post("/account/password", guards=[login_required()])
 async def change_password(request: Request, data: PasswordForm) -> Redirect:
-    ...  # check the current password, store the new hash
-    await logout_other_sessions(request)
+    user = await get_current_user(request)
+    ...  # check the current password, store the new hash on `user`
+    await logout_other_sessions(request, user)
     return Redirect(path="/account")
 ```
 
@@ -2366,13 +2367,13 @@ async def delete_post(
 
 
 @app.post("/logout-others")
-async def logout_others(request: Request, _user: FreshUser) -> dict[str, int]:
-    return {"ended": await logout_other_sessions(request)}
+async def logout_others(request: Request, user: FreshUser) -> dict[str, int]:
+    return {"ended": await logout_other_sessions(request, user)}
 ```
 
 `login_user` sets the cookie on the `Response` FastAPI injects. If a handler returns a response of its own (a `RedirectResponse`), pass that one instead: FastAPI drops the cookies of the injected one.
 
-Signing out revokes the session on the server, so a copied cookie stops working too. `logout_other_sessions` is what to call after a password change.
+Signing out revokes the session on the server, so a copied cookie stops working too. `logout_other_sessions` is what to call after a password change, in the same request, with the subject as the change left it: the current session then stands for the new password, as any session ends when the password it was signed in with changes.
 
 The Starlette decorators (`login_required`, `fresh_login_required`, `roles_required`, `permissions_required`) work on FastAPI handlers too, if the handler takes `request: Request`. Dependencies are the better fit in FastAPI: they give the handler the user, and apply to a whole router with `APIRouter(dependencies=[...])`.
 
@@ -2609,6 +2610,7 @@ from neozen.core.email.console import ConsoleEmailSender
 # Email sender (use SMTPEmailSender in production)
 email_sender = ConsoleEmailSender()
 
+
 # Subject lookup adapter
 class SubjectEmailLookup:
     def __init__(self, session_factory):
@@ -2628,10 +2630,12 @@ class SubjectEmailLookup:
             repo = SubjectRepository(session=s)
             return await repo.exists(id=subject_id)
 
+
 # Token repository (in-memory for dev, SQLAlchemy for production)
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyMagicLinkTokenRepository,
 )
+
 token_repo = SQLAlchemyMagicLinkTokenRepository(session_factory)
 
 # Factor
@@ -2698,7 +2702,8 @@ if valid:
 
 - Tokens are **single-use** -- marked as used after verification
 - **Short expiry** -- 15 minutes by default
-- **Rate limited** -- max 3 pending tokens per subject
+- **Rate limited** -- max 3 pending tokens per subject, requests sent at once included
+- **Bound to the address** -- a link sent to an address the subject has changed since signs nobody in: the old mailbox may be someone else's now
 - **Hash stored** -- only the HMAC-SHA256 hash is in the database
 - **Anti-enumeration** -- response never reveals whether the email exists
 - **Cascade invalidation** -- using one token invalidates all others
@@ -2776,7 +2781,7 @@ After enrollment, verify TOTP codes during login:
 valid = await factor.authenticate(user, code="123456")
 ```
 
-A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own implements `advance(obj, field, value)` the same way: set the field only if it is still NULL or lower, in one conditional update, and say whether it did.
+A code is good once (RFC 6238 §5.2): the factor records the time step it accepted in `totp_last_counter` and refuses that step and earlier ones. With NeoZen's SQLAlchemy repository the step is recorded by a conditional update, so of two requests sending one code at the same moment, one gets through. A repository of your own implements `advance(obj, field, value)` the same way: set the field only if it is still NULL or lower, in one conditional update, and say whether it did. It implements `swap(obj, field, expected, value)` too, which sets the field only if it still holds `expected`: enrollment acts on the subject as the request read it, and a confirmation, a new enrollment or a disable may have changed it since.
 
 A stored secret that isn't base32, or is under 112 bits once decoded (NIST SP 800-63B), raises `UnusableTOTPSecretError`, whatever the code. The secrets NeoZen generates are 160 bits; a shorter one can only come from elsewhere, such as a migration from another system. The error is an `InvalidTOTPCodeError`, so a handler of wrong codes refuses it too; catch it first to tell the user to set up TOTP again.
 
@@ -2913,7 +2918,7 @@ factor = EmailOTPFactor(
 )
 ```
 
-`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
+`SQLAlchemyEmailOTPCodeRepository` keeps the codes' hashes in the `email_otp_codes` table, each call in its own session. A store of your own implements `EmailOTPCodeRepository`; its `increment_attempts` must count in one statement, and its `count_pending` must count expired codes too, or each expiry buys `max_attempts` more guesses, and its `arm` must reset the attempts of a code only if it is still unused, in one statement: a code is stored spent, and armed once its request is within the limit. `subject_email_lookup` is yours: `get_email(subject_id)` returns the address of an active subject, None otherwise.
 
 ## Flow
 
@@ -2944,7 +2949,8 @@ if ok:
 
 - Codes are short (6 digits) and short-lived (10 minutes)
 - Hashes (HMAC-SHA256) are stored, not plain codes
-- Rate limited per subject
+- Rate limited per subject, requests sent at once included: each pending code buys `max_attempts` guesses
+- Bound to the address: a code sent to an address the subject has changed since is refused
 - Single-use: marked as used after verification
 - Max attempts: codes are invalidated after too many wrong guesses
 - Constant-time comparison
@@ -3922,7 +3928,7 @@ from neozen.core.oidc import FileKeyManager
 manager = FileKeyManager("/etc/myapp/oidc-signing-key.pem", retention=timedelta(days=1))
 ```
 
-The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, where it stays in the JWKS for `retention` (set it above your ID and access token lifetimes). Back up both files.
+The file is created with mode 0600 if absent. An existing file readable by group or others is refused with `KeyFileError`, as is one that is not an RSA private key; pass `group_readable=True` for a host that keeps its secrets `root:<service group> 0640`. The `kid` is the key's RFC 7638 thumbprint, so it is stable across restarts. `rotate_key()` moves the old key to `<path>.previous`, and the one there to `<path>.previous.<time>`: each stays in the JWKS for `retention` after its rotation (set it above your ID and access token lifetimes), however many rotations follow, and a rotation deletes those older. Rotate from one process at a time. Back up the files.
 
 For a database or KMS, implement the `KeyManager` protocol.
 
@@ -5255,7 +5261,8 @@ await factory.revoke_all_sessions("user_123")
 Besides expiry and sign-out, a subject's sessions end when its credentials or its account change:
 
 - A password reset (`PasswordResetService`) or an account recovery (`AccountRecoveryService`) revokes every session. Both take the session service as `sessions`.
-- A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter.
+- A signed-in password change keeps the current session and revokes the others: call `logout_other_sessions` from the Litestar, Starlette or Flask adapter, in the request that changes the password. The current session then stands for the new password.
+- A session signed in through an adapter's `login_user` keeps a digest of the password hash its sign-in checked (`password_stamp`), when the subject has a `hashed_password`. Once the subject's hash differs, the session lets nobody in, even one created after the change revoked the others: a sign-in that checked the old password while the reset ran. A first sign-in after a change of hasher settings stores the hash anew, which ends the subject's other sessions once.
 - The admin console revokes every session when it deactivates a subject or changes its own admin's password.
 - Your own code that changes a password hash or `is_active` calls `revoke_all_sessions(subject_id)` itself.
 
@@ -5271,6 +5278,7 @@ Besides expiry and sign-out, a subject's sessions end when its credentials or it
 | `expires_at` | datetime | Expiration time |
 | `last_activity_at` | datetime | Last request |
 | `revoked_at` | datetime \| None | Revocation time |
+| `password_stamp` | str \| None | Digest of the password hash the sign-in checked |
 
 ## Expiry
 
