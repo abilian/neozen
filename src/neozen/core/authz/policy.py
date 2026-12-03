@@ -10,11 +10,14 @@ simple RBAC is insufficient. Policies can:
 from __future__ import annotations
 
 import typing
+from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
 
+from neozen.core.authz.models import Permission
+
 if typing.TYPE_CHECKING:
-    pass
+    from neozen.core.authz.models import Principal
 
 
 class PolicyResult(Enum):
@@ -29,14 +32,17 @@ class PolicyResult(Enum):
 class Policy(typing.Protocol):
     """Protocol for authorization policies.
 
-    Policies are evaluated in order. The first policy to return
-    ALLOW or DENY wins. If all policies return ABSTAIN, the
-    default behavior is DENY.
+    Every policy is asked, in no particular order: a DENY wins over any
+    ALLOW, and an ALLOW over the roles' silence. If all abstain and no role
+    grants the permission, the default is DENY.
+
+    A policy with a `name` (`NamedPolicy`) is named so in a decision's
+    reasons; another by its class.
     """
 
     def evaluate(
         self,
-        subject_id: str,
+        subject_id: Principal,
         action: str,
         resource: typing.Any | None = None,
         context: dict[str, typing.Any] | None = None,
@@ -44,7 +50,7 @@ class Policy(typing.Protocol):
         """Evaluate whether the action is allowed.
 
         Args:
-            subject_id: The subject attempting the action
+            subject_id: The subject attempting the action, or `ANONYMOUS`
             action: The action being attempted (permission string)
             resource: The resource being accessed (if applicable)
             context: Additional context for the decision
@@ -55,12 +61,20 @@ class Policy(typing.Protocol):
         ...
 
 
+@typing.runtime_checkable
+class NamedPolicy(typing.Protocol):
+    """A policy that names itself in a decision's reasons."""
+
+    @property
+    def name(self) -> str: ...
+
+
 @dataclass
 class PolicyChain:
-    """Evaluates a chain of policies in order.
+    """The policies an authorization asks, in no particular order.
 
-    The first policy to return ALLOW or DENY wins.
-    If all policies return ABSTAIN, returns DENY by default.
+    Any DENY wins; otherwise any ALLOW; otherwise they abstain. The order of
+    `policies` and of `add_policy` changes nothing.
     """
 
     policies: list[Policy]
@@ -68,12 +82,12 @@ class PolicyChain:
 
     def evaluate(
         self,
-        subject_id: str,
+        subject_id: Principal,
         action: str,
         resource: typing.Any | None = None,
         context: dict[str, typing.Any] | None = None,
     ) -> PolicyResult:
-        """Evaluate all policies in order.
+        """Evaluate all the policies.
 
         Args:
             subject_id: The subject attempting the action
@@ -91,15 +105,18 @@ class PolicyChain:
 
     def decide(
         self,
-        subject_id: str,
+        subject_id: Principal,
         action: str,
         resource: typing.Any | None = None,
         context: dict[str, typing.Any] | None = None,
     ) -> PolicyResult:
-        """The first ALLOW or DENY, or ABSTAIN if every policy abstains."""
-        for policy in self.policies:
-            result = policy.evaluate(subject_id, action, resource, context)
-            if result != PolicyResult.ABSTAIN:
+        """DENY if any policy denies, else ALLOW if any allows, else ABSTAIN."""
+        results = {
+            policy.evaluate(subject_id, action, resource, context)
+            for policy in self.policies
+        }
+        for result in (PolicyResult.DENY, PolicyResult.ALLOW):
+            if result in results:
                 return result
         return PolicyResult.ABSTAIN
 
@@ -109,48 +126,66 @@ class PolicyChain:
 
 
 class OwnerPolicy:
-    """Policy that allows actions on resources owned by the subject.
+    """Allow the subject that an attribute of the resource names.
 
-    This policy checks if the resource has an `owner_id` attribute
-    that matches the subject_id.
+    The owner (`owner_id`, by default), or the author or the assignee of an
+    issue: one policy for each, which combine without order. The ids are
+    compared as text, so a UUID attribute names the subject of that id. An
+    anonymous visitor owns nothing.
+
+    Example:
+        OwnerPolicy(owner_attribute="assignee_id", allowed_actions={"issue:*"})
     """
 
     def __init__(
         self,
         *,
         owner_attribute: str = "owner_id",
-        allowed_actions: set[str] | None = None,
+        allowed_actions: Collection[str] | None = None,
     ) -> None:
         """Initialize the owner policy.
 
         Args:
-            owner_attribute: The attribute name for the owner ID
-            allowed_actions: Actions to allow for owners (None = all)
+            owner_attribute: The attribute naming the subject
+            allowed_actions: The permissions it allows, with wildcards as a
+                role's (``issue:*``); None for all
+
+        Raises:
+            ValueError: An action that isn't a permission
         """
         self.owner_attribute = owner_attribute
-        self.allowed_actions = allowed_actions
+        self.allowed_actions = (
+            None
+            if allowed_actions is None
+            else tuple(Permission.parse(a) for a in allowed_actions)
+        )
+
+    @property
+    def name(self) -> str:
+        """How a decision's reasons name it."""
+        return f"OwnerPolicy({self.owner_attribute})"
+
+    def applies_to(self, permission: Permission) -> bool:
+        """Whether it allows `permission` at all, to its subject."""
+        return self.allowed_actions is None or any(
+            a.matches(permission) for a in self.allowed_actions
+        )
 
     def evaluate(
         self,
-        subject_id: str,
+        subject_id: Principal,
         action: str,
         resource: typing.Any | None = None,
         context: dict[str, typing.Any] | None = None,
     ) -> PolicyResult:
-        """Check if the subject owns the resource."""
-        if resource is None:
+        """ALLOW if the resource's attribute names the subject, else ABSTAIN."""
+        if resource is None or not isinstance(subject_id, str):
             return PolicyResult.ABSTAIN
-
-        # Check if we should handle this action
-        if self.allowed_actions is not None and action not in self.allowed_actions:
+        if self.allowed_actions is not None and not self.applies_to(
+            Permission.parse(action)
+        ):
             return PolicyResult.ABSTAIN
-
-        # Check ownership
         owner_id = getattr(resource, self.owner_attribute, None)
-        if owner_id is None:
-            return PolicyResult.ABSTAIN
-
-        if owner_id == subject_id:
+        if owner_id is not None and str(owner_id) == subject_id:
             return PolicyResult.ALLOW
-
         return PolicyResult.ABSTAIN

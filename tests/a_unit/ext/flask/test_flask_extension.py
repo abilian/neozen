@@ -11,6 +11,7 @@ import pytest
 from flask import Flask, g, jsonify, request, session as flask_session
 
 from neozen.core.authz.models import Role
+from neozen.core.authz.policy import PolicyResult
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.session.service import SessionNotFoundError, SessionService
@@ -21,6 +22,7 @@ from neozen.ext.flask import (
     confirm_login,
     current_user,
     fresh_login_required,
+    has_permission,
     has_role,
     login_required,
     login_user,
@@ -324,9 +326,11 @@ _EDITOR = Role(id="r1", name="editor", permissions=frozenset({"article:*"}))
 
 
 class TestRoleChecksThroughRoleService:
-    def _client(self, roles: _CountingRoles):
+    def _client(self, roles: _CountingRoles, policies: tuple[Any, ...] = ()):
         app = _app()
-        neozen = NeoZen(app, session_service=_OneSession(), role_service=roles)
+        neozen = NeoZen(
+            app, session_service=_OneSession(), role_service=roles, policies=policies
+        )
 
         @neozen.subject_loader
         def load_user(user_id: str):
@@ -342,6 +346,10 @@ class TestRoleChecksThroughRoleService:
         @roles_required("admin")
         def admin():
             return "ok"
+
+        @app.route("/may-publish")
+        def may_publish():
+            return str(has_permission("article:publish"))
 
         client = app.test_client()
         client.set_cookie(neozen.cookie_name, "the-token")
@@ -371,6 +379,21 @@ class TestRoleChecksThroughRoleService:
 
         assert client.get("/admin").status_code == 401
         assert roles.queries == 0
+
+    def test_a_policy_that_denies_wins_over_the_roles(self):
+        """As in `AuthorizationService`, asked about the session's subject."""
+        asked: list[Any] = []
+
+        class Blocked:
+            def evaluate(self, subject_id: Any, *_: Any) -> PolicyResult:
+                asked.append(subject_id)
+                return PolicyResult.DENY
+
+        client = self._client(_CountingRoles(_EDITOR), (Blocked(),))
+
+        assert client.get("/edit").status_code == 403
+        assert client.get("/may-publish").text == "False"
+        assert set(asked) == {"123"}
 
     def test_has_role_needs_a_role_service(self):
         app = _app()

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import typing
+
 from neozen.core.exceptions import NeoZenException
+
+if typing.TYPE_CHECKING:
+    from neozen.core.authz.decision import Decision
 
 
 class AuthorizationError(NeoZenException):
@@ -10,7 +15,12 @@ class AuthorizationError(NeoZenException):
 
 
 class PermissionDenied(AuthorizationError):
-    """Raised when a subject lacks the required permission."""
+    """Raised when a subject lacks the required permission.
+
+    Attributes:
+        decision: Why, when a decision was made: the policies that denied, or
+            the default when nothing granted it
+    """
 
     def __init__(
         self,
@@ -18,11 +28,14 @@ class PermissionDenied(AuthorizationError):
         subject_id: str | None = None,
         resource_type: str | None = None,
         resource_id: str | None = None,
+        *,
+        decision: Decision | None = None,
     ) -> None:
         self.permission = permission
         self.subject_id = subject_id
         self.resource_type = resource_type
         self.resource_id = resource_id
+        self.decision = decision
 
         if resource_type and resource_id:
             message = (

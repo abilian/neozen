@@ -114,6 +114,8 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 | `assign_role(subject_id, role_name, *, scope, expires_at, granted_by)` | Give a role, everywhere without a scope; renews one already held there |
 | `revoke_role(subject_id, role_name, *, scope)` | Take it back |
 | `roles_applying(subject_id, scopes)` | The subject's global roles, and those in any of the scopes |
+| `held_applying(subject_id, scopes)` | The same, as `HeldRole` values: each with its scope and the group it comes through, as `decide` reads them |
+| `held_roles(subject_id)` | Every role in force the subject holds, wherever it applies: for a list's filter (`permitted`) |
 | `scopes_granting(subject_id, permission, *, resource_type)` | Where the subject's roles give a permission: `everywhere`, `organizations`, `resources` |
 | `ensure_builtin_roles(*, owner_permissions)` | Create the built-in roles that are missing, and add to the permissions of `organization:owner` |
 
@@ -121,8 +123,29 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 
 | Method | Description |
 |--------|-------------|
-| `has_permission(subject_id, permission, *, scopes, resource)` | A policy decides first, if one allows or denies. Otherwise, whether the subject's global roles, or those in any of the scopes, give the permission |
-| `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied` |
+| `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one of its rows |
+| `has_permission(subject_id, permission, *, scopes, resource)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role |
+| `decide(...)` | The same arguments, returning the `Decision` |
+| `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied`, whose `decision` says why |
+
+## Decisions
+
+`neozen.core.authz`:
+
+| Name | Description |
+|------|-------------|
+| `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
+| `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
+| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by its `name` (`NamedPolicy`), or else its class |
+| `HeldRole(role, scope_type=GLOBAL, scope_id=None, resource_type=None, expires_at=None, group_id=None)` | A role held, where, until when, and through which group |
+| `in_scopes(held, scopes)` | The roles that apply in the scopes: the global ones and those given in one |
+| `granting(held, permission, resource_type=None)` | `GrantedScopes`: where the roles grant the permission |
+| `ANONYMOUS` | Who asks when no one is signed in (`Anonymous.VISITOR`; `Principal = str \| Anonymous`) |
+| `OwnerPolicy(*, owner_attribute="owner_id", allowed_actions=None)` | Allows the subject the attribute names, compared as text; `allowed_actions` are permissions, with wildcards. Abstains for `ANONYMOUS` |
+
+`neozen.storage.sqlalchemy.permitted(held, policies, subject_id, permission, model, *, organization, resources, checked_after=False)` is a list's `WHERE` clause from the same roles and owner policies. Another policy raises `ValueError`, unless `checked_after=True` says each row shown is checked.
+
+`neozen.core.authz.testing`: `disagreements(subjects, rows, check, listed, key)` gives the rows a list and a check answer differently about; `ungranted(permissions, roles)` lists the permissions that no role grants. `neozen.ext.litestar.permissions_asked(app)` gives the permissions an app's guards ask for.
 
 ## RoleServiceFactory
 

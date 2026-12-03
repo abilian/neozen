@@ -117,7 +117,28 @@ allowed = await authorization.has_permission(
 !!! danger "The organization comes from the resource's row"
     Load the project, then take its `organization_id`. An organization id read from the URL or a form lets a member of one organization name another one's project.
 
-`require_permission` takes `scopes` too. The decorators (`roles_required`, `permissions_required`) read global roles only: a check within an organization needs the resource, so it belongs in the handler.
+`require_permission` takes `scopes` too. The decorators (`roles_required`, `permissions_required`) read global roles only, and ask the same policies (below): a check within an organization needs the resource, so it belongs in the handler.
+
+### Scopes From the Resource
+
+Listing the scopes at each call site lets one forget the organization. Declare once, per class, where a row's scopes are:
+
+```python
+authorization = AuthorizationService(
+    roles,
+    scopes_of={
+        Issue: lambda issue: [
+            resource("issue", str(issue.id)),
+            resource("project", str(issue.project_id)),
+            organization(str(issue.organization_id)),
+        ],
+    },
+)
+
+await authorization.has_permission(subject_id, "issue:close", resource=issue)
+```
+
+A committer on the project may then close the project's issues. The function reads the row's columns and queries nothing; a subclass inherits the declaration. The call's own `scopes=` overrides it.
 
 ### Listing What Someone May Reach
 
@@ -140,13 +161,81 @@ if not granted.everywhere:
 
 The ids are text: if yours are numbers, `[int(i) for i in granted.resources]`.
 
-Policies aren't applied, as they look at one resource at a time: if yours deny, check each row you show.
+`permitted` builds that clause from the roles and the owner policies that check one row, so the list and the check can't drift apart:
+
+```python
+from neozen.storage.sqlalchemy import permitted
+
+where = permitted(
+    await roles.held_roles(subject_id),
+    authorization.policy_chain.policies,
+    subject_id,
+    "issue:read",
+    Issue,
+    organization=Issue.organization_id,
+    resources={"issue": Issue.id, "project": Issue.project_id},
+)
+issues = await session.scalars(select(Issue).where(or_(where, Issue.public)))
+```
+
+It converts the ids to the columns' types. A policy of yours has no SQL form: `permitted` raises, unless you pass `checked_after=True` and check each row you show.
 
 ### Resources Without a Type
 
 `scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: a resource without a type, or an organization. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
 
 0.15 removed `ScopeType.TEAM`, and its upgrade stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
+
+## Policies and Decisions
+
+A policy answers ALLOW, DENY or ABSTAIN for a subject, an action and a resource. Every policy is asked: any DENY wins over every role and policy; otherwise an ALLOW, from a policy or a role, grants it. The order in which they were added changes nothing.
+
+`OwnerPolicy` allows the subject an attribute names: one for the author, one for the assignee.
+
+```python
+authorization = AuthorizationService(
+    roles,
+    policies=[
+        OwnerPolicy(owner_attribute="author_id", allowed_actions={"issue:*"}),
+        OwnerPolicy(owner_attribute="assignee_id", allowed_actions={"issue:read"}),
+    ],
+)
+```
+
+`decide` returns the reasons with the answer:
+
+```python
+decision = await authorization.decide(subject_id, "repo:push", resource=repo)
+str(decision)
+# "repo:push allowed: role committer on project 42 through group packagers"
+```
+
+`require_permission` raises `PermissionDenied` with the `decision`, so an error page can say what is missing, or which policy refused.
+
+`ANONYMOUS` stands for a visitor who isn't signed in and holds no role. A policy may allow them ("anyone reads a public project").
+
+The decision itself is a pure function, `decide(held, policies, subject_id, permission, resource)`, sync. An application whose roles live in its own tables builds `HeldRole` values and calls it from a git hook or a command, without NeoZen's storage.
+
+## Testing Your Rules
+
+```python
+from neozen.core.authz.testing import disagreements, ungranted
+from neozen.ext.litestar import permissions_asked
+
+
+def test_every_permission_asked_is_granted():
+    assert ungranted(permissions_asked(app), roles) == set()  # catches "project:raed"
+
+
+def test_the_issue_list_agrees_with_the_check(db):
+    found = {s: {i.id for i in list_issues(db, s)} for s in SUBJECTS}
+    assert (
+        disagreements(SUBJECTS, ISSUES, can_read, found.__getitem__, key=lambda i: i.id)
+        == []
+    )
+```
+
+Cover each case of the rule in `SUBJECTS` and `ISSUES`: owner, member, outsider, `ANONYMOUS`; private and public.
 
 ## Using the Role Service
 
@@ -165,41 +254,27 @@ roles = await get_subject_roles(session_factory, "user_123")
 
 ## Route Protection
 
+`permissions_required` decides as `has_permission` does, from the signed-in subject's global roles and the extension's `policies=`; `roles_required` checks the role names.
+
 ### Flask
 
 ```python
-def require_permission(permission_str):
-    def decorator(f):
-        @wraps(f)
-        @login_required
-        def wrapper(*args, **kwargs):
-            if not current_user.has_role("admin"):  # simplified check
-                abort(403)
-            return f(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
+neozen = NeoZen(app, session_service=sessions, role_service=roles, policies=[Blocked()])
 
 
 @app.route("/admin/users")
-@require_permission("user:read")
+@permissions_required("user:read")
 def admin_users(): ...
 ```
 
 ### Litestar
 
 ```python
-def require_role(role_name: str):
-    async def guard(connection, _):
-        user = await get_current_user(connection)
-        roles = await get_subject_roles(session_factory, user.id)
-        if role_name not in roles:
-            raise NotAuthorizedException("Insufficient permissions")
-
-    return guard
+config = NeoZenConfig(..., role_service=roles, policies=[Blocked()])
 
 
-@get("/admin/users", guards=[login_required(), require_role("admin")])
-async def admin_users(request: Request) -> Response: ...
+@get("/admin/users", guards=[permissions_required("user:read")])
+async def admin_users() -> Template: ...
 ```
+
+Starlette's `NeoZenBackend` takes `policies=` as well.

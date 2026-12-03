@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from litestar import Litestar, get
+from litestar import Litestar, Router, get
 from litestar.testing import TestClient as LitestarClient
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -18,6 +18,8 @@ from starlette.routing import Route
 from starlette.testclient import TestClient as StarletteClient
 
 from neozen.core.authz.models import Role
+from neozen.core.authz.policy import PolicyResult
+from neozen.core.authz.testing import ungranted
 from neozen.core.security.rate_limit import RateLimitConfig, RateLimiter
 from neozen.core.security.rate_limit_store import InMemoryRateLimitStore
 from neozen.core.session import SessionNotFoundError, SessionService
@@ -25,6 +27,7 @@ from neozen.ext.litestar import NeoZenConfig, NeoZenPlugin
 from neozen.ext.litestar.guards import (
     PermissionsRequiredGuard,
     RolesRequiredGuard,
+    permissions_asked,
 )
 from neozen.ext.starlette import (
     NeoZenBackend,
@@ -88,7 +91,9 @@ def _role(name: str, *permissions: str) -> Role:
     return Role(id=name, name=name, permissions=frozenset(permissions))
 
 
-def _starlette(user: HostUser | None, role_service: Any) -> StarletteClient:
+def _starlette(
+    user: HostUser | None, role_service: Any, policies: tuple[Any, ...] = ()
+) -> StarletteClient:
     async def load(_: str) -> HostUser | None:
         return user
 
@@ -97,6 +102,7 @@ def _starlette(user: HostUser | None, role_service: Any) -> StarletteClient:
         subject_loader=load,
         cookie_secure=False,
         role_service=role_service,
+        policies=policies,
     )
 
     async def ok(request: Request) -> Response:
@@ -116,7 +122,9 @@ def _starlette(user: HostUser | None, role_service: Any) -> StarletteClient:
     return StarletteClient(app)
 
 
-def _litestar(user: HostUser | None, role_service: Any) -> LitestarClient:
+def _litestar(
+    user: HostUser | None, role_service: Any, policies: tuple[Any, ...] = ()
+) -> LitestarClient:
     async def load(_: str) -> HostUser | None:
         return user
 
@@ -125,6 +133,7 @@ def _litestar(user: HostUser | None, role_service: Any) -> LitestarClient:
         subject_loader=load,
         cookie_secure=False,
         role_service=role_service,
+        policies=policies,
     )
 
     @get("/role", guards=[RolesRequiredGuard("editor")])
@@ -139,15 +148,19 @@ def _litestar(user: HostUser | None, role_service: Any) -> LitestarClient:
     return LitestarClient(app)
 
 
-def _get(framework: str, path: str, user: Any, roles: Any = None) -> Any:
+def _get(
+    framework: str, path: str, user: Any, roles: Any = None, policies: Any = ()
+) -> Any:
     make = _starlette if framework == "starlette" else _litestar
-    with make(user, roles) as client:
+    with make(user, roles, policies) as client:
         client.cookies.update(COOKIE)
         return client.get(path, follow_redirects=False)
 
 
-def _status(framework: str, path: str, user: Any, roles: Any = None) -> int:
-    return _get(framework, path, user, roles).status_code
+def _status(
+    framework: str, path: str, user: Any, roles: Any = None, policies: Any = ()
+) -> int:
+    return _get(framework, path, user, roles, policies).status_code
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
@@ -188,6 +201,48 @@ class TestWithARoleService:
         roles = StubRoles([_role("viewer", "post:list")])
         assert _status(framework, "/role", user, roles) == 403
         assert _status(framework, "/permission", user, roles) == 403
+
+
+@dataclass
+class Answer:
+    """A policy answering `result` about `SUBJECT_ID`, abstaining otherwise,
+    and noting whom it was asked about."""
+
+    result: PolicyResult
+    asked: list[Any] = field(default_factory=list)
+
+    def evaluate(
+        self,
+        subject_id: Any,
+        action: str,
+        resource: Any = None,
+        context: Any = None,
+    ) -> PolicyResult:
+        self.asked.append(subject_id)
+        return self.result if subject_id == SUBJECT_ID else PolicyResult.ABSTAIN
+
+
+@pytest.mark.parametrize("framework", FRAMEWORKS)
+class TestPolicies:
+    """The guards decide as `has_permission` does: a DENY wins over a role."""
+
+    def test_a_deny_wins_over_a_role(self, framework: str) -> None:
+        roles = StubRoles([_role("editor", "post:*")])
+        deny = Answer(PolicyResult.DENY)
+
+        assert _status(framework, "/permission", HostUser(), roles, (deny,)) == 403
+        assert deny.asked == [SUBJECT_ID]
+
+    def test_a_deny_wins_without_a_role_service(self, framework: str) -> None:
+        user = HostUser(permissions=["post:read"])
+        deny = (Answer(PolicyResult.DENY),)
+        assert _status(framework, "/permission", user, None, deny) == 403
+
+    def test_an_allow_needs_no_role(self, framework: str) -> None:
+        allow = (Answer(PolicyResult.ALLOW),)
+        assert _status(framework, "/permission", HostUser(), StubRoles([]), allow) == (
+            200
+        )
 
 
 def test_login_required_needs_a_live_subject() -> None:
@@ -276,3 +331,27 @@ def test_starlette_fresh_login_depends_on_the_session_age(
     assert response.status_code == status
     if status == 303:
         assert response.headers["location"] == "/login?next=%2Fsensitive"
+
+
+def test_permissions_asked_are_those_of_every_layer() -> None:
+    """A typo is found by checking them against the roles."""
+
+    @get("/a", guards=[PermissionsRequiredGuard("post:read", "post:edit")])
+    async def a() -> dict:
+        return {}
+
+    @get("/b", guards=[RolesRequiredGuard("editor")])
+    async def b() -> dict:
+        return {}
+
+    router = Router(
+        "/admin", route_handlers=[b], guards=[PermissionsRequiredGuard("project:raed")]
+    )
+    app = Litestar(route_handlers=[a, router])
+
+    asked = permissions_asked(app)
+
+    assert asked == {"post:read", "post:edit", "project:raed"}
+    assert ungranted(asked, [_role("editor", "post:*", "project:read")]) == {
+        "project:raed"
+    }

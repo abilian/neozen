@@ -13,8 +13,8 @@ import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import StrEnum
-from typing import Self
+from enum import Enum, StrEnum
+from typing import Final, Self
 
 
 class ScopeType(StrEnum):
@@ -23,6 +23,20 @@ class ScopeType(StrEnum):
     GLOBAL = "global"  # Role applies everywhere
     RESOURCE = "resource"  # Role applies to a specific resource
     ORGANIZATION = "organization"  # Role applies within an organization
+
+
+class Anonymous(Enum):
+    """The type of `ANONYMOUS`."""
+
+    VISITOR = "anonymous"
+
+
+# Who asks when nobody is signed in. It holds no role; a policy may allow it
+# ("anyone sees a public project"). No stored subject id can equal it.
+ANONYMOUS: Final = Anonymous.VISITOR
+
+# Whom a decision is about: a subject's id, or `ANONYMOUS`.
+type Principal = str | Anonymous
 
 
 @dataclass(frozen=True)
@@ -214,6 +228,34 @@ class Role:
             if perm.matches(required):
                 return True
         return False
+
+
+@dataclass(frozen=True)
+class HeldRole:
+    """A role someone holds, where and until when: their own, or that of one
+    of their active groups (`group_id`).
+
+    The input of `decide`: NeoZen's storage gives them, and an application
+    that keeps roles in its own tables builds them.
+    """
+
+    role: Role
+    scope_type: ScopeType = ScopeType.GLOBAL
+    scope_id: str | None = None
+    resource_type: str | None = None
+    expires_at: datetime | None = None
+    group_id: str | None = None
+
+    @property
+    def role_id(self) -> str:
+        return self.role.id
+
+    @property
+    def scope(self) -> Scope | None:
+        """Where it applies; None for everywhere."""
+        if self.scope_type == ScopeType.GLOBAL or self.scope_id is None:
+            return None
+        return Scope(self.scope_type, self.scope_id, self.resource_type)
 
 
 @dataclass(frozen=True)

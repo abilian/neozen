@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         role_service,
         session_service,
     )
+    from neozen.storage.sqlalchemy.filters import permitted
     from neozen.storage.sqlalchemy.models import (
         EmailVerificationToken,
         Session,
@@ -67,6 +68,7 @@ _LAZY = {  # ruff: ignore[non-empty-init-module]  lazy re-exports, see module do
     "EmailVerificationToken": "models",
     "Session": "models",
     "Subject": "models",
+    "permitted": "filters",
     "SQLAlchemyProvider": "provider",
     "EmailVerificationTokenRepository": "repositories",
     "NeoZenRepository": "repositories",
@@ -97,6 +99,7 @@ __all__ = [
     "role_service",
     "session_service",
     "SQLAlchemyProvider",
+    "permitted",
     "Session",
     "SessionRepository",
     "SessionServiceFactory",

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import typing
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from neozen.core.authz.models import (
+    ANONYMOUS,
     BUILTIN_ROLES,
     Permission,
+    Principal,
     Role,
     RoleAssignment,
     ScopeType,
@@ -339,187 +342,120 @@ class TestOwnerPolicy:
         assert result == PolicyResult.ABSTAIN
 
     def test_custom_actions(self) -> None:
-        """Test policy only applies to specified actions."""
+        """The policy applies to its actions only, which are permissions."""
 
         class Resource:
             def __init__(self, owner_id: str) -> None:
                 self.owner_id = owner_id
 
         policy = OwnerPolicy(
-            owner_attribute="owner_id", allowed_actions={"read", "update"}
+            owner_attribute="owner_id", allowed_actions={"doc:read", "doc:update"}
         )
         resource = Resource(owner_id="user123")
 
-        # Should allow read
-        result = policy.evaluate(
-            subject_id="user123",
-            action="read",
-            resource=resource,
+        assert policy.evaluate("user123", "doc:read", resource) == PolicyResult.ALLOW
+        assert policy.evaluate("user123", "doc:delete", resource) == (
+            PolicyResult.ABSTAIN
         )
-        assert result == PolicyResult.ALLOW
 
-        # Should abstain for delete (not in allowed_actions)
-        result = policy.evaluate(
-            subject_id="user123",
-            action="delete",
-            resource=resource,
+    def test_actions_take_wildcards(self) -> None:
+        """`issue:*` covers every action on issues, and no other resource."""
+
+        class Issue:
+            assignee_id = "u1"
+
+        policy = OwnerPolicy(owner_attribute="assignee_id", allowed_actions={"issue:*"})
+
+        assert policy.evaluate("u1", "issue:close", Issue()) == PolicyResult.ALLOW
+        assert policy.evaluate("u1", "project:delete", Issue()) == (
+            PolicyResult.ABSTAIN
         )
-        assert result == PolicyResult.ABSTAIN
+
+    def test_an_action_that_is_no_permission_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="Invalid permission"):
+            OwnerPolicy(allowed_actions={"read"})
+
+    def test_ids_are_compared_as_text(self) -> None:
+        """A UUID attribute names the subject whose id is its text."""
+        owner = uuid.uuid4()
+
+        class Resource:
+            owner_id = owner
+
+        policy = OwnerPolicy()
+
+        assert policy.evaluate(str(owner), "doc:read", Resource()) == (
+            PolicyResult.ALLOW
+        )
+
+    def test_an_anonymous_visitor_owns_nothing(self) -> None:
+        class Resource:
+            owner_id = "anonymous"
+
+        assert OwnerPolicy().evaluate(ANONYMOUS, "doc:read", Resource()) == (
+            PolicyResult.ABSTAIN
+        )
+
+    def test_its_name_says_the_attribute(self) -> None:
+        assert OwnerPolicy(owner_attribute="author_id").name == (
+            "OwnerPolicy(author_id)"
+        )
+
+
+class Fixed:
+    """A policy that always answers the same."""
+
+    def __init__(self, result: PolicyResult) -> None:
+        self.result = result
+
+    def evaluate(
+        self,
+        subject_id: Principal,
+        action: str,
+        resource: typing.Any | None = None,
+        context: dict[str, typing.Any] | None = None,
+    ) -> PolicyResult:
+        return self.result
+
+
+ALLOW, DENY, ABSTAIN = PolicyResult.ALLOW, PolicyResult.DENY, PolicyResult.ABSTAIN
 
 
 class TestPolicyChain:
-    """Tests for PolicyChain."""
+    """Any DENY wins, then any ALLOW, whatever the order."""
 
-    def test_first_allow_wins(self) -> None:
-        """Test first ALLOW result is returned."""
+    @pytest.mark.parametrize(
+        ("results", "expected"),
+        [
+            ((ALLOW, DENY), DENY),
+            ((DENY, ALLOW), DENY),
+            ((ABSTAIN, ALLOW), ALLOW),
+            ((ALLOW, ABSTAIN), ALLOW),
+            ((ABSTAIN, DENY, ALLOW), DENY),
+            ((ABSTAIN,), ABSTAIN),
+            ((), ABSTAIN),
+        ],
+    )
+    def test_decide(
+        self, results: tuple[PolicyResult, ...], expected: PolicyResult
+    ) -> None:
+        chain = PolicyChain(policies=[Fixed(r) for r in results])
 
-        class AlwaysAllow:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ALLOW
+        assert chain.decide("test", "doc:read") == expected
 
-        class AlwaysDeny:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.DENY
+    @pytest.mark.parametrize(
+        ("default_deny", "expected"), [(True, DENY), (False, ALLOW)]
+    )
+    def test_default_when_all_abstain(
+        self, *, default_deny: bool, expected: PolicyResult
+    ) -> None:
+        chain = PolicyChain(policies=[Fixed(ABSTAIN)], default_deny=default_deny)
 
-        chain = PolicyChain(policies=[AlwaysAllow(), AlwaysDeny()])
-        result = chain.evaluate(
-            subject_id="test",
-            action="read",
-            resource=None,
-        )
-        assert result == PolicyResult.ALLOW
-
-    def test_first_deny_wins(self) -> None:
-        """Test first DENY result is returned."""
-
-        class AlwaysDeny:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.DENY
-
-        class AlwaysAllow:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ALLOW
-
-        chain = PolicyChain(policies=[AlwaysDeny(), AlwaysAllow()])
-        result = chain.evaluate(
-            subject_id="test",
-            action="read",
-            resource=None,
-        )
-        assert result == PolicyResult.DENY
-
-    def test_abstain_continues(self) -> None:
-        """Test ABSTAIN continues to next policy."""
-
-        class AlwaysAbstain:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ABSTAIN
-
-        class AlwaysAllow:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ALLOW
-
-        chain = PolicyChain(policies=[AlwaysAbstain(), AlwaysAllow()])
-        result = chain.evaluate(
-            subject_id="test",
-            action="read",
-            resource=None,
-        )
-        assert result == PolicyResult.ALLOW
-
-    def test_default_deny(self) -> None:
-        """Test default deny when all policies abstain."""
-
-        class AlwaysAbstain:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ABSTAIN
-
-        chain = PolicyChain(policies=[AlwaysAbstain()], default_deny=True)
-        result = chain.evaluate(
-            subject_id="test",
-            action="read",
-            resource=None,
-        )
-        assert result == PolicyResult.DENY
-
-    def test_default_allow(self) -> None:
-        """Test default allow when configured."""
-
-        class AlwaysAbstain:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ABSTAIN
-
-        chain = PolicyChain(policies=[AlwaysAbstain()], default_deny=False)
-        result = chain.evaluate(
-            subject_id="test",
-            action="read",
-            resource=None,
-        )
-        assert result == PolicyResult.ALLOW
+        assert chain.evaluate("test", "doc:read") == expected
 
     def test_add_policy(self) -> None:
-        """Test adding policy to chain."""
-
-        class AlwaysAllow:
-            def evaluate(
-                self,
-                subject_id: str,
-                action: str,
-                resource: typing.Any | None = None,
-                context: dict[str, typing.Any] | None = None,
-            ) -> PolicyResult:
-                return PolicyResult.ALLOW
-
         chain = PolicyChain(policies=[])
-        assert len(chain.policies) == 0
 
-        chain.add_policy(AlwaysAllow())
-        assert len(chain.policies) == 1
+        chain.add_policy(Fixed(DENY))
+
+        assert chain.decide("test", "doc:read") == DENY

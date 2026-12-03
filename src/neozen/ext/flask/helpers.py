@@ -9,7 +9,8 @@ from flask import g, has_request_context, request
 from flask.globals import app_ctx
 from werkzeug.local import LocalProxy
 
-from neozen.core.authz.models import Permission
+from neozen.core.authz.decision import decide
+from neozen.core.authz.models import ANONYMOUS, HeldRole
 from neozen.core.session import SessionError, keep_session, subject_stamp
 from neozen.core.sync import run_sync
 
@@ -246,13 +247,20 @@ def has_role(name: str) -> bool:
 
 
 def has_permission(permission: str) -> bool:
-    """Whether one of the signed-in subject's roles grants ``permission``.
+    """Whether the signed-in subject may do ``permission``, as
+    `permissions_required` decides: its global roles and the extension's
+    ``policies``.
 
     Format: "resource:action" or "resource:action:scope". Like `has_role`,
     it needs the extension's ``role_service``.
     """
-    required = Permission.parse(permission)
-    return any(role.has_permission(required) for role in _subject_roles())
+    decision = decide(
+        [HeldRole(role) for role in _subject_roles()],
+        _get_neozen().policies,
+        _signed_in_subject_id() or ANONYMOUS,
+        permission,
+    )
+    return decision.allowed
 
 
 def is_authenticated() -> bool:

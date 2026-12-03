@@ -15,13 +15,15 @@ from litestar.handlers import BaseRouteHandler
 
 from neozen.core.api_tokens import token_scopes
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
-from neozen.web.auth.permissions import holds_any_role, missing_permission
+from neozen.web.auth.permissions import holds_any_role
 from neozen.web.auth.redirects import login_url_with_next
 
 from .helpers import API_SUBJECT, get_config, get_current_user
 from .middleware import bearer_token
 
 if typing.TYPE_CHECKING:
+    from litestar import Litestar
+
     from neozen.core.authz.models import Role
 
     from .config import NeoZenConfig
@@ -316,8 +318,10 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
         if user is None:
             raise self._refusal(connection)
 
-        held = await _subject_roles(connection)
-        missing = missing_permission(held, user, self.permissions)
+        session = connection.scope.get("state", {}).get("neozen_session")
+        missing = await get_config(connection).missing_permission(
+            session, user, self.permissions
+        )
         if missing:
             raise PermissionDeniedError(
                 permission=missing,
@@ -478,6 +482,20 @@ def api_token_required(*scopes: str, sessions: bool = False) -> ApiTokenGuard:
     return ApiTokenGuard(*scopes, sessions=sessions)
 
 
+def permissions_asked(app: Litestar) -> frozenset[str]:
+    """The permissions the guards of `app` ask for, on every route and
+    layer: to check in a test that the roles grant each one
+    (`neozen.core.authz.testing.ungranted`), and catch ``project:raed``."""
+    return frozenset(
+        permission
+        for route in app.routes
+        for handler in getattr(route, "route_handlers", ())
+        for guard in handler.resolve_guards()
+        if isinstance(guard, PermissionsRequiredGuard)
+        for permission in guard.permissions
+    )
+
+
 __all__ = [
     "ApiTokenGuard",
     "ApiTokenRefusedError",
@@ -490,6 +508,7 @@ __all__ = [
     "api_token_required",
     "fresh_login_required",
     "login_required",
+    "permissions_asked",
     "permissions_required",
     "roles_required",
 ]

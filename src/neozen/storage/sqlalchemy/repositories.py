@@ -15,8 +15,7 @@ from advanced_alchemy.repository import SQLAlchemyAsyncRepository
 from sqlalchemy.orm import QueryableAttribute, class_mapper
 from sqlalchemy.orm.attributes import set_committed_value
 
-from neozen.core.authz.models import Role as AuthzRole, ScopeType
-from neozen.core.authz.services import HeldRole
+from neozen.core.authz.models import HeldRole, Role as AuthzRole, ScopeType
 from neozen.core.groups.invitations import InvitationStatus
 from neozen.core.groups.models import MembersChange
 from neozen.core.utils import generate_id

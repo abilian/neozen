@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
-from neozen.web.auth.permissions import holds_any_role, missing_permission
+from neozen.web.auth.permissions import holds_any_role
 from neozen.web.auth.redirects import login_url_with_next
 from neozen.web.auth.responses import forbidden_body, unauthorized_body
 
@@ -269,10 +269,9 @@ def permissions_required(
             if user is None:
                 return await _turn_away(request, redirect_url, on_unauthorized)
 
-            held = await get_backend(request).subject_roles(
-                request.state.neozen_session
+            missing = await get_backend(request).missing_permission(
+                request.state.neozen_session, user, permissions
             )
-            missing = missing_permission(held, user, permissions)
             if missing:
                 if on_forbidden is not None:
                     return await on_forbidden(request)

@@ -53,6 +53,7 @@ from .guards import (
     api_token_required,
     fresh_login_required,
     login_required,
+    permissions_asked,
     permissions_required,
     roles_required,
 )
@@ -98,6 +99,7 @@ __all__ = [
     "api_token_required",
     "fresh_login_required",
     "login_required",
+    "permissions_asked",
     "permissions_required",
     "roles_required",
     # Helpers

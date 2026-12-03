@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import typing
 
-from neozen.core.authz import Permission
+from neozen.core.authz import HeldRole, Permission, decide
 
 if typing.TYPE_CHECKING:
-    from neozen.core.authz.models import Role
+    from neozen.core.authz.models import Principal, Role
+    from neozen.core.authz.policy import Policy
 
 
 def check_user_permission(user: typing.Any, required_permission: str) -> bool:
@@ -115,19 +116,32 @@ def missing_permission(
     held: typing.Iterable[Role] | None,
     user: typing.Any,
     permissions: typing.Iterable[str],
+    *,
+    subject_id: Principal,
+    policies: typing.Iterable[Policy] = (),
 ) -> str | None:
     """The first of `permissions` the signed-in subject lacks, or None.
 
-    `held` as for `holds_any_role`; without a role service the user
-    object's `has_permission` or `permissions` answer.
+    Decided as `AuthorizationService.has_permission` decides (`decide`):
+    any policy's DENY wins, then a policy's ALLOW or a role. A guard has no
+    resource, so the roles are the global ones. `held` as for
+    `holds_any_role`; without a role service the user object's
+    `has_permission` or `permissions` stand for the roles, and the policies
+    still apply.
     """
-    if held is None:
-        return check_user_permissions(user, permissions)
-    held = list(held)
+    roles = [] if held is None else [HeldRole(role) for role in held]
+    policies = list(policies)
     for permission in permissions:
-        required = Permission.parse(permission)
-        if not any(role.has_permission(required) for role in held):
-            return permission
+        decision = decide(roles, policies, subject_id, permission)
+        if decision.allowed:
+            continue
+        if (
+            held is None
+            and not decision.denied_by_policy
+            and check_user_permission(user, permission)
+        ):
+            continue
+        return permission
     return None
 
 

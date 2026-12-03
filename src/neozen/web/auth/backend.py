@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import contextlib
 import typing
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from neozen.core.authz.models import ANONYMOUS
 from neozen.core.session import (
     SessionError,
     SessionModel,
@@ -18,9 +19,11 @@ from neozen.core.session import (
     stamp_holds,
 )
 from neozen.core.utils import ensure_utc
+from neozen.web.auth.permissions import missing_permission
 
 if typing.TYPE_CHECKING:
     from neozen.core.authz.models import Role
+    from neozen.core.authz.policy import Policy
     from neozen.core.subject import SubjectLike
 
 SameSitePolicy = typing.Literal["lax", "strict", "none"]
@@ -100,6 +103,8 @@ class AuthBackendBase:
         role_service: Where role and permission checks find a subject's
             roles. Without it they read the subject's own `has_role`,
             `has_permission`, `roles` and `permissions`.
+        policies: What `permissions_required` asks besides the roles, as
+            `AuthorizationService` does: a DENY wins over any role.
     """
 
     session_service: SessionServiceProtocol
@@ -115,6 +120,7 @@ class AuthBackendBase:
     cookie_domain: str | None = None
 
     role_service: SubjectRolesProtocol | None = None
+    policies: Sequence[Policy] = ()
 
     async def subject_roles(self, session: SessionModel | None) -> list[Role] | None:
         """The roles of the session's subject, for `holds_any_role` and co.
@@ -127,6 +133,22 @@ class AuthBackendBase:
         if session is None:
             return []
         return await self.role_service.get_roles(session.subject_id)
+
+    async def missing_permission(
+        self,
+        session: SessionModel | None,
+        user: typing.Any,
+        permissions: Iterable[str],
+    ) -> str | None:
+        """The first of `permissions` the session's subject lacks, or None,
+        from its global roles and the `policies` (`missing_permission`)."""
+        return missing_permission(
+            await self.subject_roles(session),
+            user,
+            permissions,
+            subject_id=ANONYMOUS if session is None else session.subject_id,
+            policies=self.policies,
+        )
 
     async def get_session(self, token: str) -> SessionModel | None:
         """Validate a session token and return the session.

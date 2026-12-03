@@ -11,12 +11,18 @@ from functools import wraps
 
 from flask import abort, g, jsonify
 
+from neozen.core.authz.models import ANONYMOUS
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
 from neozen.web.auth.permissions import holds_any_role, missing_permission
 from neozen.web.auth.responses import unauthorized_body
 
 from .extension import _get_neozen
-from .helpers import _get_current_user, _subject_roles, current_user
+from .helpers import (
+    _get_current_user,
+    _signed_in_subject_id,
+    _subject_roles,
+    current_user,
+)
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable
@@ -208,7 +214,14 @@ def permissions_required[V: Callable[..., typing.Any]](
     def refusal() -> ResponseReturnValue | None:
         if not _signed_in():
             return _turn_away(redirect=redirect)
-        if missing_permission(_held_roles(), _get_current_user(), permissions):
+        missing = missing_permission(
+            _held_roles(),
+            _get_current_user(),
+            permissions,
+            subject_id=_signed_in_subject_id() or ANONYMOUS,
+            policies=_get_neozen().policies,
+        )
+        if missing:
             abort(403)
         return None
 

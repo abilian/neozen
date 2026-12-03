@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, datetime
 
+from neozen.core.authz.decision import Decision, decide, granting
 from neozen.core.authz.exceptions import (
     GroupRoleError,
     PermissionDenied,
@@ -22,14 +22,17 @@ from neozen.core.authz.exceptions import (
 from neozen.core.authz.models import (
     BUILTIN_ROLES,
     OWNER_ROLE,
+    Anonymous,
     GrantedScopes,
+    HeldRole,
     Permission,
+    Principal,
     Role,
     Scope,
     ScopeType,
     group_may_hold,
 )
-from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
+from neozen.core.authz.policy import Policy, PolicyChain
 from neozen.core.crypto import generate_token
 from neozen.core.repository import DoesNotExist, RepositoryProtocol
 from neozen.core.utils import ensure_utc
@@ -116,23 +119,6 @@ class ScopedAssignmentLookup[A: RoleAssignmentModelProtocol](typing.Protocol):
     ) -> list[A]:
         """The subject's global assignments, and those in any of the scopes."""
         ...
-
-
-@dataclass(frozen=True)
-class HeldRole:
-    """A role someone holds, where and until when: their own, or that of one
-    of their active groups (`group_id`)."""
-
-    role: Role
-    scope_type: ScopeType
-    scope_id: str | None
-    resource_type: str | None
-    expires_at: datetime | None
-    group_id: str | None = None
-
-    @property
-    def role_id(self) -> str:
-        return self.role.id
 
 
 @typing.runtime_checkable
@@ -596,10 +582,20 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             lasting: Leave out those held until a date, and those held through
                 a group, which end when the subject leaves it
         """
+        return [
+            h.role
+            for h in await self.held_applying(subject_id, scopes, lasting=lasting)
+        ]
+
+    async def held_applying(
+        self, subject_id: str, scopes: Collection[Scope], *, lasting: bool = False
+    ) -> list[HeldRole]:
+        """As `roles_applying`, with where each is held and through which
+        group: what `decide` reads."""
         held = in_force(await self._held(subject_id, frozenset(scopes)))
         if lasting:
             held = [h for h in held if h.expires_at is None and h.group_id is None]
-        return [h.role for h in held]
+        return held
 
     async def _in_scopes(self, subject_id: str, scopes: Collection[Scope]) -> list[A]:
         repository = self.role_assignment_repository
@@ -633,27 +629,13 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             permission: The permission required
             resource_type: The kind of resource listed
         """
-        required = Permission.parse(permission)
-        held = [
-            h
-            for h in in_force(await self._held(subject_id))
-            if h.role.has_permission(required)
-        ]
-        return GrantedScopes(
-            everywhere=any(a.scope_type == ScopeType.GLOBAL for a in held),
-            organizations=frozenset(
-                a.scope_id
-                for a in held
-                if a.scope_type == ScopeType.ORGANIZATION and a.scope_id is not None
-            ),
-            resources=frozenset(
-                a.scope_id
-                for a in held
-                if a.scope_type == ScopeType.RESOURCE
-                and a.scope_id is not None
-                and _resource_type(a) == resource_type
-            ),
-        )
+        held = await self.held_roles(subject_id)
+        return granting(held, permission, resource_type)
+
+    async def held_roles(self, subject_id: str) -> list[HeldRole]:
+        """Every role the subject holds and that is in force, wherever it
+        applies: what `granting` and a list's filter (`permitted`) read."""
+        return in_force(await self._held(subject_id))
 
     async def get_subject_roles(
         self,
@@ -800,6 +782,10 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             )
 
 
+# The scopes a resource is in, from its row (`AuthorizationService.scopes_of`).
+type ScopesOf = Callable[[typing.Any], Iterable[Scope]]
+
+
 class AuthorizationService:
     """Service for checking authorization.
 
@@ -813,6 +799,7 @@ class AuthorizationService:
         *,
         policies: list[Policy] | None = None,
         default_deny: bool = True,
+        scopes_of: Mapping[type, ScopesOf] | None = None,
     ) -> None:
         """Initialize the authorization service.
 
@@ -820,8 +807,23 @@ class AuthorizationService:
             role_service: Service for role management
             policies: List of policies to evaluate (optional)
             default_deny: Deny if no permission or policy matches
+            scopes_of: For a class of resources, the scopes one of them is
+                in, read from its row: its own, its parent's, its
+                organization's. A check given such a resource and no scopes
+                counts the roles in them, so a role on a project applies to
+                its issues. Pure: it reads attributes, it queries nothing.
+
+        Example:
+            AuthorizationService(roles, scopes_of={
+                Issue: lambda issue: [
+                    resource("issue", str(issue.id)),
+                    resource("project", str(issue.project_id)),
+                    organization(str(issue.organization_id)),
+                ],
+            })
         """
         self.role_service = role_service
+        self.scopes_of = dict(scopes_of or {})
         self.policy_chain = PolicyChain(
             policies=policies or [],
             default_deny=default_deny,
@@ -833,7 +835,7 @@ class AuthorizationService:
 
     async def has_permission(
         self,
-        subject_id: str,
+        subject_id: Principal,
         permission: str,
         *,
         resource: typing.Any | None = None,
@@ -845,7 +847,8 @@ class AuthorizationService:
         """Check if a subject has a specific permission.
 
         Args:
-            subject_id: The subject attempting the action
+            subject_id: The subject attempting the action, or `ANONYMOUS`,
+                who holds no role
             permission: The permission required (e.g., "user:read")
             resource: The resource being accessed (optional)
             scopes: The scopes the action happens in: the resource's, and its
@@ -854,6 +857,8 @@ class AuthorizationService:
                 organization isn't admin everywhere. **The organization comes
                 from the resource's row, never from the request**: a member of
                 one organization could otherwise name another's resource.
+                Without `scopes` or `scope_type`, those `scopes_of` gives the
+                resource, if its class has some.
             scope_type: One scope, instead of `scopes`.
             scope_id: The scope's ID, required with any scope but global.
             context: Additional context for policy evaluation
@@ -875,49 +880,77 @@ class AuthorizationService:
                 ],
             )
         """
-        roles = await self._roles_applying(subject_id, scopes, scope_type, scope_id)
-
-        # Policies first: a DENY (an IP rule, a tenant rule) overrides any role.
-        decided = self.policy_chain.decide(
-            subject_id=subject_id,
-            action=permission,
+        decision = await self.decide(
+            subject_id,
+            permission,
             resource=resource,
+            scopes=scopes,
+            scope_type=scope_type,
+            scope_id=scope_id,
             context=context,
         )
-        if decided != PolicyResult.ABSTAIN:
-            return decided == PolicyResult.ALLOW
+        return decision.allowed
 
-        required = Permission.parse(permission)
-        if any(role.has_permission(required) for role in roles):
-            return True
-        return not self.policy_chain.default_deny
+    async def decide(
+        self,
+        subject_id: Principal,
+        permission: str,
+        *,
+        resource: typing.Any | None = None,
+        scopes: Collection[Scope] | None = None,
+        scope_type: ScopeType | None = None,
+        scope_id: str | None = None,
+        context: dict[str, typing.Any] | None = None,
+    ) -> Decision:
+        """As `has_permission`, with the reasons: the roles that grant it,
+        the policies that allowed or denied, or the default."""
+        if scopes is None and scope_type is None and resource is not None:
+            scopes = self._scopes_of(resource)
+        held = (
+            []
+            if isinstance(subject_id, Anonymous)
+            else await self._held_applying(subject_id, scopes, scope_type, scope_id)
+        )
+        return decide(
+            held,
+            self.policy_chain.policies,
+            subject_id,
+            permission,
+            resource,
+            context,
+            default_deny=self.policy_chain.default_deny,
+        )
 
-    async def _roles_applying(
+    def _scopes_of(self, resource: object) -> list[Scope] | None:
+        """The scopes `scopes_of` gives the resource, by its class or the
+        nearest base; None if none is declared."""
+        for cls in type(resource).__mro__:
+            if (scopes_of := self.scopes_of.get(cls)) is not None:
+                return list(scopes_of(resource))
+        return None
+
+    async def _held_applying(
         self,
         subject_id: str,
         scopes: Collection[Scope] | None,
         scope_type: ScopeType | None,
         scope_id: str | None,
-    ) -> list[Role]:
+    ) -> list[HeldRole]:
         """The subject's global roles, and those in the given scopes."""
         if scopes is not None:
             if scope_type is not None or scope_id is not None:
                 msg = "Give scopes, or a scope_type and scope_id, not both"
                 raise ValueError(msg)
-            return await self.role_service.roles_applying(subject_id, scopes)
-        _require_scope_id(scope_type, scope_id)
-        roles = await self.role_service.get_subject_roles(
-            subject_id, scope_type=ScopeType.GLOBAL
-        )
-        if scope_type in {None, ScopeType.GLOBAL}:
-            return roles
-        return roles + await self.role_service.get_subject_roles(
-            subject_id, scope_type=scope_type, scope_id=scope_id
-        )
+        else:
+            _require_scope_id(scope_type, scope_id)
+            scopes = []
+            if scope_type is not None and scope_type != ScopeType.GLOBAL and scope_id:
+                scopes = [Scope(scope_type, scope_id)]
+        return await self.role_service.held_applying(subject_id, scopes)
 
     async def require_permission(
         self,
-        subject_id: str,
+        subject_id: Principal,
         permission: str,
         *,
         resource: typing.Any | None = None,
@@ -942,9 +975,10 @@ class AuthorizationService:
             context: Additional context for policy evaluation
 
         Raises:
-            PermissionDenied: If the subject lacks the permission
+            PermissionDenied: If the subject lacks the permission; its
+                `decision` says why
         """
-        has_perm = await self.has_permission(
+        decision = await self.decide(
             subject_id,
             permission,
             resource=resource,
@@ -953,18 +987,18 @@ class AuthorizationService:
             scope_id=scope_id,
             context=context,
         )
-
-        if not has_perm:
+        if not decision.allowed:
             raise PermissionDenied(
                 permission=permission,
-                subject_id=subject_id,
+                subject_id=subject_id if isinstance(subject_id, str) else None,
                 resource_type=resource_type,
                 resource_id=resource_id,
+                decision=decision,
             )
 
     async def can(
         self,
-        subject_id: str,
+        subject_id: Principal,
         permission: str,
         resource: typing.Any | None = None,
     ) -> bool:
@@ -982,7 +1016,7 @@ class AuthorizationService:
 
     async def require(
         self,
-        subject_id: str,
+        subject_id: Principal,
         permission: str,
         resource: typing.Any | None = None,
     ) -> None:

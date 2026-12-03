@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 import typing
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -19,6 +19,8 @@ from .mixins import AnonymousUser
 
 if typing.TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
+
+    from neozen.core.authz.policy import Policy
 
     from .mixins import FlaskSubject
 
@@ -82,6 +84,7 @@ class NeoZen:
         *,
         session_service: SessionServiceProtocol | None = None,
         role_service: SubjectRolesProtocol | None = None,
+        policies: Sequence[Policy] = (),
         cookie_name: str = "neozen_session",
         cookie_max_age: timedelta | None = None,
         cookie_secure: bool = True,
@@ -102,6 +105,9 @@ class NeoZen:
                 `has_role` and `has_permission` find the signed-in
                 subject's roles (a `RoleServiceFactory`). Without it, they
                 read the user object's `roles` and `permissions`.
+            policies: What `permissions_required` and `has_permission` ask
+                besides the roles, as `AuthorizationService` does: a DENY
+                wins over any role.
             cookie_name: Name of the session cookie
             cookie_max_age: How long a remembered sign-in's cookie lasts
                 (default: the session's lifetime)
@@ -116,6 +122,7 @@ class NeoZen:
         """
         self.session_service = session_service
         self.role_service = role_service
+        self.policies = policies
         self.cookie_name = cookie_name
         self.cookie_max_age = cookie_max_age
         self.cookie_secure = cookie_secure

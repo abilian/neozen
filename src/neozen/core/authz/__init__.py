@@ -5,6 +5,14 @@ Provides role-based access control (RBAC) and policy-based authorization.
 
 from __future__ import annotations
 
+from neozen.core.authz.decision import (
+    Decision,
+    Reason,
+    ReasonKind,
+    decide,
+    granting,
+    in_scopes,
+)
 from neozen.core.authz.exceptions import (
     AuthorizationError,
     GroupRoleError,
@@ -15,12 +23,16 @@ from neozen.core.authz.exceptions import (
     SystemRoleError,
 )
 from neozen.core.authz.models import (
+    ANONYMOUS,
     BUILTIN_ROLES,
     GROUPS_CANT_HOLD,
     MANAGE_GROUP,
     OWNER_ROLE,
+    Anonymous,
     GrantedScopes,
+    HeldRole,
     Permission,
+    Principal,
     Role,
     RoleAssignment,
     Scope,
@@ -31,6 +43,7 @@ from neozen.core.authz.models import (
     resource,
 )
 from neozen.core.authz.policy import (
+    NamedPolicy,
     OwnerPolicy,
     Policy,
     PolicyChain,
@@ -43,12 +56,16 @@ from neozen.core.authz.services import (
 
 __all__ = [
     # Models
+    "ANONYMOUS",
     "BUILTIN_ROLES",
     "GROUPS_CANT_HOLD",
     "MANAGE_GROUP",
     "OWNER_ROLE",
+    "Anonymous",
     "GrantedScopes",
+    "HeldRole",
     "Permission",
+    "Principal",
     "Role",
     "RoleAssignment",
     "Scope",
@@ -65,7 +82,15 @@ __all__ = [
     "RoleAssignmentNotFound",
     "RoleNotFound",
     "SystemRoleError",
+    # Decisions
+    "Decision",
+    "Reason",
+    "ReasonKind",
+    "decide",
+    "granting",
+    "in_scopes",
     # Policy
+    "NamedPolicy",
     "OwnerPolicy",
     "Policy",
     "PolicyChain",
