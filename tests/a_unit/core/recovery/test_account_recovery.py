@@ -689,6 +689,8 @@ class TestCompleteRecovery:
             password_changer=password_changer,
             token_hash_key="test-secret",
             sessions=sessions,
+            api_tokens=None,
+            oauth_tokens=None,
         )
         now = datetime.now(UTC)
         session = await session_repository.create(

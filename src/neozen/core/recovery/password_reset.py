@@ -261,6 +261,8 @@ class PasswordResetService:
             password_changer=password_factor,
             token_hash_key="secret",
             sessions=session_service,
+            api_tokens=None,  # or ApiTokenServiceFactory(...), if it issues any
+            oauth_tokens=None,  # or OAuthTokenRevokerFactory(...), for a provider
         )
 
         # Request reset (always returns success to prevent enumeration)
@@ -282,8 +284,8 @@ class PasswordResetService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
-        api_tokens: ApiTokenRevoker | None = None,
-        oauth_tokens: OAuthTokenRevoker | None = None,
+        api_tokens: ApiTokenRevoker | None,
+        oauth_tokens: OAuthTokenRevoker | None,
         password_validator: PasswordValidator | None = None,
         email_sender: EmailSender | None = None,
         active_attribute: str | None = "is_active",
@@ -297,10 +299,12 @@ class PasswordResetService:
             password_changer: Service to change passwords.
             token_hash_key: Key for hashing tokens.
             sessions: Sessions to revoke once the password is reset.
-            api_tokens: The API tokens to revoke then too, if the host
-                issues any: whoever held the old password may have made one.
-            oauth_tokens: The OAuth tokens to revoke then too, if the host
-                is an OAuth provider: they may hold a client's refresh token.
+            api_tokens: The API tokens to revoke then too: whoever held the
+                old password may have made one. `None` if the host issues
+                none, said rather than left out.
+            oauth_tokens: The OAuth tokens to revoke then too: they may hold
+                a client's refresh token. `None` if the host is no OAuth
+                provider.
             password_validator: The rules a new password must meet,
                 checked before the token is spent. The default policy
                 (`PasswordPolicy()`) when None.

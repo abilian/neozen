@@ -130,16 +130,20 @@ Keep tokens away from the rest of your application as the Litestar extension doe
 A token ends when it expires, when it is revoked, and in these cases:
 
 - **The person leaves.** Deactivating them in the admin console or over SCIM (an update to `active: false`, or a delete) revokes their tokens with their sessions, and reactivating them brings none back. If you deactivate people in your own code, call `end_api_tokens(db, person_id)` there. A token whose subject your `subject_loader` doesn't load is refused in any case.
-- **Their password is reset, or their account recovered.** Whoever reset it may have made a token. Give the tokens to the services, and they revoke them with the sessions:
+- **Their password is reset, or their account recovered.** Whoever reset it may have made a token. The services take the tokens, and revoke them with the sessions:
 
     ```python
     tokens = ApiTokenServiceFactory(session_factory, prefix=PREFIX)
-    resets = PasswordResetService(..., sessions=session_service, api_tokens=tokens)
-    recovery = AccountRecoveryService(..., sessions=session_service, api_tokens=tokens)
-    # An OAuth provider passes oauth_tokens=OAuthTokenRevokerFactory(session_factory) too.
+    resets = PasswordResetService(
+        ..., sessions=session_service, api_tokens=tokens, oauth_tokens=None
+    )
+    recovery = AccountRecoveryService(
+        ..., sessions=session_service, api_tokens=tokens, oauth_tokens=None
+    )
+    # An OAuth provider passes oauth_tokens=OAuthTokenRevokerFactory(session_factory).
     ```
 
-    Without `api_tokens=`, a reset leaves the tokens working: pass it as soon as you issue any.
+    Both are required: `api_tokens=None` says that you issue none, and a reset then leaves any token working.
 
 A password changed by its owner, or by a directory over SCIM, leaves the tokens alone: a script shouldn't stop because its owner changed their password. Remind the person on that page that their tokens still work.
 

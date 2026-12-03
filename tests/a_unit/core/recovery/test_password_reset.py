@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import inspect
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +17,7 @@ from neozen.core.factors.password_policy import (
     PasswordPolicyValidator,
 )
 from neozen.core.organizations import Actor
+from neozen.core.recovery.account_recovery import AccountRecoveryService
 from neozen.core.recovery.password_reset import (
     PasswordResetConfig,
     PasswordResetService,
@@ -461,6 +463,8 @@ class TestPasswordResetService:
             password_changer=password_changer,
             token_hash_key="test_secret_key",
             sessions=sessions,
+            api_tokens=None,
+            oauth_tokens=None,
             email_sender=email_sender,
         )
         await service.request_reset("user@example.com")
@@ -571,6 +575,8 @@ class TestPasswordResetService:
             password_changer=password_changer,
             token_hash_key="test_secret",
             sessions=StubSessions(),
+            api_tokens=None,
+            oauth_tokens=None,
             password_validator=PasswordPolicyValidator(LENGTH_ONLY),
         )
 
@@ -672,3 +678,14 @@ class TestPasswordResetService:
         tokens = list(token_repo._tokens.values())
         assert len(tokens) == 1
         assert tokens[0].ip_address == "192.168.1.1"
+
+
+@pytest.mark.parametrize("service", [PasswordResetService, AccountRecoveryService])
+@pytest.mark.parametrize("tokens", ["api_tokens", "oauth_tokens"])
+def test_the_host_says_which_tokens_a_reset_ends(service: type, tokens: str) -> None:
+    """A host that issues tokens and left them out kept a way in for whoever
+    held the account. `None` is said, not assumed."""
+    parameter = inspect.signature(service).parameters[tokens]
+
+    assert parameter.default is inspect.Parameter.empty
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY

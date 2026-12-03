@@ -206,6 +206,8 @@ class AccountRecoveryService:
             password_changer=password_service,
             token_hash_key="secret",
             sessions=session_service,
+            api_tokens=None,  # or ApiTokenServiceFactory(...), if it issues any
+            oauth_tokens=None,  # or OAuthTokenRevokerFactory(...), for a provider
         )
 
         # Get available recovery options
@@ -240,8 +242,8 @@ class AccountRecoveryService:
         token_hash_key: str,
         *,
         sessions: SessionRevoker,
-        api_tokens: ApiTokenRevoker | None = None,
-        oauth_tokens: OAuthTokenRevoker | None = None,
+        api_tokens: ApiTokenRevoker | None,
+        oauth_tokens: OAuthTokenRevoker | None,
         password_validator: PasswordValidator | None = None,
         backup_code_checker: BackupCodeChecker | None = None,
         email_sender: EmailSender | None = None,
@@ -249,9 +251,9 @@ class AccountRecoveryService:
         """Initialize account recovery service.
 
         `sessions` revokes the subject's sessions once its password is
-        changed, `api_tokens` its API tokens, if the host issues any, and
-        `oauth_tokens` its OAuth tokens, if the host is an OAuth provider:
-        whoever held the account keeps no way in.
+        changed, `api_tokens` its API tokens, and `oauth_tokens` its OAuth
+        tokens: whoever held the account keeps no way in. Both are
+        required, `None` where the host issues no such tokens.
         `password_validator` holds the new password to the app's rules,
         the default policy (`PasswordPolicy()`) when None.
         """

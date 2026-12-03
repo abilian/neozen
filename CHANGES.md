@@ -14,7 +14,7 @@ What 0.14 deprecated is removed: the owners and admins of groups, team scopes, n
 - It stops, changing nothing, while roles are in a team scope (it gives their count) or groups share a name (it names them): convert or rename them, then run it again. On SQLite, the revisions before it are committed by then
 - It says on standard error what it dropped that someone may miss: owners and admins, who are plain members after it, with their groups' ids; the groups pending invitations would have added to; nested groups; plans other than `free`. Give `group:manage` on a group to whoever should choose its members
 - `neozen data restore` refuses a dump with roles in a team scope, with their count; of an older dump, it leaves out the columns that are gone
-- Code that used what goes: see Removed. Storage of your own needs more, and `logout_other_sessions` takes the subject: see Changed
+- Code that used what goes: see Removed. `PasswordResetService` and `AccountRecoveryService` require `api_tokens=` and `oauth_tokens=`, storage of your own needs more, and `logout_other_sessions` takes the subject: see Changed
 
 ### Removed
 
@@ -56,6 +56,7 @@ Requests that run at the same moment, in every version up to 0.14.0:
 - Protocols that an application's own storage implements, for the fixes above: a repository's `ClaimingRepositoryProtocol` has `swap(obj, field, expected, value)`, which NeoZen's four backends implement; the TOTP factor's subject repository needs it, and the WebAuthn credential repository needs `advance`. `RateLimitStore` has `lock` and `forget`, and its `increment` may return the key's lock. `EmailOTPCodeRepository` has `arm(code_id)`: a code is stored spent, and armed once its request is within the limit. The extensions' `SessionServiceProtocol` takes `password_stamp=` in `create_session` and has `stamp_session`. `PasswordResetTokenRepository.create` gets `email=`. `ApiTokenService` takes a `ClaimingRepositoryProtocol`.
 - `logout_other_sessions` takes the signed-in subject, as the request that changed its password left it: `logout_other_sessions(request, subject)` on Litestar and Starlette, `logout_other_sessions(subject)` on Flask. The current session takes the stamp of that subject's hash: read again, the hash could be one the request never saw, stored since by another (a stolen session's request would then stand for the new password), or not yet committed by this one.
 - `password_stamp` moved from `neozen.admin.auth` to `neozen.core.session`; the old name still imports.
+- `PasswordResetService` and `AccountRecoveryService` require `api_tokens=` and `oauth_tokens=`, `None` allowed: a host that issued tokens and left them out kept, after a reset or a recovery, a way in for whoever had held the account, and nothing said so. Write `api_tokens=ApiTokenServiceFactory(session_factory, prefix=PREFIX)` if you issue API tokens, `oauth_tokens=OAuthTokenRevokerFactory(session_factory)` if you are an OAuth provider, and `None` for what you don't issue.
 
 ## [0.14.0] - 2026-11-30
 
