@@ -30,7 +30,7 @@ from neozen.storage.sqlalchemy import (
 )
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
-from neozen.web.auth.permissions import holds_any_role, missing_permission
+from neozen.web.auth.permissions import holds_any_role
 
 SECRET_KEY = "change-me-in-production"
 
@@ -82,8 +82,9 @@ def may(*permissions: str) -> Callable[..., Awaitable[Subject]]:
     """A dependency: a subject with all of these permissions, or a 403."""
 
     async def check(request: Request, user: CurrentUser) -> Subject:
-        held = await get_backend(request).subject_roles(request.state.neozen_session)
-        if missing := missing_permission(held, user, permissions):
+        backend = get_backend(request)
+        session = request.state.neozen_session
+        if missing := await backend.missing_permission(session, user, permissions):
             raise HTTPException(403, f"Missing permission: {missing}")
         return user
 
