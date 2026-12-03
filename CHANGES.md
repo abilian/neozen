@@ -2,6 +2,39 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Authorization says why it answers as it does, answers alike everywhere, and lists what it allows. One function, `decide`, answers for `has_permission`, for the guards of every framework and for list filters, and names the role or policy that settled it. Roles can include roles. The scopes of an API token can be permissions, within one project or organization.
+
+**Upgrading**:
+
+- Run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`). Both revisions only add columns. `0_16_role_includes` adds `roles.includes`, `roles.included` and `roles.own_permissions`; `0_16_bound_tokens` adds `api_tokens.scope_type`, `scope_id` and `resource_type`. A downgrade below the second stops while a bound token is in force, since without its columns such a token would reach everything its holder may: revoke those tokens first
+- Policies combine without order: a DENY wins over any ALLOW, whatever the order of `add_policy`. A chain where an ALLOW stood before a DENY for the same request now refuses it
+- `permissions_required`, on Flask, Litestar and Starlette, asks the policies given to the extension (`policies=`, none by default) as `has_permission` does. With a DENY policy there, the guards refuse what that policy denies, which they let in before
+- `OwnerPolicy(allowed_actions=…)` takes permissions, matched with wildcards (`issue:*`); an action that isn't one (`edit`) raises `ValueError`. It compares the owner's id and the subject's as text, so an integer or UUID attribute matches the subject with that id
+- A policy may be asked about a visitor who isn't signed in, as `ANONYMOUS`: type `evaluate`'s `subject_id` as `Principal` (`str | Anonymous`), and compare it with an id only when it is a `str`
+- `missing_permission` (`neozen.web.auth.permissions`) requires `subject_id=`. A FastAPI dependency calls the backend's instead, which fills it in and asks the policies: `await get_backend(request).missing_permission(request.state.neozen_session, user, permissions)`
+- Your own role or API token model keeps working: without the new columns, `includes=` and `bound=` raise `TypeError`. Add them to use either: `IncludingRoleModel` in `neozen.core.authz.services`, `BoundApiTokenModel` in `neozen.core.api_tokens`
+
+### Added
+
+- `decide(held, policies, subject_id, permission, resource=None, context=None)`, the decision as a pure, sync function over `HeldRole` values, which an application whose roles live in its own tables can build. `AuthorizationService.decide` returns the `Decision`: `allowed`, `permission`, and the `reasons`, each naming a role with its scope and group, a policy, the default, or the token. `str(decision)` reads "repo:push allowed: role committer on project 42 through group packagers". `require_permission` raises `PermissionDenied` with it, as `decision`
+- `ANONYMOUS`, for a visitor who isn't signed in: it holds no role. A policy may allow it
+- `OwnerPolicy(owner_attribute="author_id")`, or `"assignee_id"`: one policy per attribute, and the reason names it
+- Scopes from the resource: `AuthorizationService(scopes_of={Issue: lambda issue: [...]})` reads a resource's scopes from the row, so that `has_permission(subject, "issue:read", resource=issue)` counts a role on the issue's project or organization. A caller's `scopes=` still wins
+- List filters: `permitted(held, policies, subject_id, permission, model, organization=…, resources={…})` in `neozen.storage.sqlalchemy` gives the `WHERE` clause of the rows a subject may reach, from the roles and policies the check reads. A policy with no SQL form makes it raise, unless the caller checks each row it shows (`checked_after=True`). `RoleService.held_roles` gives the roles it needs; `granting` and `in_scopes` sit beside `decide`
+- `neozen.core.authz.testing`: `ungranted(permissions, roles)`, the permissions no role grants (a typo such as `project:raed`), and `disagreements(...)`, the rows on which a check and a list differ. `permissions_asked(app)` lists those in a Litestar application's guards
+- Roles that include roles: `RoleService.create_role(..., includes=[...])` and `update_role(..., includes=...)`. A role holds what the roles it includes hold, transitively, and counts under their names for `roles_required` and Flask's `has_role`. A change to a role reaches those that include it. Cycles, unknown roles and `organization:owner` are refused. A role that another includes can't be deleted (`RoleIncluded`). `expand_roles` does the same for roles kept elsewhere. `neozen role create --include` and the console's role form take them
+- API tokens as permissions: a scope shaped as a permission (`issue:write`, `project:*`) is one. On Litestar, `permissions_required(..., tokens=True)` lets a bearer token in when the holder holds each permission and one of the token's scopes grants it; `api_token_grant(request)` gives the handler the token's `TokenGrant`, for `AuthorizationService.decide(..., token=)`. `ApiTokenService.issue(..., bound=organization(org_id))`, or `bound=resource("project", project_id)`, binds a token: only the holder's global roles and those held there count. The token reaches nothing elsewhere
+
+### Changed
+
+- `HeldRole` moved to `neozen.core.authz.models`, and `neozen.core.authz` exports it; the old import still works
+
+### Fixed
+
+- On MariaDB, `0_15_removals` stopped halfway: it dropped the index on `groups.parent_id` while that column's foreign key still needed it. It drops the index on SQLite only, where the table is made again; elsewhere, dropping the column takes it along. A database left there carries on with `neozen db upgrade`. MariaDB isn't supported yet
+
 ## [0.15.0] - 2026-12-03
 
 What 0.14 deprecated is removed: the owners and admins of groups, team scopes, nested groups, the groups of an invitation, and an organization's plan. This release also closes races between concurrent requests (see Security).
