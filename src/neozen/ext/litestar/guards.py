@@ -13,7 +13,8 @@ from litestar.exceptions import (
 )
 from litestar.handlers import BaseRouteHandler
 
-from neozen.core.api_tokens import token_scopes
+from neozen.core.api_tokens import ApiTokenModel, token_grant, token_scopes
+from neozen.core.authz.models import Permission
 from neozen.web.auth.backend import FRESH_LOGIN_MAX_AGE, signed_in_within
 from neozen.web.auth.permissions import holds_any_role
 from neozen.web.auth.redirects import login_url_with_next
@@ -25,6 +26,7 @@ if typing.TYPE_CHECKING:
     from litestar import Litestar
 
     from neozen.core.authz.models import Role
+    from neozen.core.subject import SubjectLike
 
     from .config import NeoZenConfig
 
@@ -286,18 +288,27 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
             ...
     """
 
-    __slots__ = ("permissions",)
+    __slots__ = ("permissions", "tokens")
 
-    def __init__(self, *permissions: str, redirect: bool = True) -> None:
+    def __init__(
+        self, *permissions: str, redirect: bool = True, tokens: bool = False
+    ) -> None:
         """Initialize guard.
 
         Args:
             *permissions: Permission strings - user must have ALL of these
             redirect: Send a visitor who isn't signed in to the login page
                 (default), or answer 401
+            tokens: Let in a personal API token too, when its holder holds
+                each permission (globally, or where the token is bound) and
+                one of its scopes grants it. A signed-in session still gets
+                in as before, so the route stays under the application's
+                CSRF check. The handler finds either one's subject with
+                `api_token_subject`.
         """
         super().__init__(redirect=redirect)
         self.permissions = permissions
+        self.tokens = tokens
 
     async def __call__(
         self,
@@ -313,9 +324,17 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
         Raises:
             AuthenticationRequiredError: If user is not authenticated
             PermissionDeniedError: If user lacks required permissions
+            ApiTokenRefusedError: With `tokens`, as `api_token_required`
+                refuses; 403 ``insufficient_scope`` when the token's scopes
+                lack a permission
         """
+        if self.tokens and (holder := await _token_holder(connection)) is not None:
+            await self._check_token(connection, *holder)
+            return
         user = await get_current_user(connection)
         if user is None:
+            if self.tokens and bearer_token(connection.scope) is not None:
+                raise ApiTokenRefusedError(401, "invalid_token", "Invalid API token")
             raise self._refusal(connection)
 
         session = connection.scope.get("state", {}).get("neozen_session")
@@ -327,6 +346,55 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
                 permission=missing,
                 detail=f"Missing permission: {missing}",
             )
+        if self.tokens:
+            connection.scope["state"][API_SUBJECT] = user
+
+    async def _check_token(
+        self,
+        connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+        token: ApiTokenModel,
+        subject: SubjectLike,
+    ) -> None:
+        grant = token_grant(token)
+        missing = await get_config(connection).token_missing_permission(
+            token.subject_id, subject, grant, self.permissions
+        )
+        if missing is not None and not grant.permits(Permission.parse(missing)):
+            raise ApiTokenRefusedError(
+                403,
+                "insufficient_scope",
+                "The API token lacks a scope",
+                scopes=(missing,),
+            )
+        if missing is not None:
+            raise PermissionDeniedError(
+                permission=missing, detail=f"Missing permission: {missing}"
+            )
+        connection.scope["state"][API_SUBJECT] = subject
+
+
+async def _token_holder(
+    connection: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+) -> tuple[ApiTokenModel, SubjectLike] | None:
+    """The request's API token and its holder; None without a valid token.
+
+    Raises:
+        ApiTokenRefusedError: 400 for a token in the URL, 401 for a token
+            whose holder isn't loaded
+    """
+    if "access_token" in connection.query_params:
+        raise ApiTokenRefusedError(
+            400,
+            "invalid_request",
+            "Send the token in the Authorization header, not the URL",
+        )
+    token = connection.scope["state"].get("neozen_token")
+    if token is None:
+        return None
+    subject = await get_config(connection).get_subject(token.subject_id)
+    if subject is None:
+        raise ApiTokenRefusedError(401, "invalid_token", "Invalid API token")
+    return token, subject
 
 
 def roles_required(*roles: str, redirect: bool = True) -> RolesRequiredGuard:
@@ -351,7 +419,7 @@ def roles_required(*roles: str, redirect: bool = True) -> RolesRequiredGuard:
 
 
 def permissions_required(
-    *permissions: str, redirect: bool = True
+    *permissions: str, redirect: bool = True, tokens: bool = False
 ) -> PermissionsRequiredGuard:
     """Create a permissions required guard.
 
@@ -361,6 +429,7 @@ def permissions_required(
         *permissions: Permission strings - user must have ALL of these
         redirect: Send an anonymous visitor to sign in; False for an API,
             which then gets a 401.
+        tokens: Let in a personal API token too (`PermissionsRequiredGuard`)
 
     Returns:
         A PermissionsRequiredGuard instance
@@ -369,8 +438,13 @@ def permissions_required(
         @get("/users", guards=[permissions_required("user:read")])
         async def list_users(current_user: CurrentUser) -> list[dict]:
             return [...]
+
+        @post("/api/issues", guards=[permissions_required("issue:write", tokens=True)])
+        async def open_issue(request: Request) -> dict:
+            holder = api_token_subject(request)
+            ...
     """
-    return PermissionsRequiredGuard(*permissions, redirect=redirect)
+    return PermissionsRequiredGuard(*permissions, redirect=redirect, tokens=tokens)
 
 
 class ApiTokenRefusedError(HTTPException):
@@ -441,18 +515,9 @@ class ApiTokenGuard:
                 valid token or with one whose subject isn't loaded, 403
                 without the scopes.
         """
-        if "access_token" in connection.query_params:
-            raise ApiTokenRefusedError(
-                400,
-                "invalid_request",
-                "Send the token in the Authorization header, not the URL",
-            )
         state = connection.scope["state"]
-        token = state.get("neozen_token")
-        if token is not None:
-            subject = await get_config(connection).get_subject(token.subject_id)
-            if subject is None:
-                raise ApiTokenRefusedError(401, "invalid_token", "Invalid API token")
+        if (holder := await _token_holder(connection)) is not None:
+            token, subject = holder
             if not set(self.scopes) <= token_scopes(token):
                 raise ApiTokenRefusedError(
                     403,

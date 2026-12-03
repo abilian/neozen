@@ -58,6 +58,7 @@ from .guards import (
     roles_required,
 )
 from .helpers import (
+    api_token_grant,
     api_token_subject,
     get_config,
     get_current_user,
@@ -103,6 +104,7 @@ __all__ = [
     "permissions_required",
     "roles_required",
     # Helpers
+    "api_token_grant",
     "api_token_subject",
     "get_config",
     "get_current_user",

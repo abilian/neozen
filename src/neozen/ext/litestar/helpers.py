@@ -7,11 +7,13 @@ import typing
 from litestar import Request, Response
 from litestar.connection import ASGIConnection
 
+from neozen.core.api_tokens import token_grant
 from neozen.core.session import subject_stamp
 
 from .middleware import session_token
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.decision import TokenGrant
     from neozen.core.subject import SubjectLike
 
     from .config import NeoZenConfig
@@ -36,6 +38,22 @@ def api_token_subject(
         msg = "api_token_subject needs a route guarded by api_token_required."
         raise RuntimeError(msg)
     return subject
+
+
+def api_token_grant(
+    request: ASGIConnection[typing.Any, typing.Any, typing.Any, typing.Any],
+) -> TokenGrant | None:
+    """What the API token that let the request in may be used for; None
+    when a session let it in, or no token guard did.
+
+    Pass it on to `AuthorizationService` (``token=``) when the handler
+    checks a resource: a bound token reaches nothing outside its place.
+    """
+    state = request.scope.get("state", {})
+    token = state.get("neozen_token")
+    if token is None or state.get(API_SUBJECT) is None:
+        return None
+    return token_grant(token)
 
 
 def get_config(
@@ -236,6 +254,7 @@ def is_authenticated(request: Request[typing.Any, typing.Any, typing.Any]) -> bo
 
 
 __all__ = [
+    "api_token_grant",
     "api_token_subject",
     "get_config",
     "get_current_user",

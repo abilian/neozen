@@ -30,6 +30,45 @@ class ReasonKind(StrEnum):
     POLICY = "policy"  # A policy allowed, or denied
     ROLE = "role"  # A role held granted the permission
     DEFAULT = "default"  # Nothing did: the default applied
+    TOKEN = "token"  # An API token's scopes, or the place it is bound to
+
+
+# A `Reason`'s name when a token refuses: its scopes don't include the
+# permission, or the resource is outside the scope it is bound to.
+TOKEN_SCOPES = "scopes"
+TOKEN_PLACE = "place"
+
+
+@dataclass(frozen=True)
+class TokenGrant:
+    """What an API token may be used for, besides its holder's rights.
+
+    Attributes:
+        scopes: The token's scopes. Those shaped as permissions
+            (``issue:write``, ``project:*``) are the permissions it may use;
+            the others are names the application reads.
+        bound: The organization or resource it is bound to, if any: then
+            only the holder's global roles and those held there count, and
+            a resource elsewhere is refused.
+    """
+
+    scopes: frozenset[str]
+    bound: Scope | None = None
+
+    def permits(self, required: Permission) -> bool:
+        """Whether one of the scopes, as a permission, grants `required`."""
+        return any(
+            p.matches(required)
+            for s in self.scopes
+            if (p := _permission(s)) is not None
+        )
+
+
+def _permission(scope: str) -> Permission | None:
+    try:
+        return Permission.parse(scope)
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -51,7 +90,11 @@ class Reason:
     def __str__(self) -> str:
         if self.kind == ReasonKind.DEFAULT:
             return "no role or policy grants it"
+        if self.kind == ReasonKind.TOKEN and self.name == TOKEN_SCOPES:
+            return "the token's scopes don't include it"
         text = f"{self.kind} {self.name}"
+        if self.kind == ReasonKind.TOKEN:
+            text = "outside the token's place"
         if self.scope is not None:
             kind = self.scope.resource_type or self.scope.type
             text += f" on {kind} {self.scope.id}"
@@ -83,6 +126,11 @@ class Decision:
             r.kind == ReasonKind.POLICY for r in self.reasons
         )
 
+    @property
+    def refused_by_token(self) -> bool:
+        """Refused by the API token's scopes or place, whatever the roles."""
+        return any(r.kind == ReasonKind.TOKEN for r in self.reasons)
+
     def __str__(self) -> str:
         verdict = "allowed" if self.allowed else "denied"
         why = "; ".join(str(r) for r in self.reasons)
@@ -98,12 +146,16 @@ def decide(
     context: Mapping[str, typing.Any] | None = None,
     *,
     default_deny: bool = True,
+    token: TokenGrant | None = None,
 ) -> Decision:
     """Whether `subject_id` may do `permission`, from what it holds.
 
     Every policy is asked. Any DENY wins; otherwise any ALLOW, from a policy
     or a role; otherwise the default. The order of `held` and `policies`
-    changes nothing.
+    changes nothing. Through an API token (`token`), a permission none of
+    its scopes grants is refused first, and a bound token counts only the
+    global roles and those held where it is bound: a token does no more
+    than its holder, nor than it was issued for.
 
     Args:
         held: The roles in force that apply here: global ones, and those in
@@ -115,11 +167,18 @@ def decide(
         resource: The resource acted on, for the policies
         context: Anything else the policies read
         default_deny: Refuse what nothing grants (the default), or allow it
+        token: The API token the request came with, if any
 
     Raises:
         ValueError: A permission that isn't one
     """
     required = Permission.parse(permission)
+    if token is not None:
+        if not token.permits(required):
+            reason = Reason(ReasonKind.TOKEN, TOKEN_SCOPES)
+            return Decision(allowed=False, permission=permission, reasons=(reason,))
+        if token.bound is not None:
+            held = [h for h in held if h.scope is None or h.scope == token.bound]
     asked = dict(context) if context is not None else None
     denied: list[Reason] = []
     allowed: list[Reason] = []
@@ -186,4 +245,14 @@ def _name(policy: Policy) -> str:
     return policy.name if isinstance(policy, NamedPolicy) else type(policy).__name__
 
 
-__all__ = ["Decision", "Reason", "ReasonKind", "decide", "granting", "in_scopes"]
+__all__ = [
+    "TOKEN_PLACE",
+    "TOKEN_SCOPES",
+    "Decision",
+    "Reason",
+    "ReasonKind",
+    "TokenGrant",
+    "decide",
+    "granting",
+    "in_scopes",
+]

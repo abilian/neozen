@@ -7,13 +7,15 @@ import typing
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 
-from neozen.core.api_tokens.models import ApiTokenModel
+from neozen.core.api_tokens.models import ApiTokenModel, BoundApiTokenModel
 from neozen.core.audit.types import (
     AuditActions,
     AuditLogEntry,
     AuditOutcome,
     AuditRecorder,
 )
+from neozen.core.authz.decision import TokenGrant
+from neozen.core.authz.models import Scope, ScopeType
 from neozen.core.crypto import generate_token
 from neozen.core.organizations.models import Actor, subject_of
 from neozen.core.repository import ClaimingRepositoryProtocol, DoesNotExist
@@ -89,6 +91,19 @@ def token_scopes(token: ApiTokenModel) -> frozenset[str]:
     return frozenset(token.scopes.split())
 
 
+def token_bound(token: ApiTokenModel) -> Scope | None:
+    """The organization or resource a token is bound to, if any."""
+    if not isinstance(token, BoundApiTokenModel) or token.scope_type is None:
+        return None
+    return Scope(ScopeType(token.scope_type), token.scope_id or "", token.resource_type)
+
+
+def token_grant(token: ApiTokenModel) -> TokenGrant:
+    """What the token may be used for, for `decide` and the guards: its
+    scopes shaped as permissions, within the place it is bound to."""
+    return TokenGrant(token_scopes(token), token_bound(token))
+
+
 class ApiTokenService[T: ApiTokenModel]:
     """A person's tokens, for programs that call an API in their name.
 
@@ -114,17 +129,24 @@ class ApiTokenService[T: ApiTokenModel]:
         expires_at: datetime | None,
         actor_id: Actor,
         scopes: Collection[str] = (),
+        bound: Scope | None = None,
     ) -> tuple[T, str]:
         """A new token of `subject_id`'s, and its secret, to show once.
 
         The secret begins with `prefix`, the host's. `expires_at` has no
         default, so that the caller chooses: None is a token that never
-        expires. `actor_id` is who issues it, for the audit log.
+        expires. `actor_id` is who issues it, for the audit log. A scope
+        shaped as a permission (``issue:write``) is one, for
+        `permissions_required(..., tokens=True)` and `decide`. `bound`
+        limits the token to an organization or a resource
+        (`TokenGrant`).
 
         Raises:
             ValueError: An empty prefix (`check_api_token_prefix`), an empty
                 or long name, a scope that is empty or has a space, or an
                 expiry already past.
+            TypeError: `bound` with a token model that can't keep it
+                (`BoundApiTokenModel`)
         """
         check_api_token_prefix(prefix)
         now = datetime.now(UTC)
@@ -137,6 +159,16 @@ class ApiTokenService[T: ApiTokenModel]:
         if expires_at is not None and ensure_utc(expires_at) <= now:
             msg = f"The expiry is past: {expires_at.isoformat()}"
             raise ValueError(msg)
+        place: dict[str, str | None] = {}
+        if bound is not None:
+            if not hasattr(self.storage.model_type, "scope_type"):
+                msg = "This token model keeps no scope (BoundApiTokenModel)"
+                raise TypeError(msg)
+            place = {
+                "scope_type": bound.type.value,
+                "scope_id": bound.id,
+                "resource_type": bound.resource_type,
+            }
 
         secret = generate_token(prefix=prefix)
         token = await self.storage.create(
@@ -150,6 +182,7 @@ class ApiTokenService[T: ApiTokenModel]:
             expires_at=expires_at,
             last_used_at=None,
             revoked_at=None,
+            **place,
         )
         await self._record(
             AuditActions.API_TOKEN_ISSUE,
@@ -158,6 +191,7 @@ class ApiTokenService[T: ApiTokenModel]:
             name=name,
             scopes=sorted(token_scopes(token)),
             expires_at=None if expires_at is None else expires_at.isoformat(),
+            **place,
         )
         return token, secret
 
@@ -251,5 +285,7 @@ __all__ = [
     "ApiTokenService",
     "check_api_token_prefix",
     "hash_api_token",
+    "token_bound",
+    "token_grant",
     "token_scopes",
 ]

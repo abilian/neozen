@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -20,9 +21,12 @@ from neozen.core.api_tokens import (
     ApiTokenRevokedError,
     ApiTokenService,
     hash_api_token,
+    token_bound,
+    token_grant,
     token_scopes,
 )
 from neozen.core.audit import AuditActions
+from neozen.core.authz import TokenGrant, organization, resource
 from neozen.core.organizations import APPLICATION
 from neozen.storage.sqlalchemy import ApiTokenServiceFactory, api_token_service
 from neozen.storage.sqlalchemy.models import ApiToken, Subject
@@ -31,6 +35,7 @@ from neozen.storage.sqlalchemy.repositories import ApiTokenRepository
 from neozen.storage.sqlalchemy.security_models import AuditLog
 from neozen.storage.sqlalchemy.security_repositories import SQLAlchemyAuditRecorder
 from tests.concurrency import at_once
+from tests.conftest import MockStorage
 
 pytestmark = pytest.mark.anyio
 
@@ -382,3 +387,58 @@ async def test_the_factory_revokes_them_for_a_reset(
     async with session_factory() as session:
         tokens = api_token_service(session)
         assert await tokens.list_tokens("ann") == []
+
+
+async def test_a_token_bound_to_a_place_reads_back_as_its_grant(
+    tokens: ApiTokenService[Any],
+) -> None:
+    project = resource("project", "42")
+    token, secret = await tokens.issue(
+        "ann",
+        "ci",
+        prefix=PREFIX,
+        expires_at=IN_A_YEAR,
+        actor_id="ann",
+        scopes=["issue:write", "reports"],
+        bound=project,
+    )
+
+    grant = token_grant(await tokens.validate(secret))
+
+    assert grant == TokenGrant(frozenset({"issue:write", "reports"}), project)
+    assert token_bound(token) == project
+
+
+@dataclass
+class Plain:
+    """A token model that keeps no place: `ApiTokenModel`'s fields alone."""
+
+    id: str
+    subject_id: Any
+    name: str
+    token_hash: str
+    hint: str
+    scopes: str
+    created_at: datetime
+    expires_at: datetime | None
+    last_used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class NoAudit:
+    async def record(self, entry: Any) -> None:
+        return None
+
+
+async def test_a_model_without_the_place_columns_refuses_a_bound_token() -> None:
+    tokens = ApiTokenService(MockStorage(Plain), audit=NoAudit())
+
+    with pytest.raises(TypeError, match="BoundApiTokenModel"):
+        await tokens.issue(
+            "ann",
+            "ci",
+            prefix=PREFIX,
+            expires_at=None,
+            actor_id="ann",
+            bound=organization("a"),
+        )

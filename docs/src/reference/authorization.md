@@ -130,9 +130,9 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 | Method | Description |
 |--------|-------------|
 | `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one row |
-| `has_permission(subject_id, permission, *, scopes, resource)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role |
+| `has_permission(subject_id, permission, *, scopes, resource, token)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role. With an API token's `TokenGrant`, the token's scopes must grant the permission, and a bound token refuses a resource outside its place |
 | `decide(...)` | The same arguments, returning the `Decision` |
-| `require_permission(subject_id, permission, *, scopes, resource)` | The same, raising `PermissionDenied`, whose `decision` says why |
+| `require_permission(subject_id, permission, *, scopes, resource, token)` | The same, raising `PermissionDenied`, whose `decision` says why |
 
 ## Decisions
 
@@ -140,9 +140,10 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 
 | Name | Description |
 |------|-------------|
-| `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
-| `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
-| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE` or `DEFAULT`. A policy is named by the `name` property (`NamedPolicy`), or else by the class |
+| `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True, token=None)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
+| `TokenGrant(scopes, bound=None)` | What an API token may be used for: the scopes shaped as permissions, within the place it is bound to. There, only global roles and those held in the place count. `token_grant(token)` in `neozen.core.api_tokens` builds one |
+| `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`, `refused_by_token`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
+| `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE`, `TOKEN` or `DEFAULT`. A policy is named by the `name` property (`NamedPolicy`), or else by the class |
 | `HeldRole(role, scope_type=GLOBAL, scope_id=None, resource_type=None, expires_at=None, group_id=None)` | A role held, where, until when, and through which group |
 | `in_scopes(held, scopes)` | The roles that apply in the scopes: the global ones and those given in one |
 | `granting(held, permission, resource_type=None)` | `GrantedScopes`: where the roles grant the permission |

@@ -36,6 +36,23 @@ class ApiTokenModel(typing.Protocol):
     revoked_at: datetime | None
 
 
+@typing.runtime_checkable
+class BoundApiTokenModel(typing.Protocol):
+    """A token model that keeps the scope a token is bound to. NeoZen's SQL
+    one does; with another, tokens are bound to nothing.
+
+    Attributes:
+        scope_type: The value of a `ScopeType`, ORGANIZATION or RESOURCE;
+            None for a token bound to nothing
+        scope_id: The organization's or the resource's id, as text
+        resource_type: The kind of resource, for a resource
+    """
+
+    scope_type: str | None
+    scope_id: str | None
+    resource_type: str | None
+
+
 class ApiTokenValidator(typing.Protocol):
     """What a framework extension asks of API tokens.
 
@@ -65,4 +82,9 @@ class ApiTokenRevoker(typing.Protocol):
         ...
 
 
-__all__ = ["ApiTokenModel", "ApiTokenRevoker", "ApiTokenValidator"]
+__all__ = [
+    "ApiTokenModel",
+    "ApiTokenRevoker",
+    "ApiTokenValidator",
+    "BoundApiTokenModel",
+]

@@ -29,7 +29,7 @@ Example usage:
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import async_scoped_session
 
 from neozen.core.api_tokens.service import ApiTokenService, check_api_token_prefix
 from neozen.core.authz.exceptions import RoleAssignmentNotFound
-from neozen.core.authz.models import Role, ScopeType
+from neozen.core.authz.models import Role, Scope, ScopeType
 from neozen.core.authz.services import (
     AuthorizationService,
     RoleAssignmentModelProtocol,
@@ -522,6 +522,14 @@ class RoleServiceFactory:
             return await role_service(db_session).get_subject_roles(
                 subject_id, scope_type=ScopeType.GLOBAL
             )
+
+    async def get_roles_in(
+        self, subject_id: str, scopes: Collection[Scope]
+    ) -> list[Role]:
+        """The subject's global, unexpired roles and those in the scopes:
+        what a token bound to one of them may use."""
+        async with self.session_factory() as db_session:
+            return await role_service(db_session).roles_applying(subject_id, scopes)
 
     async def get_subject_roles(self, subject_id: str) -> list[str]:
         """Names of the subject's global, unexpired roles.

@@ -171,6 +171,11 @@ class ApiToken(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The organization or resource it is bound to: the value of a ScopeType,
+    # as text, and the id; all NULL for a token bound to nothing.
+    scope_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    scope_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     def __repr__(self) -> str:
         return f"<ApiToken id={self.id} hint={self.hint} subject_id={self.subject_id}>"

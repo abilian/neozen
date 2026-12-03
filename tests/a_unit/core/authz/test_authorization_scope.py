@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from neozen.core.authz.decision import Reason, ReasonKind
+from neozen.core.authz.decision import Reason, ReasonKind, TokenGrant
 from neozen.core.authz.exceptions import PermissionDenied
 from neozen.core.authz.models import (
     ANONYMOUS,
@@ -166,6 +166,61 @@ class TestDecision:
 
 class Named(Always):
     name = "blocked users"
+
+
+WRITER = Role(id="w", name="writer", permissions=frozenset(["issue:write"]))
+PROJECT_42 = resource("project", "42")
+ON_PROJECT_42 = (ScopeType.RESOURCE, "42")
+
+
+@pytest.mark.anyio
+class TestTokens:
+    async def test_a_token_is_used_for_what_its_scopes_grant(self) -> None:
+        """Scopes shaped as permissions are permissions; other names aren't."""
+        service = _service(GLOBAL_ADMIN)
+        token = TokenGrant(frozenset({"issue:*", "reports"}))
+
+        assert await service.has_permission("s", "issue:write", token=token)
+        decision = await service.decide("s", "user:delete", token=token)
+        assert decision.refused_by_token
+        assert str(decision) == (
+            "user:delete denied: the token's scopes don't include it"
+        )
+
+    async def test_a_token_does_no_more_than_its_holder(self) -> None:
+        service = _service({})
+
+        assert not await service.has_permission(
+            "s", "issue:write", token=TokenGrant(frozenset({"*:*"}))
+        )
+
+    async def test_a_bound_token_uses_the_roles_held_where_it_is_bound(
+        self,
+    ) -> None:
+        token = TokenGrant(frozenset({"issue:write"}), bound=PROJECT_42)
+        on_project = _service({ON_PROJECT_42: [WRITER]})
+        in_organization = _service({IN_A: [WRITER]})
+        both = [PROJECT_42, organization("a")]
+
+        assert await on_project.has_permission("s", "issue:write", token=token)
+        assert await on_project.has_permission(
+            "s", "issue:write", scopes=both, token=token
+        )
+        assert not await in_organization.has_permission(
+            "s", "issue:write", scopes=both, token=token
+        )
+
+    async def test_a_bound_token_reaches_nothing_elsewhere(self) -> None:
+        service = _service(GLOBAL_ADMIN)
+        token = TokenGrant(frozenset({"*:*"}), bound=PROJECT_42)
+
+        decision = await service.decide(
+            "s", "issue:write", scopes=[resource("project", "7")], token=token
+        )
+
+        assert str(decision) == (
+            "issue:write denied: outside the token's place on project 42"
+        )
 
 
 class Project:

@@ -201,6 +201,33 @@ class TestBaselineDowngrade:
         # The later revisions step down; the removals stay.
         assert _revision(alembic_db_url) == "0_15_removals"
 
+    def test_a_bound_token_in_force_stops_the_downgrade_of_its_columns(
+        self, alembic_db_url: str, alembic_cfg: Config
+    ) -> None:
+        """Without the columns, it would reach all its holder may."""
+        command.upgrade(alembic_cfg, "head")
+        with _engine(alembic_db_url).begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO subjects (id, email, is_active, is_verified,"
+                    " totp_enabled, created_at, updated_at) VALUES ('ann',"
+                    " 'ann@example.com', 1, 0, 0, '2026-12-03', '2026-12-03')"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO api_tokens (id, subject_id, name, token_hash,"
+                    " hint, scopes, created_at, scope_type, scope_id)"
+                    " VALUES ('t', 'ann', 'ci', 'h', 'nzt_', '', '2026-12-03',"
+                    " 'ORGANIZATION', 'a')"
+                )
+            )
+
+        with pytest.raises(RuntimeError, match="revoke them"):
+            command.downgrade(alembic_cfg, "0_16_role_includes")
+
+        assert _revision(alembic_db_url) == SCHEMA_REVISION
+
 
 class TestBaselineMetadata:
     def test_url_translation_async_to_sync(self) -> None:

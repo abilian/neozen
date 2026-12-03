@@ -10,7 +10,15 @@ import typing
 from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, datetime
 
-from neozen.core.authz.decision import Decision, decide, granting
+from neozen.core.authz.decision import (
+    TOKEN_PLACE,
+    Decision,
+    Reason,
+    ReasonKind,
+    TokenGrant,
+    decide,
+    granting,
+)
 from neozen.core.authz.exceptions import (
     GroupRoleError,
     PermissionDenied,
@@ -105,6 +113,23 @@ def included_names(role: object) -> frozenset[str]:
     if isinstance(role, IncludingRoleModel):
         return frozenset(_names(role.included))
     return frozenset()
+
+
+def _asked_scopes(
+    scopes: Collection[Scope] | None,
+    scope_type: ScopeType | None,
+    scope_id: str | None,
+) -> list[Scope]:
+    """The scopes a check names, given as a list or as one type and id."""
+    if scopes is not None:
+        if scope_type is not None or scope_id is not None:
+            msg = "Give scopes, or a scope_type and scope_id, not both"
+            raise ValueError(msg)
+        return list(scopes)
+    _require_scope_id(scope_type, scope_id)
+    if scope_type is not None and scope_type != ScopeType.GLOBAL and scope_id:
+        return [Scope(scope_type, scope_id)]
+    return []
 
 
 def own_permissions(role: RoleModelProtocol) -> list[str]:
@@ -975,6 +1000,7 @@ class AuthorizationService:
         scope_type: ScopeType | None = None,
         scope_id: str | None = None,
         context: dict[str, typing.Any] | None = None,
+        token: TokenGrant | None = None,
     ) -> bool:
         """Check if a subject has a specific permission.
 
@@ -994,6 +1020,9 @@ class AuthorizationService:
             scope_type: One scope, instead of `scopes`.
             scope_id: The scope's ID, required with any scope but global.
             context: Additional context for policy evaluation
+            token: The API token the request came with: the permission must
+                be one of its scopes, and a bound token reaches nothing
+                outside the scope it is bound to
 
         Returns:
             True if the subject has the permission
@@ -1020,6 +1049,7 @@ class AuthorizationService:
             scope_type=scope_type,
             scope_id=scope_id,
             context=context,
+            token=token,
         )
         return decision.allowed
 
@@ -1033,15 +1063,22 @@ class AuthorizationService:
         scope_type: ScopeType | None = None,
         scope_id: str | None = None,
         context: dict[str, typing.Any] | None = None,
+        token: TokenGrant | None = None,
     ) -> Decision:
         """As `has_permission`, with the reasons: the roles that grant it,
-        the policies that allowed or denied, or the default."""
+        the policies that allowed or denied, the token, or the default."""
         if scopes is None and scope_type is None and resource is not None:
             scopes = self._scopes_of(resource)
+        asked = _asked_scopes(scopes, scope_type, scope_id)
+        if token is not None and token.bound is not None:
+            if asked and token.bound not in asked:
+                reason = Reason(ReasonKind.TOKEN, TOKEN_PLACE, token.bound)
+                return Decision(allowed=False, permission=permission, reasons=(reason,))
+            asked = [token.bound]
         held = (
             []
             if isinstance(subject_id, Anonymous)
-            else await self._held_applying(subject_id, scopes, scope_type, scope_id)
+            else await self.role_service.held_applying(subject_id, asked)
         )
         return decide(
             held,
@@ -1051,6 +1088,7 @@ class AuthorizationService:
             resource,
             context,
             default_deny=self.policy_chain.default_deny,
+            token=token,
         )
 
     def _scopes_of(self, resource: object) -> list[Scope] | None:
@@ -1060,25 +1098,6 @@ class AuthorizationService:
             if (scopes_of := self.scopes_of.get(cls)) is not None:
                 return list(scopes_of(resource))
         return None
-
-    async def _held_applying(
-        self,
-        subject_id: str,
-        scopes: Collection[Scope] | None,
-        scope_type: ScopeType | None,
-        scope_id: str | None,
-    ) -> list[HeldRole]:
-        """The subject's global roles, and those in the given scopes."""
-        if scopes is not None:
-            if scope_type is not None or scope_id is not None:
-                msg = "Give scopes, or a scope_type and scope_id, not both"
-                raise ValueError(msg)
-        else:
-            _require_scope_id(scope_type, scope_id)
-            scopes = []
-            if scope_type is not None and scope_type != ScopeType.GLOBAL and scope_id:
-                scopes = [Scope(scope_type, scope_id)]
-        return await self.role_service.held_applying(subject_id, scopes)
 
     async def require_permission(
         self,
@@ -1092,6 +1111,7 @@ class AuthorizationService:
         scope_type: ScopeType | None = None,
         scope_id: str | None = None,
         context: dict[str, typing.Any] | None = None,
+        token: TokenGrant | None = None,
     ) -> None:
         """Require that a subject has a specific permission.
 
@@ -1105,6 +1125,8 @@ class AuthorizationService:
             scope_type: One scope, instead of `scopes`
             scope_id: The scope's ID, required with any scope but global
             context: Additional context for policy evaluation
+            token: The API token the request came with, as for
+                `has_permission`
 
         Raises:
             PermissionDenied: If the subject lacks the permission; its
@@ -1118,6 +1140,7 @@ class AuthorizationService:
             scope_type=scope_type,
             scope_id=scope_id,
             context=context,
+            token=token,
         )
         if not decision.allowed:
             raise PermissionDenied(

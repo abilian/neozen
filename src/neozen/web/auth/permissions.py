@@ -10,6 +10,7 @@ import typing
 from neozen.core.authz import HeldRole, Permission, decide
 
 if typing.TYPE_CHECKING:
+    from neozen.core.authz.decision import TokenGrant
     from neozen.core.authz.models import Principal, Role
     from neozen.core.authz.policy import Policy
 
@@ -120,6 +121,7 @@ def missing_permission(
     *,
     subject_id: Principal,
     policies: typing.Iterable[Policy] = (),
+    token: TokenGrant | None = None,
 ) -> str | None:
     """The first of `permissions` the signed-in subject lacks, or None.
 
@@ -128,17 +130,19 @@ def missing_permission(
     resource, so the roles are the global ones. `held` as for
     `holds_any_role`; without a role service the user object's
     `has_permission` or `permissions` stand for the roles, and the policies
-    still apply.
+    still apply. Through an API token (`token`), its scopes must grant each
+    permission too.
     """
     roles = [] if held is None else [HeldRole(role) for role in held]
     policies = list(policies)
     for permission in permissions:
-        decision = decide(roles, policies, subject_id, permission)
+        decision = decide(roles, policies, subject_id, permission, token=token)
         if decision.allowed:
             continue
         if (
             held is None
             and not decision.denied_by_policy
+            and not decision.refused_by_token
             and check_user_permission(user, permission)
         ):
             continue

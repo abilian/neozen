@@ -6,6 +6,7 @@ from neozen.core.api_tokens.models import (
     ApiTokenModel,
     ApiTokenRevoker,
     ApiTokenValidator,
+    BoundApiTokenModel,
 )
 from neozen.core.api_tokens.service import (
     LAST_USED_PRECISION,
@@ -16,6 +17,8 @@ from neozen.core.api_tokens.service import (
     ApiTokenService,
     check_api_token_prefix,
     hash_api_token,
+    token_bound,
+    token_grant,
     token_scopes,
 )
 
@@ -29,7 +32,10 @@ __all__ = [
     "ApiTokenRevoker",
     "ApiTokenService",
     "ApiTokenValidator",
+    "BoundApiTokenModel",
     "check_api_token_prefix",
     "hash_api_token",
+    "token_bound",
+    "token_grant",
     "token_scopes",
 ]
