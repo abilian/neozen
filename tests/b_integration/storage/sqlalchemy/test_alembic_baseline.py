@@ -65,6 +65,7 @@ from neozen.storage.sqlalchemy.schema import (
     current_revision,
     prepare_schema,
     run_neozen_migrations,
+    unreadable_name_index,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -143,11 +144,11 @@ class TestBaselineUpgrade:
                 },
             )
             # Only PostgreSQL reads an index on expressions back, and MariaDB
-            # has none: the comparison says it skips the index.
+            # has none: the comparison says it skips the indexes.
             skipped = (
                 nullcontext()
                 if conn.dialect.name == "postgresql"
-                else pytest.warns(Warning, match="_held_once")
+                else pytest.warns(Warning, match="_held_once|uq_groups_name")
             )
             with skipped:
                 differences = compare_metadata(context, Base.metadata)
@@ -428,7 +429,7 @@ def _without_link_constraints(url: str, cfg: Config) -> None:
             ("social_accounts", "uq_social_accounts_provider_user"),
             ("group_memberships", "uq_group_memberships_member"),
         ]:
-            with operations.batch_alter_table(table) as batch:
+            with unreadable_name_index(), operations.batch_alter_table(table) as batch:
                 batch.drop_constraint(name, type_="unique")
     command.stamp(cfg, "0_10_oauth_code_used_at")
 
@@ -498,6 +499,27 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     assert "created_by" not in {c["name"] for c in inspector.get_columns("groups")}
 
 
+def test_the_upgraded_schema_keeps_names_unique(
+    alembic_db_url: str, alembic_cfg: Config
+) -> None:
+    """`uq_groups_name`, an index on expressions, which the schema comparison
+    can't see on SQLite: a migration that made `groups` again from what SQLite
+    reads back would lose it silently."""
+    engine = _engine(alembic_db_url)
+    if engine.dialect.name not in {"sqlite", "postgresql"}:
+        pytest.skip("MariaDB has no index on expressions")
+    command.upgrade(alembic_cfg, "head")
+    insert = text(
+        "INSERT INTO groups (id, name, description, is_active, created_at, "
+        "updated_at) VALUES (:id, 'Sales', '', TRUE, '2026-01-01', '2026-01-01')"
+    )
+    with engine.begin() as conn:
+        conn.execute(insert, {"id": "g1"})
+
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(insert, {"id": "g2"})
+
+
 def test_upgrade_stops_on_a_column_the_host_added_to_groups(
     alembic_db_url: str, alembic_cfg: Config
 ) -> None:
@@ -558,7 +580,8 @@ def test_upgrade_stops_on_groups_of_the_same_name_then_keeps_their_members(
     assert "2 owners and admins of groups are plain members now" in (
         capsys.readouterr().err
     )
-    indexes = {i["name"]: i for i in inspect(engine).get_indexes("groups")}
+    with unreadable_name_index():
+        indexes = {i["name"]: i for i in inspect(engine).get_indexes("groups")}
     assert "uq_groups_managed_by_name" not in indexes
     assert indexes["uq_groups_managed_by_external_id"]["unique"]
     with engine.connect() as conn:

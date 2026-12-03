@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,12 +32,27 @@ from neozen.storage.sqlalchemy import (  # ruff: ignore[unused-import]  side-eff
 from neozen.storage.sqlalchemy.base import Base
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from sqlalchemy import Connection
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 MIGRATIONS = Path(__file__).parent / "migrations"
+
+
+@contextlib.contextmanager
+def unreadable_name_index() -> Generator[None]:
+    """Without the warning that SQLite's reflection can't read
+    `uq_groups_name`, an index on expressions, at each look at `groups`:
+    the migrations that look there look for other indexes. A host's own
+    such indexes still warn."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            r"Skipped unsupported reflection of expression-based index uq_groups_name$",
+        )
+        yield
+
 
 # The Alembic revision the models describe. A test keeps it equal to the
 # head of `migrations/versions/`.
@@ -105,7 +121,7 @@ def run_neozen_migrations(connection: Connection) -> None:
         context = MigrationContext.configure(
             connection, opts={"version_table": VERSION_TABLE, "fn": upgrade}
         )
-        with Operations.context(context):
+        with Operations.context(context), unreadable_name_index():
             context.run_migrations()
 
 

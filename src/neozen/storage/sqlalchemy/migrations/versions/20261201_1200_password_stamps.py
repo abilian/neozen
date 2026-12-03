@@ -25,23 +25,21 @@ down_revision: str | None = "0_14_api_tokens"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-COLUMNS = {
-    "sessions": sa.Column("password_stamp", sa.String(64), nullable=True),
-    "password_reset_tokens": sa.Column("email", sa.String(320), nullable=True),
-}
+# Table: column name, length. A `Column` joins one table only: one per run.
+COLUMNS = {"sessions": ("password_stamp", 64), "password_reset_tokens": ("email", 320)}
 
 
 def upgrade() -> None:
     """Add the columns, unless the models made them."""
     inspector = sa.inspect(op.get_bind())
-    for table, column in COLUMNS.items():
-        if column.name not in {c["name"] for c in inspector.get_columns(table)}:
+    for table, (name, length) in COLUMNS.items():
+        if name not in {c["name"] for c in inspector.get_columns(table)}:
             with op.batch_alter_table(table) as batch:
-                batch.add_column(column.copy())
+                batch.add_column(sa.Column(name, sa.String(length), nullable=True))
 
 
 def downgrade() -> None:
     """Drop the columns."""
-    for table, column in COLUMNS.items():
+    for table, (name, _) in COLUMNS.items():
         with op.batch_alter_table(table) as batch:
-            batch.drop_column(column.name)
+            batch.drop_column(name)

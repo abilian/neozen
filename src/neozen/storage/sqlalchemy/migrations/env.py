@@ -25,7 +25,11 @@ from sqlalchemy import Connection, engine_from_config, pool
 # whole schema.
 from neozen.config.runtime import database_url, env_or_file
 from neozen.storage.sqlalchemy.base import Base
-from neozen.storage.sqlalchemy.schema import VERSION_TABLE, adopt_legacy_version_table
+from neozen.storage.sqlalchemy.schema import (
+    VERSION_TABLE,
+    adopt_legacy_version_table,
+    unreadable_name_index,
+)
 
 config = context.config
 
@@ -113,7 +117,7 @@ def _migrate(connection: Connection) -> None:
         compare_type=True,
         version_table=VERSION_TABLE,
     )
-    with context.begin_transaction():
+    with context.begin_transaction(), unreadable_name_index():
         context.run_migrations()
 
 

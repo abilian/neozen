@@ -15,6 +15,7 @@ import anyio
 import pytest
 from flask import Flask
 from litestar import Litestar, Request, get, post
+from litestar.params import FromQuery
 from litestar.testing import AsyncTestClient
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
@@ -193,7 +194,7 @@ class TestPasswordStamp:
         sessions = SessionServiceFactory(db, "secret")
 
         @post("/login")
-        async def login(request: Request, checked: str) -> dict[str, str]:
+        async def login(request: Request, checked: FromQuery[str]) -> dict[str, str]:
             subject = Subject(
                 id=SUBJECT_ID, email="alice@example.com", hashed_password=checked
             )
