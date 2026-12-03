@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-03
 
 What 0.14 deprecated is removed: the owners and admins of groups, team scopes, nested groups, the groups of an invitation, and an organization's plan. This release also closes races between concurrent requests (see Security).
 
