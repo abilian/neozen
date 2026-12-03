@@ -76,8 +76,8 @@ assignment = RoleAssignment(
 | `id` | str | Unique identifier |
 | `subject_id` | str | Subject receiving the role |
 | `role_id` | str | Role being assigned |
-| `scope_type` | ScopeType | GLOBAL, ORGANIZATION, RESOURCE or TEAM |
-| `scope_id` | str \| None | Scope identifier (organization, resource or team ID) |
+| `scope_type` | ScopeType | GLOBAL, ORGANIZATION or RESOURCE |
+| `scope_id` | str \| None | Scope identifier (organization or resource ID) |
 | `resource_type` | str \| None | Kind of resource, if scoped to one |
 | `granted_by` | str \| None | Who granted the role |
 | `granted_at` | datetime | When granted |
@@ -89,7 +89,6 @@ assignment = RoleAssignment(
 |-------|-------------|
 | `GLOBAL` | Applies everywhere |
 | `ORGANIZATION` | Scoped to an organization |
-| `TEAM` | Scoped to a team |
 | `RESOURCE` | Scoped to a specific resource |
 
 ## Scope

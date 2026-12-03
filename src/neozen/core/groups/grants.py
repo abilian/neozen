@@ -139,7 +139,6 @@ class InvitationGrants:
     async def gives_something(self, invitation: Invitation) -> bool:
         return (
             invitation.as_member
-            or bool(json.loads(invitation.group_ids_json or "[]"))
             or bool(json.loads(invitation.role_names_json or "[]"))
             or bool(await self.of(invitation.id))
         )

@@ -5,21 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
-from enum import StrEnum
 from typing import Any, Protocol
-
-
-class GroupRole(StrEnum):
-    """Membership role within a group.
-
-    - OWNER: full control of the group, can manage members and delete
-    - ADMIN: manage members and group settings
-    - MEMBER: regular member, no management rights
-    """
-
-    OWNER = "owner"
-    ADMIN = "admin"
-    MEMBER = "member"
 
 
 class Group(Protocol):
@@ -69,7 +55,6 @@ class GroupMembership(Protocol):
         id: Unique identifier
         group_id: Group ID
         subject_id: Subject ID
-        role: Membership role (owner/admin/member)
         joined_at: When the subject joined
     """
 
@@ -81,9 +66,6 @@ class GroupMembership(Protocol):
 
     @property
     def subject_id(self) -> str: ...
-
-    @property
-    def role(self) -> str: ...  # GroupRole value
 
     @property
     def joined_at(self) -> datetime: ...
@@ -137,8 +119,6 @@ class GroupMembershipRepository[M: GroupMembership](Protocol):
 
     async def list_for_subject(self, subject_id: str) -> list[M]: ...
 
-    async def update_obj(self, obj: M, **data: Any) -> M: ...
-
     async def delete(self, obj: M) -> None: ...
 
     async def change_members(
@@ -177,6 +157,5 @@ __all__ = [
     "GroupMembership",
     "GroupMembershipRepository",
     "GroupRepository",
-    "GroupRole",
     "MembersChange",
 ]

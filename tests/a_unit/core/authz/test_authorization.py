@@ -239,15 +239,15 @@ class TestRoleAssignment:
         )
         assert global_assignment.scope_type == ScopeType.GLOBAL
 
-        team_assignment = RoleAssignment(
+        scoped_assignment = RoleAssignment(
             id="2",
             subject_id="user123",
             role_id="editor",
-            scope_type=ScopeType.TEAM,
-            scope_id="team_456",
+            scope_type=ScopeType.ORGANIZATION,
+            scope_id="org_456",
         )
-        assert team_assignment.scope_type == ScopeType.TEAM
-        assert team_assignment.scope_id == "team_456"
+        assert scoped_assignment.scope_type == ScopeType.ORGANIZATION
+        assert scoped_assignment.scope_id == "org_456"
 
 
 class TestBuiltinRoles:

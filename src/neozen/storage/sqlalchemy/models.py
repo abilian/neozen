@@ -524,7 +524,6 @@ class Group(AuditColumns, Base):
     """SQLAlchemy model for user groups.
 
     Groups allow organizing users and assigning roles collectively.
-    Supports nested groups via parent_id.
 
     `managed_by` names the directory, or the application's rule, that
     keeps the group; null for administrators. `external_id` is the
@@ -532,9 +531,16 @@ class Group(AuditColumns, Base):
     """
 
     __tablename__ = "groups"
-    # NULLs aren't compared: the groups of administrators may share a name.
     __table_args__ = (
-        Index("uq_groups_managed_by_name", "managed_by", "name", unique=True),
+        # A name once among a keeper's groups, in an organization or in none:
+        # absent values, which NULL would make different, are read as empty.
+        Index(
+            "uq_groups_name",
+            "name",
+            text("coalesce(organization_id, '')"),
+            text("coalesce(managed_by, '')"),
+            unique=True,
+        ).ddl_if(callable_=_indexes_expressions),
         Index(
             "uq_groups_managed_by_external_id",
             "managed_by",
@@ -546,12 +552,6 @@ class Group(AuditColumns, Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     description: Mapped[str] = mapped_column(Text(), nullable=False, default="")
-    parent_id: Mapped[str | None] = mapped_column(
-        String(64),
-        ForeignKey("groups.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
     organization_id: Mapped[str | None] = mapped_column(
         String(64),
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -577,7 +577,7 @@ class Group(AuditColumns, Base):
 class GroupMembership(Base):
     """SQLAlchemy model for group membership.
 
-    Links subjects to groups with a membership role.
+    Links subjects to groups.
     """
 
     __tablename__ = "group_memberships"
@@ -598,9 +598,6 @@ class GroupMembership(Base):
         nullable=False,
         index=True,
     )
-    role: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="member"
-    )  # member, admin, owner
     added_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -620,7 +617,7 @@ class GroupMembership(Base):
 
 
 class Invitation(Base):
-    """Invitations to join, with the groups and roles they come with.
+    """Invitations to join, with the roles they come with.
 
     The token's hash, not the token; `InvitationService` decides what
     accepting one does.
@@ -636,7 +633,6 @@ class Invitation(Base):
         ForeignKey("subjects.id", ondelete="SET NULL"),
         nullable=True,
     )
-    group_ids_json: Mapped[str] = mapped_column(Text(), nullable=False, default="[]")
     role_names_json: Mapped[str] = mapped_column(Text(), nullable=False, default="[]")
     message: Mapped[str] = mapped_column(Text(), nullable=False, default="")
     status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
@@ -785,9 +781,6 @@ class Organization(AuditColumns, Base):
     domain: Mapped[str | None] = mapped_column(
         String(255), unique=True, nullable=True, index=True
     )
-    plan: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="free"
-    )  # free, pro, enterprise
     is_active: Mapped[bool] = mapped_column(Boolean(), default=True, nullable=False)
     # Settings stored as JSON
     settings_json: Mapped[str] = mapped_column(Text(), nullable=False, default="{}")

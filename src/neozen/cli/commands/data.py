@@ -130,6 +130,16 @@ def _unusable_secrets(subjects: list[dict[str, Any]]) -> list[str]:
     return problems
 
 
+def _team_roles(dumped: dict[str, Any]) -> int:
+    """Roles in a team, which 0.15 removed: only their owner knows whether
+    each is an organization's or a resource's, and which."""
+    return sum(
+        row.get("scope_type") == "team"
+        for table in ("role_assignments", "group_role_assignments")
+        for row in dumped.get(table, [])
+    )
+
+
 def _expire_roles_of_groups(dumped: dict[str, Any]) -> int:
     """A dump of 0.13, whose roles of groups gave nothing: restored, they would.
 
@@ -170,6 +180,14 @@ def restore(args: argparse.Namespace) -> int:
         print(
             "Error: nothing restored, these secrets can't be used:\n  "
             + "\n  ".join(problems),
+            file=sys.stderr,
+        )
+        return 1
+    if teams := _team_roles(dumped):
+        print(
+            f"Error: nothing restored, {teams} roles are in a team scope, which "
+            "NeoZen 0.15 removed: convert them in the dump to organization or "
+            "resource scopes, or restore it on 0.14 and convert them there",
             file=sys.stderr,
         )
         return 1

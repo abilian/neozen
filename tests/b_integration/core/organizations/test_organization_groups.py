@@ -21,7 +21,6 @@ from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
     GroupRepository,
 )
-from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -55,20 +54,6 @@ class TestCreating:
 
         with pytest.raises(GroupAlreadyExistsError):
             await groups.create_group("Engineering", organization_id=agency)
-
-    @USES_WHAT_GOES
-    async def test_its_owner_belongs_to_it(
-        self, groups: GroupService[Any, Any], agency: str
-    ) -> None:
-        created = await groups.create_group(
-            "Juniors", organization_id=agency, owner_id="bob"
-        )
-        assert created.organization_id == agency
-
-        with pytest.raises(NotAMemberError):
-            await groups.create_group(
-                "Seniors", organization_id=agency, owner_id="guest"
-            )
 
     async def test_an_unknown_organization(
         self, groups: GroupService[Any, Any]

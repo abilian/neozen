@@ -32,9 +32,8 @@ def test_an_organization_has_an_id() -> None:
     [
         (ScopeType.GLOBAL, "x"),
         (ScopeType.ORGANIZATION, "o1", "project"),
-        (ScopeType.TEAM, "t1", "project"),
     ],
-    ids=["global", "typed organization", "typed team"],
+    ids=["global", "typed organization"],
 )
 def test_what_isnt_a_scope(arguments: Any) -> None:
     with pytest.raises(ValueError, match=r"GLOBAL|resource_type"):
@@ -47,7 +46,7 @@ def test_ids_are_text(not_text: Any) -> None:
     for scope in (
         lambda: resource("project", not_text),
         lambda: organization(not_text),
-        lambda: Scope(ScopeType.TEAM, not_text),
+        lambda: Scope(ScopeType.RESOURCE, not_text),
     ):
         with pytest.raises((TypeError, ValueError)):
             scope()

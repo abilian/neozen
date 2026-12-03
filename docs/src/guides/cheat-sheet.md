@@ -407,13 +407,13 @@ ok = await factor.complete_authentication(user_id, response="123456")
 ## Groups
 
 ```python
-from neozen.core.groups import GroupService, GroupRole
+from neozen.core.groups import GroupService
+from neozen.core.organizations import APPLICATION
 
 service = GroupService(group_repository=g_repo, membership_repository=m_repo)
 
-group = await service.create_group("engineering", owner_id="user_1")
-await service.add_member(group.id, "user_2", actor_id="user_1")
-await service.change_role(group.id, "user_2", GroupRole.ADMIN, actor_id="user_1")
+group = await service.create_group("engineering")
+await service.add_member(group.id, "user_2", actor_id=APPLICATION)
 members = await service.list_members(group.id)
 ```
 
@@ -434,7 +434,6 @@ service = InvitationService(
 invitation, token = await service.create_invitation(
     email="new@example.com",
     invited_by="admin_1",
-    group_ids=["grp_1"],
     role_names=["user"],
 )
 
@@ -565,7 +564,7 @@ from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
 from neozen.core.authz.models import Permission, Role, RoleAssignment, ScopeType
 
 # Groups & Invitations
-from neozen.core.groups import GroupService, GroupRole, InvitationService
+from neozen.core.groups import GroupService, InvitationService
 
 # Email
 from neozen.core.email.base import EmailMessage, EmailSenderProtocol

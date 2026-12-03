@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import (
 
 from neozen.core.groups import GroupService, MembersChange
 from neozen.core.groups.service import GroupNotFoundError
+from neozen.core.organizations import APPLICATION
 from neozen.core.scim.errors import SCIMUniquenessError
 from neozen.core.scim.models import Group as SCIMGroup
 from neozen.storage.sqlalchemy import SubjectRepository
@@ -27,7 +28,6 @@ from neozen.storage.sqlalchemy.repositories import (
 )
 from neozen.storage.sqlalchemy.scim import SCIMGroupAdapter
 from tests.concurrency import at_once
-from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -79,10 +79,7 @@ async def test_the_members_follow(session_factory: Sessions) -> None:
     assert again == MembersChange()
     async with session_factory() as session:
         members = await _groups(session).list_members(group_id)
-        assert {(m.subject_id, m.role) for m in members} == {
-            ("bob", "member"),
-            ("eve", "member"),
-        }
+        assert {m.subject_id for m in members} == {"bob", "eve"}
         assert all(m.joined_at is not None for m in members)
 
 
@@ -122,7 +119,6 @@ async def test_two_lists_at_the_same_time_leave_one_of_them(
     assert await _members(session_factory, group_id) in ({"ann", "bob"}, {"eve", "zoe"})
 
 
-@USES_WHAT_GOES
 async def test_principals(session_factory: Sessions) -> None:
     await _subjects(session_factory, "ann", "bob")
     await _subjects(session_factory, "disabled", active=False)
@@ -133,7 +129,8 @@ async def test_principals(session_factory: Sessions) -> None:
         group = await repository.get_by_id(closed)
         assert group is not None
         await repository.update_obj(group, is_active=False)
-        ours = await _groups(session).create_group("Ours", owner_id="ann")
+        ours = await _groups(session).create_group("Ours")
+        await _groups(session).add_member(ours.id, "ann", actor_id=APPLICATION)
         await session.commit()
 
     async with session_factory() as session:
@@ -198,14 +195,26 @@ async def test_unique_for_one_keeper_in_the_database(
     async with session_factory() as session:
         repository = GroupRepository(session=session)
         await repository.create(id="g1", managed_by=KEEPER, **first)
-        # Another keeper's, and administrators', who may have several.
+        # Another keeper's, and administrators'.
         await repository.create(id="g2", managed_by="hr", **first)
         await repository.create(id="g3", **first)
-        await repository.create(id="g4", **first)
         await session.commit()
 
         with pytest.raises(IntegrityError):
             await repository.create(id="g5", managed_by=KEEPER, **second)
+
+
+async def test_administrators_have_a_name_once_in_the_database(
+    session_factory: Sessions,
+) -> None:
+    """Where an index can read an absent keeper as one: not MariaDB's."""
+    async with session_factory() as session:
+        if session.get_bind().dialect.name == "mysql":
+            pytest.skip("MariaDB has no index on expressions")
+        repository = GroupRepository(session=session)
+        await repository.create(id="g1", name="Sales")
+        with pytest.raises(IntegrityError):
+            await repository.create(id="g2", name="Sales")
 
 
 @pytest.mark.parametrize("how", ["change_members", "set_members", "delete_group"])

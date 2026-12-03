@@ -113,7 +113,7 @@ async def _seed(session: AsyncSession) -> None:
             id="a1",
             subject_id="s1",
             role_id="r1",
-            scope_type=ScopeType.TEAM,
+            scope_type=ScopeType.RESOURCE,
             scope_id="t1",
             granted_at=now,
         ),
@@ -196,6 +196,41 @@ def test_roles_of_groups_dumped_by_0_13_come_back_expired(
     [role] = _dump(tmp_path, "again.json")["tables"]["group_role_assignments"]
     assert role["scope_type"] == "global"
     assert restored_at <= datetime.fromisoformat(role["expires_at"])
+
+
+def test_a_dump_of_0_14_restores_without_what_went(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its owners and admins come back as members, its plans don't; roles in a
+    team scope stop it."""
+    in_session(_seed)
+    dumped = _dump(tmp_path, "dump.json")
+    tables = dumped["tables"]
+    tables["group_memberships"][0]["role"] = "owner"
+    tables["groups"][0]["parent_id"] = None
+    when = tables["groups"][0]["created_at"]
+    tables["organizations"] = [
+        {"id": "o1", "name": "Agency", "slug": "agency", "is_active": True}
+        | {"settings_json": "{}", "plan": "pro"}
+        | {"created_at": when, "updated_at": when}
+    ]
+    (tmp_path / "0.14.json").write_text(json.dumps(dumped))
+    tables["role_assignments"][0]["scope_type"] = "team"
+    (tmp_path / "teams.json").write_text(json.dumps(dumped))
+
+    _use_an_empty_database(monkeypatch, tmp_path)
+    assert main(["data", "restore", "--input", str(tmp_path / "teams.json")]) == 1
+    assert "1 roles are in a team scope" in capsys.readouterr().err
+    assert _dump(tmp_path, "empty.json")["tables"]["subjects"] == []
+    assert main(["data", "restore", "--input", str(tmp_path / "0.14.json")]) == 0
+
+    restored = _dump(tmp_path, "again.json")["tables"]
+    [membership] = restored["group_memberships"]
+    assert "role" not in membership
+    assert membership["subject_id"] == "s1"
+    assert [(o["id"], "plan" in o) for o in restored["organizations"]] == [
+        ("o1", False)
+    ]
 
 
 class TestRestoreRefuses:

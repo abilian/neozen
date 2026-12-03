@@ -24,8 +24,6 @@ from neozen.core.authz.models import (
     group_may_hold,
 )
 from neozen.core.authz.services import GroupRoleAssignmentProtocol, RoleService
-from neozen.core.deprecation import deprecated
-from neozen.core.groups.models import GroupRole
 from neozen.core.groups.service import GroupAlreadyExistsError, require_keeper
 from neozen.core.organizations import APPLICATION, ResourcesIn, resources_unknown
 from neozen.core.organizations.exceptions import OrganizationNotFoundError
@@ -161,10 +159,6 @@ def _subject_order(sort_by: str, sort_order: str) -> Any:
     """SQL ordering for the user list: by email or by creation date."""
     column = func.lower(Subject.email) if sort_by == "email" else Subject.created_at
     return column.desc() if sort_order == "desc" else column.asc()
-
-
-# Organization.plan, which NeoZen never read.
-_PLAN_INSTEAD = "the application's own record of what an organization pays for"
 
 
 def _role_has_permission(role_permissions: list[str], permission: str) -> bool:
@@ -588,7 +582,7 @@ class AdminService:
             The role assignment
         """
         # Global, as the console grants it; renewed if the subject holds it
-        # globally already. A team-scoped or expired grant of the same role
+        # globally already. A scoped or expired grant of the same role
         # used to count as "already assigned", and nothing was saved.
         return await self.role_service.assign_role(
             subject_id, role_name, granted_by=granted_by
@@ -608,7 +602,7 @@ class AdminService:
         role = await self.get_role(role_name)
         if role_name == SUPERUSER_ROLE:
             await keep_a_superadmin(self.session, subject_id)
-        # The global assignment the console shows and grants; a team's stays.
+        # The global assignment the console shows and grants; a scoped one stays.
         assignments = await self.role_assignment_repo.get_many_by(
             subject_id=subject_id, role_id=role.id, scope_type=ScopeType.GLOBAL
         )
@@ -1066,7 +1060,6 @@ class AdminService:
         name: str,
         *,
         description: str = "",
-        parent_id: str | None = None,
         organization_id: str | None = None,
     ) -> Group:
         """Create a new group.
@@ -1074,7 +1067,6 @@ class AdminService:
         Args:
             name: Group name
             description: Group description
-            parent_id: Parent group ID for nested groups
             organization_id: The organization it is of; None for none
 
         Returns:
@@ -1089,13 +1081,10 @@ class AdminService:
         ):
             raise OrganizationNotFoundError(organization_id)
         await self._require_free_name(name, organization_id)
-        if parent_id is not None:
-            deprecated("create_group(parent_id=…)", "nothing: a sync flattens groups")
         group = Group(
             id=generate_id(),
             name=name,
             description=description,
-            parent_id=parent_id,
             organization_id=organization_id,
             is_active=True,
         )
@@ -1158,57 +1147,48 @@ class AdminService:
         require_keeper(group, None)
         return group
 
-    async def get_group_members(self, group_id: str) -> list[tuple[Subject, str]]:
-        """Get the members of a group, with their membership role."""
+    async def get_group_members(self, group_id: str) -> list[Subject]:
+        """The members of a group, in the order they joined."""
         stmt = (
-            select(Subject, GroupMembership.role)
+            select(Subject)
             .join(GroupMembership, GroupMembership.subject_id == Subject.id)
             .where(GroupMembership.group_id == group_id)
             .order_by(GroupMembership.added_at)
         )
-        return [(subject, role) for subject, role in await self.session.execute(stmt)]
+        return list(await self.session.scalars(stmt))
 
     async def add_group_member(
         self,
         group_id: str,
         subject_id: str,
         *,
-        role: str = "member",
         added_by: str | None = None,
     ) -> GroupMembership:
-        """Add a member to a group.
+        """Add a member to a group; one already is stays as they are.
 
         Args:
             group_id: The group ID
             subject_id: The subject ID to add
-            role: Membership role (member, admin, owner)
             added_by: ID of admin adding the member
 
         Returns:
             The group membership
         """
-        if role not in set(GroupRole):
-            msg = f"Unknown membership role {role!r}: owner, admin or member"
-            raise ValueError(msg)
         group = await self._own_group(group_id)
         if group.organization_id is not None:
             await self.organization_service.require_member(
                 group.organization_id, subject_id
             )
-        # Already a member: the new role replaces the old one.
         existing = await self.group_membership_repo.get_many_by(
             group_id=group_id, subject_id=subject_id
         )
         if existing:
-            membership = existing[0]
-            membership.role = role
-            return await self.group_membership_repo.update(membership)
+            return existing[0]
 
         membership = GroupMembership(
             id=generate_id(),
             group_id=group_id,
             subject_id=subject_id,
-            role=role,
             added_by=added_by,
             added_at=datetime.now(UTC),
         )
@@ -1367,7 +1347,6 @@ class AdminService:
         slug: str,
         *,
         domain: str | None = None,
-        plan: str = "free",
     ) -> Organization:
         """Create a new organization.
 
@@ -1375,19 +1354,15 @@ class AdminService:
             name: Organization name
             slug: URL-safe identifier
             domain: Optional domain for SSO
-            plan: Subscription plan
 
         Returns:
             The created organization
         """
-        if plan != "free":
-            deprecated("Organization.plan", _PLAN_INSTEAD)
         org = Organization(
             id=generate_id(),
             name=name,
             slug=slug,
             domain=domain,
-            plan=plan,
             is_active=True,
             settings_json="{}",
         )
@@ -1399,7 +1374,6 @@ class AdminService:
         *,
         name: str | None = None,
         domain: str | None = None,
-        plan: str | None = None,
     ) -> Organization:
         """Update an organization.
 
@@ -1407,7 +1381,6 @@ class AdminService:
             org_id: The organization ID
             name: New name
             domain: New domain; an empty one clears it
-            plan: New plan
 
         Returns:
             The updated organization
@@ -1418,9 +1391,6 @@ class AdminService:
             updates["name"] = name
         if domain is not None:
             updates["domain"] = domain or None
-        if plan is not None:
-            deprecated("Organization.plan", _PLAN_INSTEAD)
-            updates["plan"] = plan
         if updates:
             return await self.organization_repo.update_obj(org, **updates)
         return org

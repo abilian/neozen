@@ -28,7 +28,6 @@ from neozen.core.authz.models import (
     Scope,
     ScopeType,
     group_may_hold,
-    warn_of_teams,
 )
 from neozen.core.authz.policy import Policy, PolicyChain, PolicyResult
 from neozen.core.crypto import generate_token
@@ -152,13 +151,10 @@ class HeldRoleLookup(typing.Protocol):
 
 
 def _require_scope_id(scope_type: ScopeType | None, scope_id: str | None) -> None:
-    """A team or resource scope without its id would mean every team's."""
+    """A scope without its id would mean every organization's, or resource's."""
     if scope_type not in {None, ScopeType.GLOBAL} and scope_id is None:
         msg = f"A {scope_type} scope needs a scope_id"
         raise ValueError(msg)
-    if scope_type == ScopeType.TEAM:
-        # Whoever called `assign_role`, `revoke_role` or `has_permission`.
-        warn_of_teams(stacklevel=6)
 
 
 class _Place(typing.NamedTuple):
@@ -408,7 +404,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             scope: The organization or resource it applies in; everywhere
                 without one
             scope_type: How the role is scoped, instead of `scope`
-            scope_id: ID of the team or resource, required if scoped
+            scope_id: ID of the organization or resource, required if scoped
             granted_by: Who granted the role
             expires_at: When the assignment expires
 
@@ -419,7 +415,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             RoleNotFound: If the role does not exist
             SystemRoleError: A system role in an organization, or an
                 organization's owner, which `OrganizationService` makes
-            ValueError: A team or resource scope without its scope_id, a
+            ValueError: A scope without its scope_id, a
                 scope_id without its scope_type, or both a scope and a
                 scope_type
         """
@@ -474,7 +470,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             RoleNotFound: If the role does not exist
             RoleAssignmentNotFound: If the assignment does not exist
             SystemRoleError: An organization's owner
-            ValueError: A team or resource scope without its scope_id, or
+            ValueError: A scope without its scope_id, or
                 both a scope and a scope_type
         """
         place = _place(scope, scope_type, scope_id)

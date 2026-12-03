@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from neozen.core.factors.email_otp import EmailOTPConfig, EmailOTPFactor
 from neozen.core.groups import (
-    GroupRole,
     GroupService,
     InvitationConfig,
     InvitationService,
@@ -20,6 +19,7 @@ from neozen.core.groups import (
 )
 from neozen.core.groups.invitations import InvitationAlreadyUsedError
 from neozen.core.groups.service import GroupNotFoundError
+from neozen.core.organizations import APPLICATION
 from neozen.storage.sqlalchemy import SubjectRepository
 from neozen.storage.sqlalchemy.repositories import (
     GroupMembershipRepository,
@@ -29,7 +29,6 @@ from neozen.storage.sqlalchemy.repositories import (
 from neozen.storage.sqlalchemy.security_repositories import (
     SQLAlchemyEmailOTPCodeRepository,
 )
-from tests.conftest import USES_WHAT_GOES
 
 pytestmark = pytest.mark.anyio
 
@@ -51,15 +50,13 @@ def _groups(session: AsyncSession) -> GroupService[Any, Any]:
     )
 
 
-@USES_WHAT_GOES
 async def test_a_group_and_its_members(session_factory: Sessions) -> None:
     await _subjects(session_factory, "alice", "bob")
     async with session_factory() as session:
         groups = _groups(session)
-        group = await groups.create_group("eng", owner_id="alice")
-        await groups.add_member(group.id, "bob", actor_id="alice")
-        await groups.add_member(group.id, "bob", actor_id="alice")  # held once
-        await groups.change_role(group.id, "bob", GroupRole.ADMIN, actor_id="alice")
+        group = await groups.create_group("eng")
+        for subject in ("alice", "bob", "bob"):  # held once
+            await groups.add_member(group.id, subject, actor_id=APPLICATION)
         await groups.update_group(group.id, description="Engineering")
         await session.commit()
 
@@ -70,15 +67,12 @@ async def test_a_group_and_its_members(session_factory: Sessions) -> None:
         bobs = await groups.list_groups_for_subject("bob")
 
         assert found is not None
-        assert (found.description, found.created_by) == ("Engineering", "alice")
-        assert {(m.subject_id, m.role) for m in members} == {
-            ("alice", "owner"),
-            ("bob", "admin"),
-        }
+        assert found.description == "Engineering"
+        assert {m.subject_id for m in members} == {"alice", "bob"}
         assert all(m.joined_at is not None for m in members)
         assert [m.group_id for m in bobs] == [group.id]
 
-        await groups.remove_member(group.id, "bob", actor_id="alice")
+        await groups.remove_member(group.id, "bob", actor_id="bob")
         await groups.delete_group(group.id)
         await session.commit()
 
@@ -93,13 +87,12 @@ def _invitations(session: AsyncSession) -> InvitationService[Any]:
     )
 
 
-@USES_WHAT_GOES
 async def test_an_invitation_is_accepted_once(session_factory: Sessions) -> None:
     await _subjects(session_factory, "alice", "carol")
     async with session_factory() as session:
         invitations = _invitations(session)
         _, token = await invitations.create_invitation(
-            "Carol@Example.com", invited_by="alice", group_ids=["g1"]
+            "Carol@Example.com", invited_by="alice", role_names=["r1"]
         )
         other, _ = await invitations.create_invitation("dave@example.com")
         await session.commit()
@@ -112,7 +105,7 @@ async def test_an_invitation_is_accepted_once(session_factory: Sessions) -> None
         await session.commit()
 
     assert [i.email for i in pending] == ["carol@example.com"]
-    assert details.group_ids == ["g1"]
+    assert details.role_names == ["r1"]
     async with session_factory() as session:
         invitations = _invitations(session)
         with pytest.raises(InvitationAlreadyUsedError):

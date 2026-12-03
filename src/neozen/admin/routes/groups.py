@@ -117,15 +117,7 @@ async def group_detail(
                 if given.scope_type == ScopeType.GLOBAL and not expired
             },
             # They add whom they like, and the newcomer holds the roles.
-            "in_charge": list(
-                {
-                    subject.id: subject
-                    for subject in [
-                        *(s for s, role in members if role in {"owner", "admin"}),
-                        *await service.get_group_keepers(group_id),
-                    ]
-                }.values()
-            ),
+            "in_charge": await service.get_group_keepers(group_id),
             "all_roles": await service.list_roles(),
             "all_users": await service.list_subjects(limit=100),
             "active_tab": tab,
@@ -140,7 +132,6 @@ async def add_group_member(
     """Add a member to a group."""
     form_data = await request.form()
     subject_id = form_data.get("subject_id", "").strip()
-    role = form_data.get("role", "member").strip()
 
     if not subject_id:
         flash(request, "User is required.", "error")
@@ -149,10 +140,8 @@ async def add_group_member(
     admin = current_admin(request)
     await require_power_over_group(service, admin, group_id)
     try:
-        await service.add_group_member(
-            group_id, subject_id, role=role, added_by=admin.id
-        )
-        await commit_audited(request, service, subject_id=subject_id, role=role)
+        await service.add_group_member(group_id, subject_id, added_by=admin.id)
+        await commit_audited(request, service, subject_id=subject_id)
         flash(request, "Member added successfully.", "success")
     except ADMIN_ERRORS as e:
         flash(request, f"Error adding member: {describe_error(e)}", "error")

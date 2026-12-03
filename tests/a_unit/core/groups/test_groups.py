@@ -20,13 +20,9 @@ from neozen.core.groups.invitations import (
     InvitationService,
     InvitationStatus,
 )
-from neozen.core.groups.models import (
-    GroupRole,
-    MembersChange,
-)
+from neozen.core.groups.models import MembersChange
 from neozen.core.groups.service import (
     GroupAlreadyExistsError,
-    GroupError,
     GroupNotFoundError,
     GroupService,
     InsufficientPermissionsError,
@@ -34,10 +30,6 @@ from neozen.core.groups.service import (
     NotAMemberError,
 )
 from neozen.core.organizations import APPLICATION
-from tests.conftest import USES_WHAT_GOES
-
-# The membership roles, the owners and admins of groups: 0.15 removes them.
-pytestmark = USES_WHAT_GOES
 
 # =============================================================================
 # Mock Repositories
@@ -50,7 +42,7 @@ class MockGroup:
     name: str
     description: str
     created_at: datetime
-    created_by: str | None
+    created_by: str | None = None
     managed_by: str | None = None
     external_id: str | None = None
     organization_id: str | None = None
@@ -61,7 +53,6 @@ class MockMembership:
     id: str
     group_id: str
     subject_id: str
-    role: str
     joined_at: datetime
 
 
@@ -134,11 +125,6 @@ class MockMembershipRepository:
     async def list_for_subject(self, subject_id: str) -> list[MockMembership]:
         return [m for m in self._members if m.subject_id == subject_id]
 
-    async def update_obj(self, obj: MockMembership, **data: Any) -> MockMembership:
-        for k, v in data.items():
-            setattr(obj, k, v)
-        return obj
-
     async def delete(self, obj: MockMembership) -> None:
         self._members.remove(obj)
 
@@ -164,8 +150,7 @@ class MockMembershipRepository:
             if m.group_id != group_id or m.subject_id not in left
         ]
         self._members += [
-            MockMembership(f"m-{s}", group_id, s, "member", datetime.now(UTC))
-            for s in came
+            MockMembership(f"m-{s}", group_id, s, datetime.now(UTC)) for s in came
         ]
         return MembersChange(frozenset(came), frozenset(left))
 
@@ -198,14 +183,6 @@ class TestGroupCRUD:
         group = await group_service.create_group("engineering")
         assert group.name == "engineering"
         assert str(UUID(group.id)) == group.id
-
-    @pytest.mark.anyio
-    async def test_create_group_with_owner(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("engineering", owner_id="user_1")
-        # Owner should be a member
-        assert await group_service.is_member(group.id, "user_1")
-        role = await group_service.get_member_role(group.id, "user_1")
-        assert role == GroupRole.OWNER
 
     @pytest.mark.anyio
     async def test_create_duplicate_group(self, group_service: GroupService) -> None:
@@ -244,7 +221,8 @@ class TestGroupCRUD:
 
     @pytest.mark.anyio
     async def test_delete_group(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("eng", owner_id="user_1")
+        group = await group_service.create_group("eng")
+        await group_service.add_member(group.id, "user_1", actor_id=APPLICATION)
         await group_service.delete_group(group.id)
         with pytest.raises(GroupNotFoundError):
             await group_service.get_group(group.id)
@@ -275,19 +253,33 @@ class TestMembership:
         assert m1.id == m2.id
 
     @pytest.mark.anyio
-    async def test_add_member_requires_admin(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
-        await group_service.add_member(
-            group.id, "regular_1", role=GroupRole.MEMBER, actor_id=APPLICATION
-        )
+    async def test_a_member_chooses_no_one_else(
+        self, group_service: GroupService
+    ) -> None:
+        """Without group:manage on the group, which this service has nobody to
+        ask about: a member leaves, and changes nothing more."""
+        group = await group_service.create_group("eng")
+        for subject in ("ann", "bob"):
+            await group_service.add_member(group.id, subject, actor_id=APPLICATION)
 
-        # Regular member cannot add others
         with pytest.raises(InsufficientPermissionsError):
-            await group_service.add_member(group.id, "user_2", actor_id="regular_1")
+            await group_service.add_member(group.id, "eve", actor_id="ann")
+        with pytest.raises(InsufficientPermissionsError):
+            await group_service.remove_member(group.id, "bob", actor_id="ann")
+        await group_service.remove_member(group.id, "ann", actor_id="ann")
 
-        # Owner can
-        await group_service.add_member(group.id, "user_2", actor_id="owner_1")
-        assert await group_service.is_member(group.id, "user_2")
+        members = await group_service.list_members(group.id)
+        assert [m.subject_id for m in members] == ["bob"]
+
+    @pytest.mark.anyio
+    async def test_who_asks_is_said(self, group_service: GroupService) -> None:
+        group = await group_service.create_group("eng")
+        actor: Any = None  # as before 0.15, for the application
+
+        with pytest.raises(TypeError, match="APPLICATION"):
+            await group_service.add_member(group.id, "ann", actor_id=actor)
+        with pytest.raises(TypeError, match="APPLICATION"):
+            await group_service.remove_member(group.id, "ann", actor_id=actor)
 
     @pytest.mark.anyio
     async def test_remove_member(self, group_service: GroupService) -> None:
@@ -303,61 +295,12 @@ class TestMembership:
             await group_service.remove_member(group.id, "ghost", actor_id=APPLICATION)
 
     @pytest.mark.anyio
-    async def test_cannot_remove_last_owner(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.remove_member(group.id, "owner_1", actor_id=APPLICATION)
-
-    @pytest.mark.anyio
-    async def test_can_remove_owner_if_others_exist(
-        self, group_service: GroupService
-    ) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
-        await group_service.add_member(
-            group.id, "owner_2", role=GroupRole.OWNER, actor_id=APPLICATION
-        )
-        await group_service.remove_member(group.id, "owner_1", actor_id=APPLICATION)
-        members = await group_service.list_members(group.id)
-        assert len(members) == 1
-
-    @pytest.mark.anyio
-    async def test_change_role(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
-        await group_service.add_member(group.id, "user_1", actor_id=APPLICATION)
-        await group_service.change_role(
-            group.id, "user_1", GroupRole.ADMIN, actor_id="owner_1"
-        )
-        role = await group_service.get_member_role(group.id, "user_1")
-        assert role == GroupRole.ADMIN
-
-    @pytest.mark.anyio
-    async def test_only_owners_can_grant_ownership(
-        self, group_service: GroupService
-    ) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
-        await group_service.add_member(
-            group.id, "admin_1", role=GroupRole.ADMIN, actor_id=APPLICATION
-        )
-        await group_service.add_member(group.id, "user_1", actor_id=APPLICATION)
-
-        # Admin cannot grant owner
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.change_role(
-                group.id, "user_1", GroupRole.OWNER, actor_id="admin_1"
-            )
-
-        # Owner can
-        await group_service.change_role(
-            group.id, "user_1", GroupRole.OWNER, actor_id="owner_1"
-        )
-
-    @pytest.mark.anyio
     async def test_list_members(self, group_service: GroupService) -> None:
-        group = await group_service.create_group("eng", owner_id="owner_1")
+        group = await group_service.create_group("eng")
         await group_service.add_member(group.id, "user_1", actor_id=APPLICATION)
         await group_service.add_member(group.id, "user_2", actor_id=APPLICATION)
         members = await group_service.list_members(group.id)
-        assert len(members) == 3
+        assert len(members) == 2
 
     @pytest.mark.anyio
     async def test_list_groups_for_subject(self, group_service: GroupService) -> None:
@@ -401,10 +344,7 @@ class TestManagedGroups:
         assert third == MembersChange(frozenset({"ann"}), frozenset({"eve"}))
         assert renamed.name == "Sellers"
         members = await group_service.list_members(group.id)
-        assert {(m.subject_id, m.role) for m in members} == {
-            ("ann", "member"),
-            ("bob", "member"),
-        }
+        assert {m.subject_id for m in members} == {"ann", "bob"}
         await group_service.delete_group(group.id, managed_by="scim")
         assert await group_service.list_groups() == []
 
@@ -422,9 +362,6 @@ class TestManagedGroups:
             lambda: group_service.remove_member(group.id, "ann", actor_id=APPLICATION),
             # Not even oneself: the next sync would put them back.
             lambda: group_service.remove_member(group.id, "ann", actor_id="ann"),
-            lambda: group_service.change_role(
-                group.id, "ann", GroupRole.OWNER, actor_id=APPLICATION
-            ),
             lambda: group_service.set_members(
                 group.id, [], managed_by=keeper or "administrators"
             ),
@@ -443,7 +380,7 @@ class TestManagedGroups:
     async def test_a_directory_doesnt_take_an_administrators_group(
         self, group_service: GroupService
     ) -> None:
-        group = await group_service.create_group("Sales", owner_id="ann")
+        group = await group_service.create_group("Sales")
 
         with pytest.raises(ManagedGroupError, match="kept by administrators"):
             await group_service.set_members(group.id, ["eve"], managed_by="scim")
@@ -456,10 +393,6 @@ class TestManagedGroups:
         with pytest.raises(GroupAlreadyExistsError):
             await group_service.create_group("Sales", managed_by="scim")
         assert await group_service.get_group_by_name("Sales", managed_by="scim") == kept
-
-    async def test_it_has_no_owner(self, group_service: GroupService) -> None:
-        with pytest.raises(GroupError, match="no owner"):
-            await group_service.create_group("S", owner_id="ann", managed_by="scim")
 
     async def test_principals(self) -> None:
         memberships = MockMembershipRepository()
@@ -489,7 +422,6 @@ class MockInvitation:
     token_hash: str
     email: str
     invited_by: str | None
-    group_ids_json: str
     role_names_json: str
     message: str
     status: str
@@ -654,32 +586,11 @@ class TestInvitations:
         invitation, token = await invitation_service.create_invitation(
             email="user@example.com",
             invited_by="admin_1",
-            group_ids=["grp_1", "grp_2"],
             role_names=["user"],
         )
         assert invitation.email == "user@example.com"
         assert invitation.status == InvitationStatus.PENDING.value
         assert token.startswith("nz_inv_")
-
-    @pytest.mark.anyio
-    async def test_an_invitation_names_no_managed_group(self) -> None:
-        groups = MockGroupRepository()
-        members = GroupService(groups, MockMembershipRepository())
-        ours = await members.create_group("Ours")
-        theirs = await members.create_group("Theirs", managed_by="scim")
-        invitations = InvitationService(
-            InvitationConfig(),
-            MockInvitationRepository(),
-            "secret",
-            group_repository=groups,
-        )
-
-        with pytest.raises(ManagedGroupError):
-            await invitations.create_invitation(
-                "bob@example.com", group_ids=[ours.id, theirs.id]
-            )
-        assert await invitations.list_pending() == []
-        await invitations.create_invitation("bob@example.com", group_ids=[ours.id])
 
     @pytest.mark.anyio
     async def test_email_lowercased(
@@ -711,14 +622,12 @@ class TestInvitations:
     ) -> None:
         _, token = await invitation_service.create_invitation(
             email="u@e.com",
-            group_ids=["grp_1"],
             role_names=["user"],
         )
         details = await invitation_service.accept_invitation(
             token, accepted_by="user_42"
         )
         assert details.email == "u@e.com"
-        assert details.group_ids == ["grp_1"]
         assert details.role_names == ["user"]
 
     @pytest.mark.anyio
@@ -773,79 +682,3 @@ class TestInvitations:
 
         a_invitations = await invitation_service.list_pending_for_email("a@e.com")
         assert len(a_invitations) == 2
-
-
-@pytest.mark.anyio
-class TestRolesAreGuarded:
-    async def _group(self, group_service: GroupService) -> str:
-        group = await group_service.create_group("team", owner_id="owner")
-        await group_service.add_member(group.id, "member", actor_id=APPLICATION)
-        await group_service.add_member(
-            group.id, "admin", role=GroupRole.ADMIN, actor_id=APPLICATION
-        )
-        return group.id
-
-    async def test_a_member_cannot_promote_themselves(
-        self, group_service: GroupService
-    ) -> None:
-        group_id = await self._group(group_service)
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.change_role(
-                group_id, "member", GroupRole.ADMIN, actor_id="member"
-            )
-
-    async def test_an_admin_cannot_touch_an_owner(
-        self, group_service: GroupService
-    ) -> None:
-        group_id = await self._group(group_service)
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.change_role(
-                group_id, "owner", GroupRole.MEMBER, actor_id="admin"
-            )
-
-    async def test_an_admin_cannot_remove_an_owner(
-        self, group_service: GroupService
-    ) -> None:
-        group_id = await self._group(group_service)
-        # A second owner, so the last-owner rule isn't what refuses it.
-        await group_service.add_member(
-            group_id, "owner2", role=GroupRole.OWNER, actor_id=APPLICATION
-        )
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.remove_member(group_id, "owner", actor_id="admin")
-        assert await group_service.get_member_role(group_id, "owner") == GroupRole.OWNER
-
-    async def test_an_owner_removes_another_owner(
-        self, group_service: GroupService
-    ) -> None:
-        group_id = await self._group(group_service)
-        await group_service.add_member(
-            group_id, "owner2", role=GroupRole.OWNER, actor_id=APPLICATION
-        )
-        await group_service.remove_member(group_id, "owner2", actor_id="owner")
-        assert not await group_service.is_member(group_id, "owner2")
-
-    async def test_an_admin_cannot_add_an_owner(
-        self, group_service: GroupService
-    ) -> None:
-        group_id = await self._group(group_service)
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.add_member(
-                group_id, "new", role=GroupRole.OWNER, actor_id="admin"
-            )
-
-    async def test_the_last_owner_stays(self, group_service: GroupService) -> None:
-        group_id = await self._group(group_service)
-        with pytest.raises(InsufficientPermissionsError):
-            await group_service.change_role(
-                group_id, "owner", GroupRole.MEMBER, actor_id="owner"
-            )
-
-    async def test_an_admin_manages_members(self, group_service: GroupService) -> None:
-        group_id = await self._group(group_service)
-        await group_service.change_role(
-            group_id, "member", GroupRole.ADMIN, actor_id="admin"
-        )
-        assert (
-            await group_service.get_member_role(group_id, "member") == GroupRole.ADMIN
-        )

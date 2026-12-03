@@ -1,8 +1,8 @@
-"""Invitation system for group/role assignment.
+"""Invitations, to an organization or to global roles.
 
 Allows admins to send invitations to email addresses with pre-assigned
-groups and roles. Invitations are token-based with expiration and can
-be accepted or declined.
+roles. Invitations are token-based with expiration and can be accepted or
+declined.
 """
 
 from __future__ import annotations
@@ -17,9 +17,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from neozen.core.authz.exceptions import AuthorizationError, PermissionDenied
 from neozen.core.crypto import generate_token_hash_pair, get_token_hash
-from neozen.core.deprecation import deprecated
-from neozen.core.groups.models import GroupRepository
-from neozen.core.groups.service import require_keeper
 from neozen.core.organizations.exceptions import OrganizationError
 from neozen.core.organizations.models import (
     APPLICATION,
@@ -62,14 +59,13 @@ class InvitationConfig:
 
 
 class Invitation(Protocol):
-    """A pending invitation to join the system or a group.
+    """A pending invitation to join the system or an organization.
 
     Attributes:
         id: Unique identifier
         token_hash: HMAC-SHA256 hash of the invitation token
         email: Recipient email address
         invited_by: Subject ID of the inviter
-        group_ids_json: JSON array of group IDs to add the user to
         role_names_json: JSON array of role names to assign
         message: Optional personal message from the inviter
         status: Invitation status
@@ -94,9 +90,6 @@ class Invitation(Protocol):
 
     @property
     def invited_by(self) -> str | None: ...
-
-    @property
-    def group_ids_json(self) -> str: ...
 
     @property
     def role_names_json(self) -> str: ...
@@ -171,7 +164,6 @@ class InvitationDetails:
 
     invitation_id: str
     email: str
-    group_ids: list[str]
     role_names: list[str]
     invited_by: str | None
     message: str
@@ -210,22 +202,18 @@ class InvitationService[I: Invitation]:
     """Service for invitation lifecycle.
 
     Handles:
-    - Creating invitations with pre-assigned groups and roles
+    - Creating invitations with pre-assigned roles
     - Token generation and validation
     - Acceptance and decline flows
     - Cleanup of expired invitations
 
     Application code is responsible for:
     - Sending the invitation email (via NotificationService or similar)
-    - Actually creating the user / adding to groups / assigning roles
-      after `accept_invitation()` returns details
+    - Actually creating the user / assigning roles after
+      `accept_invitation()` returns details
 
     With `organizations` and `subjects`, an invitation also gives a membership
     of an organization, and roles in it or on resources. `accept()` adds them.
-
-    With a `group_repository`, an invitation to a group that administrators
-    don't keep is refused. `GroupService.add_member` refuses it anyway when
-    the invitation is accepted.
 
     Example:
         service = InvitationService(
@@ -240,7 +228,6 @@ class InvitationService[I: Invitation]:
         invitation, token = await service.create_invitation(
             email="newuser@example.com",
             invited_by="admin_1",
-            group_ids=["grp_engineering"],
             role_names=["user"],
         )
         # Send email with the URL: config.accept_url_template.format(token=token)
@@ -255,7 +242,6 @@ class InvitationService[I: Invitation]:
         repository: InvitationRepository[I],
         token_hash_key: str,
         *,
-        group_repository: GroupRepository[Any] | None = None,
         organizations: OrganizationService[Any, Any] | None = None,
         subjects: ReadableRepositoryProtocol[Any] | None = None,
     ) -> None:
@@ -265,7 +251,6 @@ class InvitationService[I: Invitation]:
             config: Lifetime, prefix and URL of the tokens
             repository: The invitations
             token_hash_key: The key the tokens are hashed with
-            group_repository: To refuse invitations to managed groups
             organizations: To invite to an organization; made with
                 `invitation_grants`
             subjects: The accounts, with their `email`, `is_verified` and
@@ -274,7 +259,6 @@ class InvitationService[I: Invitation]:
         self.config = config
         self.repository = repository
         self.token_hash_key = token_hash_key
-        self.group_repository = group_repository
         self.organizations = organizations
         self.subjects = subjects
 
@@ -287,7 +271,6 @@ class InvitationService[I: Invitation]:
         email: str,
         *,
         invited_by: Actor | None = None,
-        group_ids: list[str] | None = None,
         role_names: list[str] | None = None,
         message: str = "",
         organization_id: str | None = None,
@@ -308,7 +291,6 @@ class InvitationService[I: Invitation]:
             email: Whom it is sent to
             invited_by: Who invites: a subject's id, or `APPLICATION`, the
                 application itself. To be said for a membership or grants
-            group_ids: Groups, for the application to add the subject to
             role_names: Global roles, for the application to assign
             message: A message from the inviter
             organization_id: On whose authority; **the resources' own**, from
@@ -317,7 +299,6 @@ class InvitationService[I: Invitation]:
             grants: Roles in the organization, or on resources
 
         Raises:
-            ManagedGroupError: A directory, or a rule, keeps one of the groups.
             OrganizationNotFoundError: There is no such organization.
             PermissionDenied: The inviter may not give this.
             SystemRoleError: A built-in role.
@@ -327,16 +308,6 @@ class InvitationService[I: Invitation]:
         if organization_id is not None and not invited:
             msg = "Say what the invitation gives: a membership, or grants"
             raise ValueError(msg)
-        if group_ids:
-            deprecated(
-                "create_invitation(group_ids=…)",
-                "invite to an organization, and add to its groups on acceptance",
-            )
-        if self.group_repository is not None:
-            for group_id in group_ids or []:
-                group = await self.group_repository.get_by_id(group_id)
-                if group is not None:
-                    require_keeper(group, None)
         token, token_hash = generate_token_hash_pair(
             self.token_hash_key,
             prefix=self.config.token_prefix,
@@ -346,7 +317,6 @@ class InvitationService[I: Invitation]:
         content: dict[str, Any] = {
             "token_hash": token_hash,
             "invited_by": None if invited_by is None else subject_of(invited_by),
-            "group_ids_json": json.dumps(group_ids or []),
             "role_names_json": json.dumps(role_names or []),
             "message": message,
             "created_at": now,
@@ -453,7 +423,7 @@ class InvitationService[I: Invitation]:
         """Mark an invitation as accepted and return the details.
 
         The caller is responsible for actually creating the subject
-        and applying the group memberships and role assignments.
+        and assigning the roles.
 
         Raises:
             InvitationError: It gives a membership or grants, which `accept`
@@ -473,8 +443,8 @@ class InvitationService[I: Invitation]:
     ) -> InvitationDetails:
         """Give a subject what they were invited to, in the caller's transaction.
 
-        The membership and the grants are added. The groups and global roles
-        of the details, if any, are the application's to apply.
+        The membership and the grants are added. The global roles of the
+        details, if any, are the application's to apply.
 
         Opening the link proves the address: an application that makes the
         account from it marks the address verified first.
@@ -638,7 +608,6 @@ def _details(invitation: Invitation, invited: Invited) -> InvitationDetails:
     return InvitationDetails(
         invitation_id=invitation.id,
         email=invitation.email,
-        group_ids=json.loads(invitation.group_ids_json or "[]"),
         role_names=json.loads(invitation.role_names_json or "[]"),
         invited_by=invitation.invited_by,
         message=invitation.message,

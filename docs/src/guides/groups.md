@@ -177,21 +177,15 @@ details = await service.accept_invitation(token, accepted_by=new_user_id)
 - Default lifetime: 7 days
 - Email addresses are lowercased for case-insensitive matching
 
-## What Goes in 0.15
+## Removed in 0.15
 
-These warn (`DeprecationWarning`) in 0.14, saying what to write instead:
+0.14 warned of these (`DeprecationWarning`), saying what to write instead:
 
-| Goes | Instead |
+| Removed | Instead |
 |---|---|
 | A group's owners and admins: `GroupRole`, `add_member(role=...)`, `change_role`, `get_member_role`, `create_group(owner_id=...)` | Someone [in charge of the group](#someone-in-charge-of-a-group); an [organization](organizations.md) for a workspace |
-| `actor_id=None` for the application | `actor_id=APPLICATION` |
+| `actor_id=None` for the application | `actor_id=APPLICATION`; `None` is a `TypeError` |
 | `create_invitation(group_ids=...)` | An organization's invitation |
 | The console's `create_group(parent_id=...)` | Nothing: a sync flattens groups |
 
-Until then, a group's owners and admins choose its members, as someone in charge does. A group that is a workspace becomes an organization, one at a time:
-
-```console
-$ neozen group to-organization grp_1234 --slug engineering --admins-as editor
-```
-
-It creates the organization with the group's members: its owners own it, its admins get `--admins-as`, and without that option, admins stop the command. The group stays as it was. Its roles and its pending invitations are listed, for you to redo where they should apply.
+The upgrade to 0.15 makes the owners and admins of groups plain members, and names their groups: give `group:manage` on a group to whoever should choose its members. A group that is a workspace becomes an organization with `neozen group to-organization`, which 0.14 has and 0.15 doesn't: run it before upgrading.

@@ -66,9 +66,7 @@ def test_a_request_sent_anyway_is_refused_with_the_reason(app: Litestar) -> None
         answers = [
             client.post(f"/groups/{group_id}/{action}", data=data)
             for action, data in [
-                ("members/add", {"subject_id": eve, "role": "member"}),
-                # Already a member: the role would change.
-                ("members/add", {"subject_id": ann, "role": "owner"}),
+                ("members/add", {"subject_id": eve}),
                 (f"members/{ann}/remove", {}),
                 ("delete", {}),
             ]
@@ -77,11 +75,11 @@ def test_a_request_sent_anyway_is_refused_with_the_reason(app: Litestar) -> None
         async def state(service: AdminService) -> Any:
             members = await service.get_group_members(group_id)
             return (
-                [(subject.id, role) for subject, role in members],
+                [subject.id for subject in members],
                 await service.get_group_roles(group_id),
             )
 
-        assert _run(client, app, state) == ([(ann, "member")], [])
+        assert _run(client, app, state) == ([ann], [])
     for answer in answers:
         assert "is kept by hr-directory" in answer.text
 
@@ -109,13 +107,13 @@ def test_administrators_groups_are_as_before(app: Litestar) -> None:
         page = client.get(f"/groups/{group_id}").text
         client.post(
             f"/groups/{group_id}/members/add",
-            data={"subject_id": ann, "role": "admin"},
+            data={"subject_id": ann},
         )
 
         async def members(service: AdminService) -> list[str]:
-            return [role for _, role in await service.get_group_members(group_id)]
+            return [subject.id for subject in await service.get_group_members(group_id)]
 
-        assert _run(client, app, members) == ["admin"]
+        assert _run(client, app, members) == [ann]
         client.post(f"/groups/{group_id}/delete")
 
         async def left(service: AdminService) -> list[Any]:

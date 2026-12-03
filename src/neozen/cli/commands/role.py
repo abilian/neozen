@@ -5,9 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import warnings
-from collections.abc import Generator
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -102,22 +99,6 @@ async def _assign_role(
         "scope_id": assignment.scope_id,
         "resource_type": assignment.resource_type,
     }
-
-
-@contextmanager
-def _told_of_teams(args: argparse.Namespace) -> Generator[None]:
-    """Say that `--scope-type team` goes in 0.15: a library's warning doesn't
-    reach whoever runs a command, so the command says it, once."""
-    if args.scope_type != "team":
-        yield
-        return
-    print(
-        "Warning: --scope-type team goes in NeoZen 0.15: use organization, or "
-        "resource with --resource-type.",
-        file=sys.stderr,
-    )
-    with warnings.catch_warnings(action="ignore", category=DeprecationWarning):
-        yield
 
 
 def _place(args: argparse.Namespace) -> dict[str, Any]:
@@ -263,8 +244,7 @@ def assign(args: argparse.Namespace) -> int:
     role_name = args.role
 
     async def run(session: AsyncSession) -> int:
-        with _told_of_teams(args):
-            result = await _assign_role(session, subject_id, role_name, _place(args))
+        result = await _assign_role(session, subject_id, role_name, _place(args))
         print("Role assigned successfully!")
         print(f"  Subject: {result['subject_id']}")
         print(f"  Role:    {result['role_id']}")
@@ -284,8 +264,7 @@ def revoke(args: argparse.Namespace) -> int:
     role_name = args.role
 
     async def run(session: AsyncSession) -> int:
-        with _told_of_teams(args):
-            await _revoke_role(session, subject_id, role_name, _place(args))
+        await _revoke_role(session, subject_id, role_name, _place(args))
         print(f"Role '{role_name}' revoked from subject '{subject_id}'.")
         return 0
 

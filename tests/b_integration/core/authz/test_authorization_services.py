@@ -22,7 +22,6 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleAssignmentRepository,
     RoleRepository,
 )
-from tests.conftest import USES_WHAT_GOES
 
 
 @pytest.fixture
@@ -221,21 +220,20 @@ class TestRoleServiceAssignments:
         assert assignment.subject_id == "user123"
         assert assignment.scope_type == ScopeType.GLOBAL
 
-    @USES_WHAT_GOES
     @pytest.mark.anyio
     async def test_assign_role_with_scope(self, role_service: RoleService) -> None:
-        """Test assigning a role with team scope."""
-        await role_service.create_role(name="team_lead", permissions=["team:manage"])
+        """Test assigning a role in an organization."""
+        await role_service.create_role(name="org_lead", permissions=["org:manage"])
 
         assignment = await role_service.assign_role(
             subject_id="user123",
-            role_name="team_lead",
-            scope_type=ScopeType.TEAM,
-            scope_id="team_456",
+            role_name="org_lead",
+            scope_type=ScopeType.ORGANIZATION,
+            scope_id="org_456",
         )
 
-        assert assignment.scope_type == ScopeType.TEAM
-        assert assignment.scope_id == "team_456"
+        assert assignment.scope_type == ScopeType.ORGANIZATION
+        assert assignment.scope_id == "org_456"
 
     @pytest.mark.anyio
     async def test_assign_role_with_expiry(self, role_service: RoleService) -> None:
@@ -313,9 +311,8 @@ class TestRoleServiceAssignments:
 
         assert await role_service.get_subject_roles("user123") == []
 
-    @USES_WHAT_GOES
     @pytest.mark.anyio
-    @pytest.mark.parametrize("scope_type", [ScopeType.TEAM, ScopeType.RESOURCE])
+    @pytest.mark.parametrize("scope_type", [ScopeType.ORGANIZATION, ScopeType.RESOURCE])
     async def test_a_scoped_grant_needs_its_scope_id(
         self, role_service: RoleService, scope_type: ScopeType
     ) -> None:

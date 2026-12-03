@@ -17,7 +17,6 @@ from neozen.cli.commands import (
     config,
     data,
     db,
-    group,
     role,
     serve as serve_cmd,
     subject,
@@ -77,7 +76,6 @@ Examples:
     _add_subject_command(subparsers)
     _add_client_command(subparsers)
     _add_role_command(subparsers)
-    _add_group_command(subparsers)
     _add_token_command(subparsers)
     _add_config_command(subparsers)
     _add_data_command(subparsers)
@@ -336,7 +334,7 @@ def _add_role_command(subparsers: _Subparsers) -> None:
     )
     role_assign.add_argument(
         "--scope-type",
-        choices=["global", "organization", "resource", "team"],
+        choices=["global", "organization", "resource"],
         default="global",
         help="Scope type (default: global)",
     )
@@ -370,7 +368,7 @@ def _add_role_command(subparsers: _Subparsers) -> None:
     )
     role_revoke.add_argument(
         "--scope-type",
-        choices=["global", "organization", "resource", "team"],
+        choices=["global", "organization", "resource"],
         default="global",
         help="Scope type (default: global)",
     )
@@ -408,43 +406,6 @@ def _add_role_command(subparsers: _Subparsers) -> None:
         help="Initialize built-in roles",
     )
     role_init.set_defaults(func=role.init)
-
-
-def _add_group_command(subparsers: _Subparsers) -> None:
-    """Group command."""
-    group_parser = subparsers.add_parser(
-        "group",
-        help="Groups that are workspaces, made organizations",
-        description="Move a group that is a workspace to an organization.",
-    )
-    group_subparsers = group_parser.add_subparsers(
-        dest="subcommand",
-        title="subcommands",
-    )
-
-    to_organization = group_subparsers.add_parser(
-        "to-organization",
-        help="Make an organization of a group's members",
-        description=(
-            "Create an organization with the group's members: its owners own "
-            "it, its admins get --admins-as. The group stays as it was; its "
-            "roles and pending invitations are listed, to redo."
-        ),
-    )
-    to_organization.add_argument("group_id", help="The group")
-    to_organization.add_argument(
-        "--slug", required=True, help="The organization's slug"
-    )
-    to_organization.add_argument(
-        "--name", help="The organization's name (default: the group's)"
-    )
-    to_organization.add_argument(
-        "--admins-as",
-        metavar="ROLE",
-        help="The role the group's admins get in the organization; without "
-        "it, admins stop the command",
-    )
-    to_organization.set_defaults(func=group.to_organization)
 
 
 def _add_token_command(subparsers: _Subparsers) -> None:

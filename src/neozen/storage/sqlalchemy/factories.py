@@ -453,7 +453,6 @@ def invitation_service(
         config,
         InvitationRepository(session=session),
         token_hash_key,
-        group_repository=GroupRepository(session=session),
         organizations=organizations,
         subjects=SubjectRepository(session=session),
     )

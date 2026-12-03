@@ -1221,13 +1221,13 @@ ok = await factor.complete_authentication(user_id, response="123456")
 ## Groups
 
 ```python
-from neozen.core.groups import GroupService, GroupRole
+from neozen.core.groups import GroupService
+from neozen.core.organizations import APPLICATION
 
 service = GroupService(group_repository=g_repo, membership_repository=m_repo)
 
-group = await service.create_group("engineering", owner_id="user_1")
-await service.add_member(group.id, "user_2", actor_id="user_1")
-await service.change_role(group.id, "user_2", GroupRole.ADMIN, actor_id="user_1")
+group = await service.create_group("engineering")
+await service.add_member(group.id, "user_2", actor_id=APPLICATION)
 members = await service.list_members(group.id)
 ```
 
@@ -1248,7 +1248,6 @@ service = InvitationService(
 invitation, token = await service.create_invitation(
     email="new@example.com",
     invited_by="admin_1",
-    group_ids=["grp_1"],
     role_names=["user"],
 )
 
@@ -1379,7 +1378,7 @@ from neozen.storage.sqlalchemy import RoleServiceFactory, get_subject_roles
 from neozen.core.authz.models import Permission, Role, RoleAssignment, ScopeType
 
 # Groups & Invitations
-from neozen.core.groups import GroupService, GroupRole, InvitationService
+from neozen.core.groups import GroupService, InvitationService
 
 # Email
 from neozen.core.email.base import EmailMessage, EmailSenderProtocol
@@ -3104,11 +3103,11 @@ The ids are text: if yours are numbers, `[int(i) for i in granted.resources]`.
 
 Policies aren't applied, as they look at one resource at a time: if yours deny, check each row you show.
 
-### Teams, and Resources Without a Type
+### Resources Without a Type
 
-`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
+`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: a resource without a type, or an organization. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
 
-`ScopeType.TEAM` goes in 0.15, and warns when it is given or checked: use an organization, or a resource with its type. Your own migration converts the assignments, an update of their `scope_type` (and `resource_type`), as only you know what their ids are. 0.15's migration stops while any remain.
+0.15 removed `ScopeType.TEAM`, and its upgrade stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
 
 ## Using the Role Service
 
@@ -3549,24 +3548,18 @@ details = await service.accept_invitation(token, accepted_by=new_user_id)
 - Default lifetime: 7 days
 - Email addresses are lowercased for case-insensitive matching
 
-## What Goes in 0.15
+## Removed in 0.15
 
-These warn (`DeprecationWarning`) in 0.14, saying what to write instead:
+0.14 warned of these (`DeprecationWarning`), saying what to write instead:
 
-| Goes | Instead |
+| Removed | Instead |
 |---|---|
 | A group's owners and admins: `GroupRole`, `add_member(role=...)`, `change_role`, `get_member_role`, `create_group(owner_id=...)` | Someone [in charge of the group](#someone-in-charge-of-a-group); an [organization](https://neozen.lab.abilian.com/guides/organizations/) for a workspace |
-| `actor_id=None` for the application | `actor_id=APPLICATION` |
+| `actor_id=None` for the application | `actor_id=APPLICATION`; `None` is a `TypeError` |
 | `create_invitation(group_ids=...)` | An organization's invitation |
 | The console's `create_group(parent_id=...)` | Nothing: a sync flattens groups |
 
-Until then, a group's owners and admins choose its members, as someone in charge does. A group that is a workspace becomes an organization, one at a time:
-
-```console
-$ neozen group to-organization grp_1234 --slug engineering --admins-as editor
-```
-
-It creates the organization with the group's members: its owners own it, its admins get `--admins-as`, and without that option, admins stop the command. The group stays as it was. Its roles and its pending invitations are listed, for you to redo where they should apply.
+The upgrade to 0.15 makes the owners and admins of groups plain members, and names their groups: give `group:manage` on a group to whoever should choose its members. A group that is a workspace becomes an organization with `neozen group to-organization`, which 0.14 has and 0.15 doesn't: run it before upgrading.
 
 ---
 
@@ -5383,8 +5376,8 @@ assignment = RoleAssignment(
 | `id` | str | Unique identifier |
 | `subject_id` | str | Subject receiving the role |
 | `role_id` | str | Role being assigned |
-| `scope_type` | ScopeType | GLOBAL, ORGANIZATION, RESOURCE or TEAM |
-| `scope_id` | str \| None | Scope identifier (organization, resource or team ID) |
+| `scope_type` | ScopeType | GLOBAL, ORGANIZATION or RESOURCE |
+| `scope_id` | str \| None | Scope identifier (organization or resource ID) |
 | `resource_type` | str \| None | Kind of resource, if scoped to one |
 | `granted_by` | str \| None | Who granted the role |
 | `granted_at` | datetime | When granted |
@@ -5396,7 +5389,6 @@ assignment = RoleAssignment(
 |-------|-------------|
 | `GLOBAL` | Applies everywhere |
 | `ORGANIZATION` | Scoped to an organization |
-| `TEAM` | Scoped to a team |
 | `RESOURCE` | Scoped to a specific resource |
 
 ## Scope

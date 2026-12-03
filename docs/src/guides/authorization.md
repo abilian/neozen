@@ -142,11 +142,11 @@ The ids are text: if yours are numbers, `[int(i) for i in granted.resources]`.
 
 Policies aren't applied, as they look at one resource at a time: if yours deny, check each row you show.
 
-### Teams, and Resources Without a Type
+### Resources Without a Type
 
-`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: `ScopeType.TEAM`, or a resource without a type. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
+`scope_type=` and `scope_id=` give one scope, instead of `scope=` or `scopes=`: a resource without a type, or an organization. Neither goes without the other: `assign_role(scope_id=...)` alone would be a global role, and is refused. A role on a resource without a type counts where the check gives none, and nowhere else.
 
-`ScopeType.TEAM` goes in 0.15, and warns when it is given or checked: use an organization, or a resource with its type. Your own migration converts the assignments, an update of their `scope_type` (and `resource_type`), as only you know what their ids are. 0.15's migration stops while any remain.
+0.15 removed `ScopeType.TEAM`, and its upgrade stops while assignments in a team scope remain: convert them first, an update of their `scope_type` (and `resource_type`), as only you know what their ids are.
 
 ## Using the Role Service
 

@@ -31,7 +31,7 @@ from neozen.storage.sqlalchemy.repositories import (
     RoleRepository,
 )
 from tests.concurrency import at_once
-from tests.conftest import USES_WHAT_GOES, RepositoryWrapper
+from tests.conftest import RepositoryWrapper
 
 pytestmark = pytest.mark.anyio
 
@@ -130,18 +130,6 @@ class TestChecks:
         )
         assert not await _may(authorization, organization("42"))
 
-    @USES_WHAT_GOES
-    async def test_a_role_in_a_team_doesnt_count_in_an_organization(
-        self, roles: RoleService, authorization: AuthorizationService
-    ) -> None:
-        await roles.assign_role(
-            ANN, "viewer", scope_type=ScopeType.TEAM, scope_id="agency"
-        )
-
-        assert not await _may(authorization, AGENCY)
-        assert not await _may(authorization, Scope(ScopeType.RESOURCE, "agency"))
-        assert await _may(authorization, Scope(ScopeType.TEAM, "agency"))
-
     async def test_a_role_without_a_type_counts_where_none_is_given(
         self, roles: RoleService, authorization: AuthorizationService
     ) -> None:
@@ -179,7 +167,7 @@ class TestChecks:
     ) -> None:
         with pytest.raises(ValueError, match="not both"):
             await authorization.has_permission(
-                ANN, "a:b", scopes=[AGENCY], scope_type=ScopeType.TEAM, scope_id="t"
+                ANN, "a:b", scopes=[AGENCY], scope_type=ScopeType.RESOURCE, scope_id="t"
             )
         with pytest.raises(ValueError, match="not both"):
             await authorization.has_permission(

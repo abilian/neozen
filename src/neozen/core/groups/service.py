@@ -8,17 +8,15 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from neozen.core.authz.models import MANAGE_GROUP, group_scope
-from neozen.core.deprecation import deprecated
 from neozen.core.groups.models import (
     Group,
     GroupMembership,
     GroupMembershipRepository,
     GroupRepository,
-    GroupRole,
     MembersChange,
 )
 from neozen.core.organizations.exceptions import OrganizationNotFoundError
-from neozen.core.organizations.models import APPLICATION, Actor
+from neozen.core.organizations.models import Actor, subject_of
 from neozen.core.repository import DoesNotExist
 from neozen.core.utils import generate_id
 
@@ -55,23 +53,6 @@ class ManagedGroupError(GroupError):
         super().__init__(f"The group '{group.name}' is kept by {keeper}")
 
 
-# What replaces the membership roles, the owners and the admins of a group.
-_INSTEAD_OF_ROLES = (
-    "put someone in charge of the group with group:manage on group_scope(…), "
-    "or make a workspace an organization"
-)
-
-
-def _person(actor_id: Actor | None) -> str | None:
-    """Who asks; None for the application, which `None` meant before."""
-    if actor_id is None:
-        deprecated(
-            "actor_id=None for the application", "actor_id=APPLICATION", stacklevel=4
-        )
-        return None
-    return None if actor_id is APPLICATION else actor_id
-
-
 def _not_found(group_id: str) -> str:
     return f"Group not found: {group_id}"
 
@@ -94,13 +75,11 @@ class GroupService[G: Group, M: GroupMembership]:
 
     Handles:
     - Group CRUD
-    - Adding/removing members
-    - Changing membership roles
-    - Permission checks (owner, admin, member)
+    - Adding/removing members, by whoever holds `group:manage` on the group
 
     A group is kept by administrators, or by the directory or rule of the
     application's that `managed_by` names. Only its keeper changes it, with
-    `managed_by=`: it has plain members, no owner.
+    `managed_by=`.
 
     A group of an organization (`organization_id`) has members of the
     organization only, who leave it with the organization. Its name is
@@ -115,10 +94,9 @@ class GroupService[G: Group, M: GroupMembership]:
         group = await service.create_group(
             name="engineering",
             description="Engineering team",
-            owner_id="user_123",
         )
 
-        await service.add_member(group.id, "user_456", actor_id="user_123")
+        await service.add_member(group.id, "user_456", actor_id=APPLICATION)
     """
 
     def __init__(
@@ -157,37 +135,26 @@ class GroupService[G: Group, M: GroupMembership]:
         name: str,
         *,
         description: str = "",
-        owner_id: str | None = None,
         managed_by: str | None = None,
         external_id: str | None = None,
         organization_id: str | None = None,
     ) -> G:
         """Create a new group.
 
-        If `owner_id` is given, the creator is added as the OWNER. With
-        `managed_by`, the directory or rule of that name keeps the group,
-        which has no owner; `external_id` is the directory's id for it.
-        With `organization_id`, it is that organization's, and its owner a
-        member of it.
+        With `managed_by`, the directory or rule of that name keeps the
+        group; `external_id` is the directory's id for it. With
+        `organization_id`, it is that organization's.
 
         Raises:
             GroupAlreadyExistsError: The name is taken, in the organization.
-            GroupError: An owner, or an organization, for a kept group.
-            NotAMemberError: The owner doesn't belong to the organization.
+            GroupError: An organization, for a kept group.
             OrganizationNotFoundError: There is no such organization.
         """
-        if managed_by is not None and owner_id is not None:
-            msg = f"A group kept by {managed_by} has no owner"
-            raise GroupError(msg)
-        if owner_id is not None:
-            deprecated("create_group(owner_id=…)", _INSTEAD_OF_ROLES)
         if managed_by is not None and organization_id is not None:
             msg = f"A group kept by {managed_by} is no organization's"
             raise GroupError(msg)
         if organization_id is not None:
             await self._lock_organization(organization_id)
-            if owner_id is not None:
-                await self._organizations().require_member(organization_id, owner_id)
         existing = await self.group_repository.get_by_name(
             name, managed_by, organization_id
         )
@@ -201,21 +168,10 @@ class GroupService[G: Group, M: GroupMembership]:
             name=name,
             description=description,
             created_at=now,
-            created_by=owner_id,
             managed_by=managed_by,
             external_id=external_id or None,
             organization_id=organization_id,
         )
-
-        if owner_id is not None:
-            await self.membership_repository.create(
-                id=self._new_id("mem"),
-                group_id=group.id,
-                subject_id=owner_id,
-                role=GroupRole.OWNER.value,
-                joined_at=now,
-            )
-
         return group
 
     async def get_group(self, group_id: str) -> G:
@@ -286,17 +242,18 @@ class GroupService[G: Group, M: GroupMembership]:
         group_id: str,
         subject_id: str,
         *,
-        role: GroupRole = GroupRole.MEMBER,
-        actor_id: Actor | None,
+        actor_id: Actor,
     ) -> M:
         """Add a subject to a group.
 
-        The actor must be in charge of the group, and only an owner grants
-        ownership. `actor_id=APPLICATION` is the application itself.
+        The actor holds `group:manage` on the group; `actor_id=APPLICATION`
+        is the application itself.
 
         Raises:
+            InsufficientPermissionsError: The actor may not.
             NotAMemberError: Of an organization's group, the subject doesn't
                 belong to the organization (`neozen.core.organizations`).
+            TypeError: Not said who asks.
         """
         group = await self._kept_group(group_id)
         if group.organization_id is not None:
@@ -304,12 +261,8 @@ class GroupService[G: Group, M: GroupMembership]:
                 group.organization_id, subject_id
             )
 
-        if role != GroupRole.MEMBER:
-            deprecated("add_member(role=…)", _INSTEAD_OF_ROLES)
-        if (actor := _person(actor_id)) is not None:
+        if (actor := subject_of(actor_id)) is not None:
             await self._require_in_charge(group, actor)
-            if role == GroupRole.OWNER:
-                await self._require_owner(group_id, actor)
 
         existing = await self.membership_repository.get_membership(group_id, subject_id)
         if existing is not None:
@@ -319,7 +272,6 @@ class GroupService[G: Group, M: GroupMembership]:
             id=self._new_id("mem"),
             group_id=group_id,
             subject_id=subject_id,
-            role=role.value,
             joined_at=datetime.now(UTC),
         )
 
@@ -328,15 +280,19 @@ class GroupService[G: Group, M: GroupMembership]:
         group_id: str,
         subject_id: str,
         *,
-        actor_id: Actor | None,
+        actor_id: Actor,
     ) -> None:
         """Remove a subject from a group: oneself, or as one in charge of it.
 
-        Only an owner removes another owner. `actor_id=APPLICATION` is the
-        application itself.
+        `actor_id=APPLICATION` is the application itself.
+
+        Raises:
+            InsufficientPermissionsError: The actor may not.
+            NotAMemberError: The subject isn't a member.
+            TypeError: Not said who asks.
         """
         group = await self._kept_group(group_id)
-        actor = _person(actor_id)
+        actor = subject_of(actor_id)
         # A user removing someone else, rather than themselves.
         other_actor = actor if actor != subject_id else None
         if other_actor is not None:
@@ -348,59 +304,7 @@ class GroupService[G: Group, M: GroupMembership]:
         if membership is None:
             msg = f"Subject {subject_id} is not a member of {group_id}"
             raise NotAMemberError(msg)
-
-        is_owner = membership.role == GroupRole.OWNER.value
-        if is_owner and other_actor is not None:
-            await self._require_owner(group_id, other_actor)
-
-        # Cannot remove the last owner
-        if is_owner and await self._owner_count(group_id) <= 1:
-            msg = "Cannot remove the last owner of a group"
-            raise InsufficientPermissionsError(msg)
-
         await self.membership_repository.delete(membership)
-
-    async def change_role(
-        self,
-        group_id: str,
-        subject_id: str,
-        new_role: GroupRole,
-        *,
-        actor_id: Actor | None,
-    ) -> M:
-        """Change a member's role within a group.
-
-        Only owners can change roles to/from OWNER. Admins can change
-        roles among ADMIN and MEMBER. The last owner keeps the role.
-        `actor_id=APPLICATION` is the application itself.
-        """
-        deprecated("change_role", _INSTEAD_OF_ROLES)
-        actor = _person(actor_id)
-        await self._kept_group(group_id)
-        membership = await self.membership_repository.get_membership(
-            group_id, subject_id
-        )
-        if membership is None:
-            msg = f"Subject {subject_id} is not a member of {group_id}"
-            raise NotAMemberError(msg)
-
-        involves_owner = GroupRole.OWNER.value in {membership.role, new_role.value}
-        if actor is not None:
-            await self._require_admin(group_id, actor)
-            if involves_owner:
-                await self._require_owner(group_id, actor)
-
-        if (
-            membership.role == GroupRole.OWNER.value
-            and new_role != GroupRole.OWNER
-            and await self._owner_count(group_id) <= 1
-        ):
-            msg = "Cannot demote the last owner of a group"
-            raise InsufficientPermissionsError(msg)
-
-        return await self.membership_repository.update_obj(
-            membership, role=new_role.value
-        )
 
     async def set_members(
         self, group_id: str, subject_ids: Collection[str], *, managed_by: str
@@ -467,18 +371,6 @@ class GroupService[G: Group, M: GroupMembership]:
         )
         return membership is not None
 
-    async def get_member_role(self, group_id: str, subject_id: str) -> GroupRole | None:
-        deprecated("get_member_role", _INSTEAD_OF_ROLES)
-        return await self._member_role(group_id, subject_id)
-
-    async def _member_role(self, group_id: str, subject_id: str) -> GroupRole | None:
-        membership = await self.membership_repository.get_membership(
-            group_id, subject_id
-        )
-        if membership is None:
-            return None
-        return GroupRole(membership.role)
-
     def _organizations(self) -> OrganizationService[Any, Any]:
         if self.organizations is None:
             msg = "This GroupService has no organizations: pass organizations="
@@ -496,29 +388,14 @@ class GroupService[G: Group, M: GroupMembership]:
         require_keeper(group, managed_by)
         return group
 
-    async def _owner_count(self, group_id: str) -> int:
-        members = await self.membership_repository.list_for_group(group_id)
-        return sum(m.role == GroupRole.OWNER.value for m in members)
-
-    async def _require_owner(self, group_id: str, subject_id: str) -> None:
-        if await self._member_role(group_id, subject_id) != GroupRole.OWNER:
-            msg = "Operation requires the owner role"
-            raise InsufficientPermissionsError(msg)
-
     async def _require_in_charge(self, group: G, actor_id: str) -> None:
-        """An owner or admin of the group (until 0.15), or someone who holds
-        `group:manage` on it: given on the group, whose roles were checked
-        then (`OrganizationService.grant`), or everywhere."""
-        if self.authorization is not None and await self.authorization.has_permission(
+        """Someone who holds `group:manage` on the group: given on the group,
+        whose roles were checked then (`OrganizationService.grant`), or
+        everywhere."""
+        if self.authorization is None or not await self.authorization.has_permission(
             actor_id, MANAGE_GROUP, scopes=[group_scope(group.id)]
         ):
-            return
-        await self._require_admin(group.id, actor_id)
-
-    async def _require_admin(self, group_id: str, subject_id: str) -> None:
-        role = await self._member_role(group_id, subject_id)
-        if role not in (GroupRole.OWNER, GroupRole.ADMIN):
-            msg = "Operation requires owner or admin role"
+            msg = "Operation requires group:manage on the group"
             raise InsufficientPermissionsError(msg)
 
 

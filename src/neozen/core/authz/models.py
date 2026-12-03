@@ -16,14 +16,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Self
 
-from neozen.core.deprecation import deprecated
-
 
 class ScopeType(StrEnum):
     """Scope types for role assignments."""
 
     GLOBAL = "global"  # Role applies everywhere
-    TEAM = "team"  # Role applies within a specific team
     RESOURCE = "resource"  # Role applies to a specific resource
     ORGANIZATION = "organization"  # Role applies within an organization
 
@@ -54,19 +51,6 @@ class Scope:
             msg = f"A scope of type {self.type} has no resource_type"
             raise ValueError(msg)
         _require_text(self.id)
-        if self.type == ScopeType.TEAM:
-            warn_of_teams(stacklevel=5)  # whoever makes the scope
-
-
-def warn_of_teams(*, stacklevel: int) -> None:
-    """`ScopeType.TEAM`, given or checked, goes in 0.15."""
-    deprecated("ScopeType.TEAM", _INSTEAD_OF_TEAMS, stacklevel=stacklevel)
-
-
-_INSTEAD_OF_TEAMS = (
-    "ScopeType.ORGANIZATION, or a resource with its type; your own migration "
-    "converts the assignments, as only you know what their ids are"
-)
 
 
 def _require_text(scope_id: object) -> None:
@@ -240,8 +224,8 @@ class RoleAssignment:
         id: Unique identifier
         subject_id: The subject receiving the role
         role_id: The role being assigned
-        scope_type: How the role is scoped (global, organization, resource, team)
-        scope_id: ID of the organization, resource or team (if scoped)
+        scope_type: How the role is scoped (global, organization, resource)
+        scope_id: ID of the organization or resource (if scoped)
         granted_by: Subject who granted the role (None for system)
         granted_at: When the role was granted
         expires_at: When the assignment expires (None for permanent)

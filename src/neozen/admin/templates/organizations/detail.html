@@ -75,18 +75,6 @@
                         <dd class="mt-1 text-sm text-gray-900">{{ organization.domain or '-' }}</dd>
                     </div>
                     <div>
-                        <dt class="text-sm font-medium text-gray-500">Plan</dt>
-                        <dd class="mt-1">
-                            {% if organization.plan == 'enterprise' %}
-                            <span class="inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-medium text-purple-800">Enterprise</span>
-                            {% elif organization.plan == 'pro' %}
-                            <span class="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800">Pro</span>
-                            {% else %}
-                            <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-800">Free</span>
-                            {% endif %}
-                        </dd>
-                    </div>
-                    <div>
                         <dt class="text-sm font-medium text-gray-500">Created</dt>
                         <dd class="mt-1 text-sm text-gray-900">
                             {{ organization.created_at.strftime('%B %d, %Y at %H:%M UTC') if organization.created_at else '-' }}
@@ -249,10 +237,6 @@
                 <div class="flex items-center justify-between">
                     <span class="text-sm text-gray-500">Groups</span>
                     <span class="text-sm font-medium text-gray-900">{{ groups|length }}</span>
-                </div>
-                <div class="flex items-center justify-between">
-                    <span class="text-sm text-gray-500">Plan</span>
-                    <span class="text-sm font-medium text-gray-900 capitalize">{{ organization.plan }}</span>
                 </div>
             </div>
         </div>

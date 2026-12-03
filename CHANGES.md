@@ -4,6 +4,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+What 0.14 deprecated is removed: the owners and admins of groups, team scopes, nested groups, the groups of an invitation, and an organization's plan. Also: races between concurrent requests closed (see Security).
+
+**Upgrading**:
+
+- On 0.14, before upgrading: make each group that is a workspace an organization with `neozen group to-organization`, which 0.15 doesn't have, and convert roles in a team scope to organization or resource scopes with a migration of your own, as only you know what their ids are
+- Back up the database: the upgrade is one-way, and a downgrade past it is refused
+- Run `neozen db upgrade` (or your `env.py` with `run_neozen_migrations`), then restart the application. `0_15_password_stamps` adds `sessions.password_stamp` and `password_reset_tokens.email`. `0_15_removals` drops `group_memberships.role`, `groups.parent_id`, `invitations.group_ids_json` and `organizations.plan`, and makes a group's name unique among its keeper's groups, in an organization or in none (`uq_groups_name`, in place of `uq_groups_managed_by_name`; not on MariaDB, which has no index on expressions). On PostgreSQL, it rebuilds the `scopetype` type without `TEAM`, which locks `role_assignments` and `group_role_assignments` meanwhile, hence the restart
+- It stops, changing nothing, while roles are in a team scope (it gives their count) or groups share a name (it names them): convert or rename them, then run it again. On SQLite, the revisions before it are committed by then
+- It says on standard error what it dropped that someone may miss: owners and admins, who are plain members after it, with their groups' ids; the groups pending invitations would have added to; nested groups; plans other than `free`. Give `group:manage` on a group to whoever should choose its members
+- `neozen data restore` refuses a dump with roles in a team scope, with their count; of an older dump, it leaves out the columns that are gone
+- Code that used what goes: see Removed. Storage of your own needs more, and `logout_other_sessions` takes the subject: see Changed
+
+### Removed
+
+- A group's owners and admins: `GroupRole`, `add_member(role=…)`, `change_role`, `get_member_role`, `create_group(owner_id=…)`, the `role` of `GroupMembership` and of the console's members (`get_group_members` gives the subjects, `add_group_member` takes no `role`), and the `update_obj` of `GroupMembershipRepository`. Someone in charge of a group holds `group:manage` on it; without `authorization=`, `GroupService` lets only the application and those who leave change its members
+- `actor_id=None` for the application, in `GroupService`: a `TypeError`, as in organizations. `actor_id=APPLICATION`
+- `create_invitation(group_ids=…)`, `InvitationDetails.group_ids` and `InvitationService(group_repository=…)`: an organization's invitation
+- The console's `create_group(parent_id=…)`
+- `ScopeType.TEAM`, and `neozen role assign --scope-type team`: `ScopeType.ORGANIZATION`, or a resource with its type
+- `Organization.plan`, and the console's plan badges: the application's own
+- `neozen group to-organization`, and with it `neozen group`
+- `neozen.core.deprecation`
+
 ### Security
 
 Requests that run at the same moment, in every version up to 0.14.0:

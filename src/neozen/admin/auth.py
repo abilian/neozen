@@ -81,7 +81,7 @@ async def admin_for_subject(
     """The admin console identity of `subject`, or None if it has no access."""
     if not subject.is_active:
         return None
-    # Only live, global grants open the console: a role on one team, or one
+    # Only live, global grants open the console: a role in one scope, or one
     # that has expired, doesn't.
     roles = await service.role_service.get_subject_roles(
         subject.id, scope_type=ScopeType.GLOBAL

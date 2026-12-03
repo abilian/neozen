@@ -20,7 +20,6 @@ from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import GroupRoleAssignment, Session
 from neozen.storage.sqlalchemy.superadmins import LastSuperadminError
 from tests.concurrency import at_once
-from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, admin_client, superadmin_client
 
@@ -35,7 +34,7 @@ class TestWhoGetsIn:
         "assignment",
         [
             {"expires_at": datetime.now(UTC) - timedelta(days=1)},
-            {"scope_type": "team", "scope_id": "team-a"},
+            {"scope_type": ScopeType.RESOURCE, "scope_id": "r-a"},
         ],
         ids=["expired", "scoped"],
     )
@@ -95,11 +94,10 @@ _OTHER_SUPERADMIN: dict[str, tuple[bool, dict[str, Any]]] = {
     "live": (True, {}),
     "inactive": (False, {}),
     "expired": (True, {"expires_at": datetime.now(UTC) - timedelta(days=1)}),
-    "scoped": (True, {"scope_type": ScopeType.TEAM, "scope_id": "team-a"}),
+    "scoped": (True, {"scope_type": ScopeType.RESOURCE, "scope_id": "r-a"}),
 }
 
 
-@USES_WHAT_GOES
 @pytest.mark.anyio
 @pytest.mark.parametrize("case", _OTHER_SUPERADMIN)
 async def test_last_superadmin_rule_counts_who_gets_into_the_console(
@@ -374,26 +372,6 @@ class TestGroupsUnderAPlainAdmin:
             group_id = self._group_holding_superuser(app, client)
             response = client.post(f"/groups/{group_id}/{action}")
         assert response.status_code == 403
-
-    def test_a_membership_role_is_one_groups_know(self, app: Litestar) -> None:
-        with superadmin_client(app) as client:
-
-            async def setup(service: AdminService) -> tuple[str, str]:
-                group = await service.create_group(name="g")
-                subject = await service.create_subject(email="m@example.com")
-                return group.id, subject.id
-
-            group_id, subject_id = _run(client, app, setup)
-            response = client.post(
-                f"/groups/{group_id}/members/add",
-                data={"subject_id": subject_id, "role": "emperor"},
-            )
-
-            async def members(service: AdminService) -> list[str]:
-                return [role for _, role in await service.get_group_members(group_id)]
-
-            assert _run(client, app, members) == []
-        assert "emperor" in response.text
 
 
 class _Flags(TypedDict, total=False):

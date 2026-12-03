@@ -49,7 +49,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine.interfaces import ReflectedColumn
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import NullPool
 
@@ -112,6 +112,10 @@ def _added_in_place(difference: Any) -> bool:
     )
 
 
+# The last revision a downgrade gets past: 0.15's removals are one-way.
+REVERSIBLE = "0_15_password_stamps"
+
+
 class TestBaselineUpgrade:
     def test_upgrade_head_succeeds(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -165,7 +169,7 @@ class TestBaselineDowngrade:
     def test_downgrade_to_base_removes_application_tables(
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
-        command.upgrade(alembic_cfg, "head")
+        command.upgrade(alembic_cfg, REVERSIBLE)
         command.downgrade(alembic_cfg, "base")
 
         engine = _engine(alembic_db_url)
@@ -176,14 +180,24 @@ class TestBaselineDowngrade:
     def test_downgrade_then_upgrade_restores_schema(
         self, alembic_db_url: str, alembic_cfg: Config
     ) -> None:
-        command.upgrade(alembic_cfg, "head")
+        command.upgrade(alembic_cfg, REVERSIBLE)
         command.downgrade(alembic_cfg, "base")
-        command.upgrade(alembic_cfg, "head")
+        command.upgrade(alembic_cfg, REVERSIBLE)
 
         engine = _engine(alembic_db_url)
         tables = set(inspect(engine).get_table_names())
         assert "subjects" in tables
         assert VERSION_TABLE in tables
+
+    def test_the_removals_of_0_15_refuse_their_downgrade(
+        self, alembic_db_url: str, alembic_cfg: Config
+    ) -> None:
+        command.upgrade(alembic_cfg, "head")
+
+        with pytest.raises(RuntimeError, match=r"one-way.*backup"):
+            command.downgrade(alembic_cfg, REVERSIBLE)
+
+        assert _revision(alembic_db_url) == SCHEMA_REVISION
 
 
 class TestBaselineMetadata:
@@ -381,12 +395,12 @@ def test_upgrade_adds_a_missing_column(
     column_type: type,
 ) -> None:
     """A database from before the column: the baseline would create it."""
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with _engine(alembic_db_url).begin() as conn:
         conn.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN {column}")
     command.stamp(alembic_cfg, previous)
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
 
     engine = _engine(alembic_db_url)
     added = {c["name"]: c for c in inspect(engine).get_columns(table)}[column]
@@ -459,7 +473,7 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     alembic_db_url: str, alembic_cfg: Config
 ) -> None:
     """A database from before them: the baseline would create them."""
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with _engine(alembic_db_url).begin() as conn:
         conn.exec_driver_sql("DROP TABLE email_otp_codes")
         conn.exec_driver_sql("DROP TABLE invitation_grants")
@@ -471,7 +485,7 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
             batch.drop_column("created_by")
     command.stamp(alembic_cfg, "0_10_unique_links")
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
 
     engine = _engine(alembic_db_url)
     assert {"invitations", "email_otp_codes"} <= set(inspect(engine).get_table_names())
@@ -484,13 +498,13 @@ def test_upgrade_adds_the_group_invitation_and_otp_stores(
     assert "created_by" not in {c["name"] for c in inspector.get_columns("groups")}
 
 
-def test_upgrade_keeps_groups_of_the_same_name_and_their_members(
-    alembic_db_url: str, alembic_cfg: Config
+def test_upgrade_stops_on_groups_of_the_same_name_then_keeps_their_members(
+    alembic_db_url: str, alembic_cfg: Config, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A database from before directories kept groups; the console lets two
-    groups have one name."""
-    previous = "0_12_oauth_code_auth_time"
-    command.upgrade(alembic_cfg, previous)
+    """A database from before directories kept groups; the console let two
+    groups have one name. The administrator renames one, and the owners stay
+    as members."""
+    command.upgrade(alembic_cfg, "0_12_oauth_code_auth_time")
     _add_subjects(alembic_db_url, "alice@example.com")
     engine = _checking_foreign_keys(alembic_db_url)
     with engine.begin() as conn:
@@ -512,32 +526,36 @@ def test_upgrade_keeps_groups_of_the_same_name_and_their_members(
             )
 
     # A host's Alembic, on its own connection, which checks foreign keys.
+    with (
+        pytest.raises(RuntimeError, match="share a name: 'Sales'"),
+        engine.begin() as conn,
+    ):
+        run_neozen_migrations(conn)
     with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE groups SET name = 'Sales 2' WHERE id = 'g2'")
         run_neozen_migrations(conn)
 
+    assert _revision(alembic_db_url) == SCHEMA_REVISION
+    assert "2 owners and admins of groups are plain members now" in (
+        capsys.readouterr().err
+    )
     indexes = {i["name"]: i for i in inspect(engine).get_indexes("groups")}
-    assert indexes["uq_groups_managed_by_name"]["unique"]
+    assert "uq_groups_managed_by_name" not in indexes
     assert indexes["uq_groups_managed_by_external_id"]["unique"]
     with engine.connect() as conn:
         kept = conn.execute(
             text(
-                "SELECT m.group_id, m.role, g.managed_by FROM group_memberships m "
+                "SELECT m.group_id, g.name FROM group_memberships m "
                 "JOIN groups g ON g.id = m.group_id ORDER BY m.group_id"
             )
         ).all()
-    assert [tuple(row) for row in kept] == [
-        ("g1", "owner", None),
-        ("g2", "owner", None),
-    ]
-
-    command.downgrade(alembic_cfg, previous)
-
-    columns = {
-        c["name"] for c in inspect(_engine(alembic_db_url)).get_columns("groups")
-    }
-    assert not {"managed_by", "external_id"} & columns
-    with engine.connect() as conn:
-        assert conn.scalar(text("SELECT count(*) FROM group_memberships")) == 2
+    assert [tuple(row) for row in kept] == [("g1", "Sales"), ("g2", "Sales 2")]
+    with pytest.raises(IntegrityError, match="uq_groups_name"), engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO groups (id, name, description, is_active, created_at, "
+            "updated_at) VALUES ('g3', 'Sales', '', TRUE, '2026-01-01', "
+            "'2026-01-01')"
+        )
 
 
 # One row per table that refers to another, with what it refers to.
@@ -565,7 +583,7 @@ def test_a_0_9_database_keeps_its_rows_where_foreign_keys_are_checked(
 ) -> None:
     """On SQLite, making a table again drops the old one: the rows that refer
     to it go with it, or stop the upgrade."""
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     command.downgrade(alembic_cfg, "0_9_1_rate_limit_locks")
     _add_subjects(alembic_db_url, "alice@example.com")
     engine = _checking_foreign_keys(alembic_db_url)
@@ -599,12 +617,6 @@ def test_a_0_9_database_keeps_its_rows_where_foreign_keys_are_checked(
         assert conn.execute(text("SELECT id, created_by FROM groups")).all() == [
             ("g1", None)
         ]
-
-    # And back: the downgrade finds the foreign key, whatever its name.
-    command.downgrade(alembic_cfg, "0_9_1_rate_limit_locks")
-    assert "created_by" not in {
-        c["name"] for c in inspect(_engine(alembic_db_url)).get_columns("groups")
-    }
 
 
 _HELD_ONCE = "uq_role_assignments_held_once"
@@ -676,7 +688,7 @@ def test_upgrade_merges_assignments_stored_twice(
         _assign(conn, id="other-role", role_id="r2")
         _assign(conn, id="resource", scope_type="RESOURCE", scope_id="a")
 
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
 
     with engine.connect() as conn:
         kept = set(conn.scalars(text("SELECT id FROM role_assignments")))
@@ -691,6 +703,42 @@ def test_upgrade_merges_assignments_stored_twice(
     if engine.dialect.name in {"sqlite", "postgresql"}:
         with pytest.raises(IntegrityError, match=_HELD_ONCE), engine.begin() as conn:
             _assign(conn, id="again")
+
+
+def test_upgrade_stops_on_roles_in_a_team_then_goes_on_once_converted(
+    alembic_db_url: str, alembic_cfg: Config, capsys: pytest.CaptureFixture[str]
+) -> None:
+    engine = _with_a_role(alembic_db_url, alembic_cfg)
+    command.upgrade(alembic_cfg, REVERSIBLE)
+    with engine.begin() as conn:
+        _assign(conn, id="t", scope=_team("a"))
+        _assign(conn, id="g")
+        conn.execute(
+            text(
+                "INSERT INTO organizations (id, name, slug, plan, is_active, "
+                "settings_json, created_at, updated_at) VALUES ('o1', 'O', 'o', "
+                "'pro', TRUE, '{}', '2026-01-01', '2026-01-01')"
+            )
+        )
+
+    with pytest.raises(RuntimeError, match=r"team scope \(role_assignments: 1,"):
+        command.upgrade(alembic_cfg, "head")
+    assert _revision(alembic_db_url) == REVERSIBLE
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE role_assignments SET scope_type = 'ORGANIZATION' WHERE id = 't'"
+            )
+        )
+    command.upgrade(alembic_cfg, "head")
+
+    assert "organizations' plans dropped: o1 (pro)" in capsys.readouterr().err
+    with engine.begin() as conn:
+        kept = conn.execute(text("SELECT id, scope_type FROM role_assignments"))
+        assert sorted(map(tuple, kept)) == [("g", "GLOBAL"), ("t", "ORGANIZATION")]
+    if engine.dialect.name != "sqlite":
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            _assign(conn, id="again", scope=_team("b"))
 
 
 def _team(scope_id: str) -> dict[str, str]:
@@ -735,7 +783,7 @@ def test_a_downgrade_doesnt_widen_a_role(
     alembic_db_url: str, alembic_cfg: Config, scope: dict[str, str]
 ) -> None:
     engine = _with_a_role(alembic_db_url, alembic_cfg)
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with engine.begin() as conn:
         _assign(conn, id="global")
         _assign(conn, id="scoped", scope=scope)
@@ -749,7 +797,7 @@ def test_a_downgrade_doesnt_widen_a_role(
         assert inspect(conn).has_table("invitation_grants")
         conn.execute(text("DELETE FROM role_assignments WHERE id = 'scoped'"))
     command.downgrade(alembic_cfg, _BEFORE_SCOPED_ROLES)
-    command.upgrade(alembic_cfg, "head")  # and back
+    command.upgrade(alembic_cfg, REVERSIBLE)  # and back
 
     with engine.connect() as conn:
         assert list(conn.scalars(text("SELECT id FROM role_assignments"))) == ["global"]
@@ -783,8 +831,7 @@ def test_invitations_from_before_grants_stay(
 
     with engine.begin() as conn:
         invite(conn, "before")
-    with engine.begin() as conn:
-        run_neozen_migrations(conn)
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with engine.begin() as conn:
         for organization in ("o1", "o2"):
             table = Table("organizations", MetaData(), autoload_with=conn)
@@ -824,7 +871,7 @@ def test_invitations_from_before_grants_stay(
         left = set(conn.scalars(text("SELECT id FROM invitations")))
     assert left == {"before", "to-o2"}
     assert not inspect(_engine(alembic_db_url)).has_table("invitation_grants")
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
 
 
 _BEFORE_GROUP_ROLES = "0_13_downgrade_check"
@@ -894,7 +941,7 @@ def test_a_downgrade_doesnt_make_a_group_role_global(
     alembic_db_url: str, alembic_cfg: Config
 ) -> None:
     engine = _with_group_roles(alembic_db_url, alembic_cfg)
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -916,7 +963,7 @@ def test_a_downgrade_doesnt_make_a_group_role_global(
     }
     assert "expires_at" not in columns
     assert "scope_type" not in columns
-    command.upgrade(alembic_cfg, "head")  # and back
+    command.upgrade(alembic_cfg, REVERSIBLE)  # and back
 
     with engine.connect() as conn:
         kept = set(conn.scalars(text("SELECT id FROM group_role_assignments")))
@@ -925,7 +972,7 @@ def test_a_downgrade_doesnt_make_a_group_role_global(
 
 def test_api_tokens_come_and_go(alembic_db_url: str, alembic_cfg: Config) -> None:
     """The downgrade drops the tokens: the version before has none."""
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     _add_subjects(alembic_db_url, "alice@example.com")
     engine = _engine(alembic_db_url)
     with engine.begin() as conn:
@@ -940,6 +987,6 @@ def test_api_tokens_come_and_go(alembic_db_url: str, alembic_cfg: Config) -> Non
     command.downgrade(alembic_cfg, "0_14_group_roles")
 
     assert not inspect(_engine(alembic_db_url)).has_table("api_tokens")
-    command.upgrade(alembic_cfg, "head")
+    command.upgrade(alembic_cfg, REVERSIBLE)
     with engine.connect() as conn:
         assert conn.scalar(text("SELECT count(*) FROM api_tokens")) == 0

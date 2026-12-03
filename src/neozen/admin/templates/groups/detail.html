@@ -127,21 +127,13 @@
                         <option value="">Select a user...</option>
                         {% for user in all_users %}
                         {% set is_member = false %}
-                        {% for member, role in members %}
+                        {% for member in members %}
                         {% if member.id == user.id %}{% set is_member = true %}{% endif %}
                         {% endfor %}
                         {% if not is_member %}
                         <option value="{{ user.id }}">{{ user.email }}{% if user.username %} ({{ user.username }}){% endif %}</option>
                         {% endif %}
                         {% endfor %}
-                    </select>
-                </div>
-                <div>
-                    <label for="role" class="block text-sm font-medium leading-6 text-gray-900">Role</label>
-                    <select name="role" id="role"
-                            class="mt-2 block w-full rounded-md border-0 py-1.5 pl-3 pr-10 text-gray-900 ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-indigo-600 sm:text-sm sm:leading-6">
-                        <option value="member">Member</option>
-                        <option value="admin">Admin</option>
                     </select>
                 </div>
                 <button type="submit" class="rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
@@ -158,7 +150,6 @@
             <thead class="bg-gray-50">
                 <tr>
                     <th scope="col" class="py-3.5 pl-4 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 sm:pl-6">User</th>
-                    <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Role</th>
                     <th scope="col" class="px-3 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">Status</th>
                     <th scope="col" class="relative py-3.5 pl-3 pr-4 sm:pr-6">
                         <span class="sr-only">Actions</span>
@@ -166,7 +157,7 @@
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200 bg-white">
-                {% for member, member_role in members %}
+                {% for member in members %}
                 <tr class="hover:bg-gray-50 transition-colors">
                     <td class="whitespace-nowrap py-4 pl-4 pr-3 sm:pl-6">
                         <div class="flex items-center">
@@ -184,17 +175,6 @@
                                 <div class="text-gray-500 text-sm">{{ member.username or member.id[:8] ~ '...' }}</div>
                             </div>
                         </div>
-                    </td>
-                    <td class="whitespace-nowrap px-3 py-4 text-sm">
-                        {% if member_role == 'admin' %}
-                        <span class="inline-flex items-center rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-medium text-purple-800">
-                            Admin
-                        </span>
-                        {% else %}
-                        <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-800">
-                            Member
-                        </span>
-                        {% endif %}
                     </td>
                     <td class="whitespace-nowrap px-3 py-4 text-sm">
                         {% if member.is_active %}
@@ -237,7 +217,7 @@
 
     {% if in_charge %}
     <div class="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-        Those in charge of it, its owners and admins and whoever holds <code>group:manage</code> on it, add whom they like, and whoever they add holds its roles: {% for subject in in_charge %}<strong>{{ subject.email }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
+        Those who hold <code>group:manage</code> on it add whom they like, and whoever they add holds its roles: {% for subject in in_charge %}<strong>{{ subject.email }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.
     </div>
     {% endif %}
 

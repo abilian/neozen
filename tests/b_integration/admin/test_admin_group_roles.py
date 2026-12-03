@@ -11,10 +11,9 @@ from litestar.testing import TestClient
 
 from neozen.admin import AdminConfig, create_admin_app
 from neozen.admin.services import AdminService
-from neozen.core.authz.models import ScopeType
+from neozen.core.authz.models import MANAGE_GROUP, ScopeType, group_scope
 from neozen.core.groups import GroupService
 from neozen.core.organizations import APPLICATION
-from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, superadmin_client
 
@@ -37,14 +36,19 @@ def _run(client: TestClient, app: Litestar, work: Any) -> Any:
 
 
 async def _writers(service: AdminService) -> tuple[str, str]:
-    """Bob, in a group with three roles: in force, expired, in an organization."""
+    """Bob, in a group with three roles: in force, expired, in an organization,
+    and someone in charge of it."""
     for role in ("editor", "reviewer", "agent"):
         await service.create_role(role, ["doc:write"])
+    await service.create_role("keeper", [MANAGE_GROUP])
     bob = await service.create_subject(email="bob@x.org")
-    owner = await service.create_subject(email="owner@x.org")
+    keeper = await service.create_subject(email="keeper@x.org")
     groups = GroupService(service.group_repo, service.group_membership_repo)
-    group = await groups.create_group("writers", owner_id=owner.id)
+    group = await groups.create_group("writers")
     await groups.add_member(group.id, bob.id, actor_id=APPLICATION)
+    await service.role_service.assign_role(
+        keeper.id, "keeper", scope=group_scope(group.id)
+    )
     for role in ("editor", "reviewer", "agent"):
         await service.assign_role_to_group(group.id, role)
     for given, role in await service.get_group_role_assignments(group.id):
@@ -55,7 +59,6 @@ async def _writers(service: AdminService) -> tuple[str, str]:
     return group.id, bob.id
 
 
-@USES_WHAT_GOES
 def test_the_user_page_lists_what_groups_give(app: Litestar) -> None:
     with superadmin_client(app) as client:
         _, bob = _run(client, app, _writers)
@@ -68,7 +71,6 @@ def test_the_user_page_lists_what_groups_give(app: Litestar) -> None:
     assert "agent" not in through  # in an organization, not everywhere
 
 
-@USES_WHAT_GOES
 def test_the_group_page_says_where_until_when_and_who_adds(app: Litestar) -> None:
     with superadmin_client(app) as client:
         group, _ = _run(client, app, _writers)
@@ -77,8 +79,9 @@ def test_the_group_page_says_where_until_when_and_who_adds(app: Litestar) -> Non
     assert "Expired: add it again to renew" in page
     assert "Everywhere" in page
     assert "organization agency" in page
-    # The owner adds whom they like, and the newcomer holds the roles.
-    assert "<strong>owner@x.org</strong>" in page
+    # Who holds group:manage on it adds whom they like, and the newcomer
+    # holds the roles.
+    assert "<strong>keeper@x.org</strong>" in page
     # An expired role is offered again, to renew it; one in force isn't.
     form = page.split('name="role_name"', 1)[1].split("</select>", 1)[0]
     assert '<option value="reviewer">' in form

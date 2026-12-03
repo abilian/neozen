@@ -32,7 +32,6 @@ from neozen.core.groups.models import (
     GroupMembership,
     GroupMembershipRepository,
     GroupRepository,
-    GroupRole,
     MembersChange,
 )
 from neozen.core.groups.service import GroupService, ManagedGroupError
@@ -42,7 +41,6 @@ __all__ = [
     "GroupMembership",
     "GroupMembershipRepository",
     "GroupRepository",
-    "GroupRole",
     "GroupService",
     "Invitation",
     "InvitationAlreadyUsedError",

@@ -13,7 +13,6 @@ from neozen.admin.services import AdminService
 from neozen.core.authz.models import ScopeType
 from neozen.core.utils import generate_id
 from neozen.storage.sqlalchemy.models import GroupRoleAssignment
-from tests.conftest import USES_WHAT_GOES
 
 from .conftest import SECRET_KEY, SuperadminClient, admin_client, superadmin_client
 
@@ -185,23 +184,22 @@ def test_admin_still_manages_ordinary_users(db_url: str) -> None:
 __all__ = ["SuperadminClient"]
 
 
-@USES_WHAT_GOES
-def test_a_role_held_on_a_team_is_still_granted_globally(db_url: str) -> None:
-    """A team-scoped grant counted as "already assigned": nothing was saved,
-    and the console reported success."""
+def test_a_role_held_on_a_resource_is_still_granted_globally(db_url: str) -> None:
+    """A scoped grant counted as "already assigned": nothing was saved, and
+    the console reported success."""
     app = _app(db_url)
 
-    async def on_a_team(subject_id: str) -> None:
+    async def on_a_resource(subject_id: str) -> None:
         async with app.state.session_factory() as session:
             await AdminService(session).role_service.assign_role(
-                subject_id, "admin", scope_type=ScopeType.TEAM, scope_id="t1"
+                subject_id, "admin", scope_type=ScopeType.RESOURCE, scope_id="t1"
             )
             await session.commit()
 
     with superadmin_client(app) as client, client.portal() as portal:
         user = portal.call(_create, app, "user@example.com")
-        portal.call(on_a_team, user)
-        assert "admin" not in portal.call(_roles, app, user)  # a team's only
+        portal.call(on_a_resource, user)
+        assert "admin" not in portal.call(_roles, app, user)  # a resource's only
         client.post(f"/users/{user}/roles/add", data={"role_name": "admin"})
         roles = portal.call(_roles, app, user)
     assert "admin" in roles
@@ -248,7 +246,7 @@ def test_admin_cannot_join_a_group_whose_roles_they_could_not_grant(
     async def members(group_id: str) -> list[str]:
         async with app.state.session_factory() as session:
             found = await AdminService(session).get_group_members(group_id)
-            return [subject.id for subject, _ in found]
+            return [subject.id for subject in found]
 
     admin = admin_client(app)
     with admin as client, client.portal() as portal:

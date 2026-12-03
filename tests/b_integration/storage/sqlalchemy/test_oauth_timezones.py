@@ -52,7 +52,7 @@ def test_upgrade_gives_old_oauth_times_a_time_zone(
     engine = create_engine(sync_db_url, poolclass=NullPool)
     on_postgresql = engine.dialect.name == "postgresql"
     clients = Base.metadata.tables["oauth_clients"]
-    command.upgrade(config, "head")
+    command.upgrade(config, "0_15_password_stamps")  # 0.15's removals are one-way
 
     # A database from before: times without a time zone, a client from then.
     command.downgrade(config, "0_10_totp_last_counter")
