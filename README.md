@@ -13,7 +13,7 @@ NeoZen (**N**eoZe**N** = Auth**N** + Auth**Z**) is a framework-agnostic authenti
 
 ### As a library
 
-`pip install neozen` and embed it in your own Litestar, Starlette, Flask, or other Python web app. Bring your own User model. Pick the factors you need.
+`pip install neozen` and embed it in your Litestar, Starlette, Flask, or other Python web app. Bring your own User model. Pick the factors you need.
 
 ```bash
 pip install "neozen[sqlalchemy,password]"
@@ -23,7 +23,7 @@ See the [Developer Quickstart](https://neozen.lab.abilian.com/get-started/quicks
 
 ### As a self-hosted service
 
-`docker compose up -d` to run NeoZen as its own IAM service with an admin console. Other apps can sign in through it with OpenID Connect, and a directory can provision its users and groups over SCIM (experimental: password sign-in, consent and sign-out pages).
+Run `docker compose up -d` to start NeoZen as an IAM service with an admin console. Other apps can sign in through it with OpenID Connect; a directory can provision its users and groups over SCIM (experimental: password sign-in, consent and sign-out pages).
 
 ```bash
 cd deploy/docker
@@ -42,19 +42,19 @@ See the [Self-Hosted Quickstart](https://neozen.lab.abilian.com/get-started/self
 - **SCIM 2.0 server** (experimental): User and Group resources with filters and PATCH, as framework-neutral handlers your app mounts, and SQL adapters for both
 - **LDAP backend** (experimental): read-only LDAP/Active Directory with bind-based password authentication; no writes, pooling or group lookups
 - **Organizations**: members, owners, roles in them and on your resources, invitations
-- **Groups**: kept by administrators, by a directory over SCIM, or by rules of your own
+- **Groups**: kept by administrators, by a directory over SCIM, or by your application's rules
 - **Sessions, rate limiting, i18n**
 - **Account lockout**: a `LockoutManager` your login handler calls; the factors don't call it
 - **Framework adapters** for Flask, Litestar, Starlette
 - **Storage**: SQLAlchemy; Peewee, Tortoise ORM and plain SQL for the generic repository only
-- **Admin console** (Litestar) with user management, bulk import/export, and a live audit log of the console's own actions
+- **Admin console** (Litestar) with user management, bulk import/export, and a live audit log of the console's actions
 - **Reference deployment**: Dockerfile, docker-compose, starter Helm chart, `neozen serve` production-mode CLI
 
 ## Design principles
 
 - **Framework-agnostic**: works with Flask, Litestar, Starlette, or any WSGI/ASGI app
 - **Protocol-based**: depend on interfaces, not implementations
-- **Bring Your Own Model**: factory functions and split protocols let you plug your own User model without inheriting from NeoZen base classes
+- **Bring Your Own Model**: factory functions and split protocols let you plug in your User model without inheriting from NeoZen base classes
 - **Secure by default**: Argon2id hashing, timing-safe comparison, hashed session tokens, PKCE, refresh-token rotation
 - **Modular**: use only the components you need
 - **Type-checked** across mypy, ty, pyrefly, and zuban
