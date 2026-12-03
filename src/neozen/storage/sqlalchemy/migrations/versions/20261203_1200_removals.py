@@ -79,14 +79,19 @@ def upgrade() -> None:
     present = {
         table: {c["name"] for c in inspector.get_columns(table)} for table in DROPPED
     }
+    sqlite = connection.dialect.name == "sqlite"
     _refuse_teams(connection)
     _refuse_shared_names(connection)
-    if connection.dialect.name == "sqlite" and "parent_id" in present["groups"]:
+    if sqlite and "parent_id" in present["groups"]:
         _refuse_other_groups(inspector)
     told = _what_goes(connection, present)
+    # Elsewhere the column takes its index with it; MariaDB refuses to drop
+    # that index while the foreign key stands.
     for index in inspector.get_indexes("groups"):
         name = index["name"]
-        if name and (name == OLD_INDEX or "parent_id" in index["column_names"]):
+        if name and (
+            name == OLD_INDEX or (sqlite and "parent_id" in index["column_names"])
+        ):
             op.drop_index(name, "groups")
     # In place: on SQLite a batch makes the table again and drops the old one,
     # and with it the rows that refer to it, where foreign keys are checked.
