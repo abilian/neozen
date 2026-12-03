@@ -198,8 +198,12 @@ class TestBaselineDowngrade:
         with pytest.raises(RuntimeError, match=r"one-way.*backup"):
             command.downgrade(alembic_cfg, REVERSIBLE)
 
-        # The later revisions step down; the removals stay.
-        assert _revision(alembic_db_url) == "0_15_removals"
+        # With transactional DDL nothing steps down; without, the later
+        # revisions do and the removals stay.
+        with _engine(alembic_db_url).connect() as conn:
+            transactional = MigrationContext.configure(conn).impl.transactional_ddl
+        expected = SCHEMA_REVISION if transactional else "0_15_removals"
+        assert _revision(alembic_db_url) == expected
 
     def test_a_bound_token_in_force_stops_the_downgrade_of_its_columns(
         self, alembic_db_url: str, alembic_cfg: Config
@@ -211,7 +215,7 @@ class TestBaselineDowngrade:
                 text(
                     "INSERT INTO subjects (id, email, is_active, is_verified,"
                     " totp_enabled, created_at, updated_at) VALUES ('ann',"
-                    " 'ann@example.com', 1, 0, 0, '2026-12-03', '2026-12-03')"
+                    " 'ann@example.com', TRUE, FALSE, FALSE, '2026-12-03', '2026-12-03')"
                 )
             )
             conn.execute(
