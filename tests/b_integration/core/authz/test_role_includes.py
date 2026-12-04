@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import anyio
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,6 +17,7 @@ from neozen.core.authz.services import RoleService, own_permissions
 from neozen.storage.sqlalchemy import RoleServiceFactory, role_service
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.web.auth.permissions import holds_any_role
+from tests.concurrency import at_once
 
 
 @pytest.fixture
@@ -154,3 +156,33 @@ async def test_has_role_counts_included_roles(
     await session.commit()
 
     assert await RoleServiceFactory(session_factory).has_role("ann", "ticket")
+
+
+@pytest.mark.anyio
+async def test_a_role_made_during_a_revocation_holds_what_is_left(
+    roles: RoleService,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """The second change waits for the first, then reads it."""
+    await session.commit()
+
+    async def revoke() -> None:
+        async with session_factory() as session:
+            await role_service(session).update_role("collaborator", permissions=[])
+            await anyio.sleep(0.3)
+            await session.commit()
+
+    async def include() -> None:
+        await anyio.sleep(0.1)
+        async with session_factory() as session:
+            await role_service(session).create_role(
+                "lead", [], includes=["collaborator"]
+            )
+            await session.commit()
+
+    await at_once(revoke, include)
+
+    async with session_factory() as session:
+        lead = await role_service(session).get_role("lead")
+    assert set(lead.get_permissions_list()) == {"issue:create"}

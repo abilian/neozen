@@ -14,7 +14,7 @@ Authorization says why it answers as it does, answers alike everywhere, and list
 - `OwnerPolicy(allowed_actions=…)` takes permissions, matched with wildcards (`issue:*`); an action that isn't one (`edit`) raises `ValueError`. It compares the owner's id and the subject's as text, so an integer or UUID attribute matches the subject with that id
 - A policy may be asked about a visitor who isn't signed in, as `ANONYMOUS`: type `evaluate`'s `subject_id` as `Principal` (`str | Anonymous`), and compare it with an id only when it is a `str`
 - `missing_permission` (`neozen.web.auth.permissions`) requires `subject_id=`. A FastAPI dependency calls the backend's instead, which fills it in and asks the policies: `await get_backend(request).missing_permission(request.state.neozen_session, user, permissions)`
-- Your own role or API token model keeps working: without the new columns, `includes=` and `bound=` raise `TypeError`. Add them to use either: `IncludingRoleModel` in `neozen.core.authz.services`, `BoundApiTokenModel` in `neozen.core.api_tokens`
+- Your own role or API token model keeps working: without the new columns, `includes=` and `bound=` raise `TypeError`. Add them to use either: `IncludingRoleModel` in `neozen.core.authz.services`, `BoundApiTokenModel` in `neozen.core.api_tokens`. A role repository of your own can take `lock_all()` (`LockingRoleRepository`), which makes changes to roles wait for one another; without it, two at once can each miss the other's until the next change
 
 ### Added
 

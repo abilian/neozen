@@ -77,6 +77,16 @@ class RoleModelProtocol(typing.Protocol):
 
 
 @typing.runtime_checkable
+class LockingRoleRepository(typing.Protocol):
+    """A role repository that makes changes to roles wait for one another,
+    until the transaction ends. NeoZen's SQL one does; without it, two
+    changes at once can each miss the other's, until the next change of
+    either."""
+
+    async def lock_all(self) -> None: ...
+
+
+@typing.runtime_checkable
 class IncludingRoleModel(typing.Protocol):
     """A role model that keeps the roles a role includes. NeoZen's SQL one
     does; with another, roles include nothing.
@@ -325,6 +335,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
                 "_ . : -, starting with a letter or digit"
             )
             raise ValueError(msg)
+        await self._lock()
         # Check for existing role
         if name == OWNER_ROLE or await self.role_repository.exists(name=name):
             raise RoleAlreadyExists(name)
@@ -415,6 +426,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
                 include, or one that includes this one
             TypeError: `includes` with a role model that can't keep them
         """
+        await self._lock()
         role = await self.get_role(name)
 
         if role.is_system:
@@ -458,6 +470,12 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             msg = f"{name!r} includes too many roles to store"
             raise ValueError(msg)
 
+    async def _lock(self) -> None:
+        """One change to roles at a time: each reads every role, to store
+        what the roles that include it hold."""
+        if isinstance(self.role_repository, LockingRoleRepository):
+            await self.role_repository.lock_all()
+
     async def _expand(self, changed: Mapping[str, tuple[list[str], list[str]]]) -> None:
         """Store the `changed` roles' own permissions and included roles,
         and what every role then holds: theirs, and their includers'.
@@ -466,8 +484,6 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             ValueError: An unknown role to include, or a cycle; nothing is
                 written then
         """
-        # ponytail: reads every role, as `_role_table` does; two changes at
-        # once can each miss the other's, until the next change of either.
         stored = {r.name: r for r in await self.role_repository.get_many_by()}
         declared = {n: _declared(r) for n, r in stored.items()} | dict(changed)
         expanded = expand_roles(declared)
@@ -497,6 +513,7 @@ class RoleService[R: RoleModelProtocol, A: RoleAssignmentModelProtocol]:
             SystemRoleError: If trying to delete a system role
             RoleIncluded: Another role includes it
         """
+        await self._lock()
         role = await self.get_role(name)
 
         if role.is_system:

@@ -270,6 +270,16 @@ class RoleRepository(NeoZenRepository[Role]):
 
     model_type = Role
 
+    async def lock_all(self) -> None:
+        """An update, since SQLite has no SELECT FOR UPDATE. It changes
+        nothing: without a value of its own, `updated_at` would move."""
+        await self.session.execute(
+            sqlalchemy
+            .update(Role)
+            .values(updated_at=Role.updated_at)
+            .execution_options(synchronize_session=False)
+        )
+
 
 class _HeldOnceRepository[Model: ModelProtocol](NeoZenRepository[Model]):
     """Assignments of roles, each held once in a scope by its `holder`."""
