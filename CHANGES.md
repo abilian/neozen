@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.16.0] - 2026-12-04
 
 Authorization says why it answers as it does, answers alike everywhere, and lists what it allows. One function, `decide`, answers for `has_permission`, for the guards of every framework and for list filters, and names the role or policy that settled it. Roles can include roles. The scopes of an API token can be permissions, within one project or organization.
 
@@ -18,7 +18,7 @@ Authorization says why it answers as it does, answers alike everywhere, and list
 
 ### Added
 
-- `decide(held, policies, subject_id, permission, resource=None, context=None)`, the decision as a pure, sync function over `HeldRole` values, which an application whose roles live in its own tables can build. `AuthorizationService.decide` returns the `Decision`: `allowed`, `permission`, and the `reasons`, each naming a role with its scope and group, a policy, the default, or the token. `str(decision)` reads "repo:push allowed: role committer on project 42 through group packagers". `require_permission` raises `PermissionDenied` with it, as `decision`
+- `decide(held, policies, subject_id, permission, resource=None, context=None)`, the decision as a pure, sync function over `HeldRole` values, which an application whose roles live in its own tables can build. Given `token=` and the action's `scopes=`, it answers for an API token too. `AuthorizationService.decide` returns the `Decision`: `allowed`, `permission`, and the `reasons`, each naming a role with its scope and group, a policy, the default, or the token. `str(decision)` reads "repo:push allowed: role committer on project 42 through group packagers". `require_permission` raises `PermissionDenied` with it, as `decision`
 - `ANONYMOUS`, for a visitor who isn't signed in: it holds no role. A policy may allow it
 - `OwnerPolicy(owner_attribute="author_id")`, or `"assignee_id"`: one policy per attribute, and the reason names it
 - Scopes from the resource: `AuthorizationService(scopes_of={Issue: lambda issue: [...]})` reads a resource's scopes from the row, so that `has_permission(subject, "issue:read", resource=issue)` counts a role on the issue's project or organization. A caller's `scopes=` still wins
