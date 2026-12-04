@@ -32,3 +32,19 @@ def test_a_toggle_reaches_the_roles_that_include_it(db_url: str) -> None:
         )
 
         assert portal.call(_permissions, app, "chief") == {"a:read", "a:write"}
+
+
+def test_an_included_permission_cant_be_unticked(db_url: str) -> None:
+    """It would stay, through the role that grants it."""
+    app = create_admin_app(AdminConfig(db_url=db_url, secret_key=SECRET_KEY))
+    with superadmin_client(app) as client, client.portal() as portal:
+        client.post("/roles/create", data={"name": "editor", "permissions": "a:read"})
+        client.post("/roles/create", data={"name": "chief", "includes": "editor"})
+
+        cell = client.post(
+            "/permissions/toggle",
+            data={"role_name": "chief", "permission": "a:read", "enabled": "false"},
+        )
+
+        assert "From an included role" in cell.text
+        assert portal.call(_permissions, app, "chief") == {"a:read"}

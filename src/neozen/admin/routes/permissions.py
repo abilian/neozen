@@ -19,6 +19,7 @@ from neozen.admin.web import (
     render_template,
 )
 from neozen.core.authz.models import Permission
+from neozen.core.authz.services import own_permissions
 from neozen.storage import DoesNotExist
 
 # -----------------------------------------------------------------------------
@@ -70,6 +71,13 @@ async def toggle_permission(
         Permission.parse(permission)
     except ValueError:
         return _permission_cell_error("Invalid permission")
+    if (
+        not enabled
+        and permission not in own_permissions(role)
+        and (permission in role.get_permissions_list())
+    ):
+        # The role holds it through one it includes: change that one.
+        return _permission_cell_error("From an included role")
 
     await service.toggle_role_permission(role_name, permission, enabled=enabled)
     await commit_audited(
