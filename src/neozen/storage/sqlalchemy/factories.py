@@ -535,7 +535,7 @@ class RoleServiceFactory:
         return [role.name for role in await self.get_roles(subject_id)]
 
     async def has_role(self, subject_id: str, role_name: str) -> bool:
-        """Check if a subject has a specific role.
+        """Check if a subject has a specific role, or one that includes it.
 
         Args:
             subject_id: The subject ID.
@@ -544,7 +544,8 @@ class RoleServiceFactory:
         Returns:
             True if subject has the role.
         """
-        return role_name in await self.get_subject_roles(subject_id)
+        held = await self.get_roles(subject_id)
+        return any(role_name in role.names for role in held)
 
 
 def create_subject_loader(

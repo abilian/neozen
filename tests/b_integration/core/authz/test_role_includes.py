@@ -13,7 +13,7 @@ from neozen.core.authz import (
     group_may_hold,
 )
 from neozen.core.authz.services import RoleService, own_permissions
-from neozen.storage.sqlalchemy import role_service
+from neozen.storage.sqlalchemy import RoleServiceFactory, role_service
 from neozen.storage.sqlalchemy.models import Subject
 from neozen.web.auth.permissions import holds_any_role
 
@@ -142,3 +142,15 @@ async def test_a_change_leaves_the_other_roles_as_they_were(
     assert (await roles.get_role("plain")).permissions == "b:read,a:read"
     ticket = await roles.get_role("ticket")
     assert ticket.permissions == "issue:create,issue:close"
+
+
+@pytest.mark.anyio
+async def test_has_role_counts_included_roles(
+    roles: RoleService,
+    session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await roles.assign_role("ann", "committer")
+    await session.commit()
+
+    assert await RoleServiceFactory(session_factory).has_role("ann", "ticket")
