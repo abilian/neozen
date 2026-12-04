@@ -59,6 +59,5 @@ def downgrade() -> None:
             "before downgrading, or they would reach all their holder may"
         )
         raise RuntimeError(msg)
-    with op.batch_alter_table(TABLE) as batch:
-        for name in COLUMNS:
-            batch.drop_column(name)
+    for name in COLUMNS:
+        op.drop_column(TABLE, name)

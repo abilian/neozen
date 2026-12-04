@@ -232,6 +232,25 @@ class TestBaselineDowngrade:
 
         assert _revision(alembic_db_url) == SCHEMA_REVISION
 
+    def test_the_downgrade_of_role_includes_keeps_the_assignments(
+        self, alembic_db_url: str, alembic_cfg: Config
+    ) -> None:
+        """On SQLite, a table made again would take the rows referring to it
+        along, where foreign keys are checked."""
+        command.upgrade(alembic_cfg, "head")
+        _add_subjects(alembic_db_url, "ann@example.com")
+        engine = _checking_foreign_keys(alembic_db_url)
+        with engine.begin() as conn:
+            conn.execute(text(f"INSERT INTO roles {_ROWS['roles']}"))
+            _assign(conn, id="a1")
+
+        with engine.begin() as conn:
+            alembic_cfg.attributes["connection"] = conn
+            command.downgrade(alembic_cfg, "0_15_removals")
+
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM role_assignments")) == 1
+
 
 class TestBaselineMetadata:
     def test_url_translation_async_to_sync(self) -> None:

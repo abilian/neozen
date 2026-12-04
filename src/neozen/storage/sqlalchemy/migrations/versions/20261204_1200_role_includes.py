@@ -48,7 +48,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the columns. A role that included others keeps their
-    permissions, as its own."""
-    with op.batch_alter_table("roles") as batch:
-        for column in _columns():
-            batch.drop_column(column.name)
+    permissions, as its own.
+
+    In place: on SQLite a batch makes the table again, and dropping the old
+    one deletes the assignments that refer to it where foreign keys are
+    checked.
+    """
+    for column in _columns():
+        op.drop_column("roles", column.name)
