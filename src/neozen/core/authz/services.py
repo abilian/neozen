@@ -11,10 +11,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, datetime
 
 from neozen.core.authz.decision import (
-    TOKEN_PLACE,
     Decision,
-    Reason,
-    ReasonKind,
     TokenGrant,
     decide,
     granting,
@@ -1070,11 +1067,6 @@ class AuthorizationService:
         if scopes is None and scope_type is None and resource is not None:
             scopes = self._scopes_of(resource)
         asked = _asked_scopes(scopes, scope_type, scope_id)
-        if token is not None and token.bound is not None:
-            if asked and token.bound not in asked:
-                reason = Reason(ReasonKind.TOKEN, TOKEN_PLACE, token.bound)
-                return Decision(allowed=False, permission=permission, reasons=(reason,))
-            asked = [token.bound]
         held = (
             []
             if isinstance(subject_id, Anonymous)
@@ -1089,6 +1081,7 @@ class AuthorizationService:
             context,
             default_deny=self.policy_chain.default_deny,
             token=token,
+            scopes=asked,
         )
 
     def _scopes_of(self, resource: object) -> list[Scope] | None:

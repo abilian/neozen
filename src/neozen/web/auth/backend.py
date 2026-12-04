@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import typing
-from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -23,7 +23,7 @@ from neozen.web.auth.permissions import missing_permission
 
 if typing.TYPE_CHECKING:
     from neozen.core.authz.decision import TokenGrant
-    from neozen.core.authz.models import Role, Scope
+    from neozen.core.authz.models import Role
     from neozen.core.authz.policy import Policy
     from neozen.core.subject import SubjectLike
 
@@ -39,19 +39,6 @@ class SubjectRolesProtocol(typing.Protocol):
 
     async def get_roles(self, subject_id: str) -> list[Role]:
         """The roles the subject holds, with their permissions."""
-        ...
-
-
-@typing.runtime_checkable
-class PlacedRolesProtocol(typing.Protocol):
-    """A role service that also finds the roles held in a scope, for a
-    token bound to it. `RoleServiceFactory` implements it; without it, a
-    bound token uses its holder's global roles alone."""
-
-    async def get_roles_in(
-        self, subject_id: str, scopes: Collection[Scope]
-    ) -> list[Role]:
-        """The subject's global roles and those in any of the scopes."""
         ...
 
 
@@ -172,22 +159,17 @@ class AuthBackendBase:
         permissions: Iterable[str],
     ) -> str | None:
         """The first of `permissions` an API token can't be used for, or
-        None: its holder must hold it, globally or where the token is
-        bound, and one of its scopes must grant it (`decide`).
+        None: its holder must hold it globally, and one of its scopes must
+        grant it (`decide`). A bound token is refused, as a route names no
+        place.
 
         `subject_id` is the token's, as a session's is: the user object an
         app loads may have ids of its own.
         """
-        held: list[Role] | None = None
-        if self.role_service is not None:
-            if grant.bound is not None and isinstance(
-                self.role_service, PlacedRolesProtocol
-            ):
-                held = await self.role_service.get_roles_in(subject_id, [grant.bound])
-            else:
-                held = await self.role_service.get_roles(subject_id)
         return missing_permission(
-            held,
+            None
+            if self.role_service is None
+            else await self.role_service.get_roles(subject_id),
             user,
             permissions,
             subject_id=subject_id,

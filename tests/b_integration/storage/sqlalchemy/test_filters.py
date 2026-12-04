@@ -18,6 +18,7 @@ from neozen.core.authz import (
     Principal,
     Role,
     ScopeType,
+    TokenGrant,
     decide,
     in_scopes,
     organization,
@@ -106,12 +107,17 @@ def db() -> typing.Iterator[Session]:
         yield session
 
 
-def check(subject: Principal, issue: Issue) -> bool:
-    held = in_scopes(HELD[subject], scopes_of(issue))
-    return decide(held, POLICIES, subject, "issue:read", issue).allowed
+def check(subject: Principal, issue: Issue, token: TokenGrant | None = None) -> bool:
+    scopes = scopes_of(issue)
+    held = in_scopes(HELD[subject], scopes)
+    return decide(
+        held, POLICIES, subject, "issue:read", issue, token=token, scopes=scopes
+    ).allowed
 
 
-def listed(db: Session, subject: Principal) -> set[int]:
+def listed(
+    db: Session, subject: Principal, token: TokenGrant | None = None
+) -> set[int]:
     where = permitted(
         HELD[subject],
         POLICIES,
@@ -120,6 +126,7 @@ def listed(db: Session, subject: Principal) -> set[int]:
         Issue,
         organization=Issue.organization_id,
         resources=RESOURCES,
+        token=token,
     )
     return set(db.scalars(select(Issue.id).where(where)))
 
@@ -143,6 +150,51 @@ def test_the_list_and_the_check_agree(db: Session) -> None:
     assert listed(db, str(ASSIGNEE)) == {4}
     assert listed(db, ANONYMOUS) == set()
     assert listed(db, "wiki") == set()
+
+
+TOKENS = {
+    "unbound": TokenGrant(frozenset({"issue:read"})),
+    "for writing": TokenGrant(frozenset({"issue:write"})),
+    "on project 3": TokenGrant(frozenset({"issue:*"}), bound=resource("project", "3")),
+    "in organization a": TokenGrant(frozenset({"*:*"}), bound=organization("a")),
+}
+
+
+@pytest.mark.parametrize("token", TOKENS.values(), ids=TOKENS)
+def test_the_list_and_the_check_agree_for_a_token(
+    db: Session, token: TokenGrant
+) -> None:
+    rows = db.scalars(select(Issue)).all()
+
+    found = disagreements(
+        HELD,
+        rows,
+        lambda s, i: check(s, i, token),
+        lambda s: listed(db, s, token),
+        key=lambda i: i.id,
+    )
+
+    assert found == []
+
+
+def test_a_token_lists_within_its_scopes_and_its_place(db: Session) -> None:
+    assert listed(db, "admin", TOKENS["for writing"]) == set()
+    assert listed(db, "admin", TOKENS["on project 3"]) == {3, 4}
+    assert listed(db, "bob", TOKENS["in organization a"]) == {2}
+    assert listed(db, "member", TOKENS["in organization a"]) == set()
+
+
+def test_a_bound_token_needs_the_column_of_its_place() -> None:
+    with pytest.raises(ValueError, match="column of its place"):
+        permitted(
+            HELD["admin"],
+            POLICIES,
+            "admin",
+            "issue:read",
+            Issue,
+            resources=RESOURCES,
+            token=TOKENS["in organization a"],
+        )
 
 
 def test_an_owner_policy_for_other_actions_adds_nothing(db: Session) -> None:

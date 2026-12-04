@@ -107,17 +107,36 @@ The middleware validates the token before the request has a database session, so
 
 ## Tokens as Permissions
 
-`permissions_required(..., tokens=True)` lets a token in where the holder may do the route's permissions and one of the token's scopes grants each of them. A token does no more than its holder, nor than it was issued for: a token with `issue:*` held by someone who may only read issues can't write one; one with `reports` writes nothing.
+A scope shaped as a permission (`issue:write`, `project:*`) is one. A token does no more than its holder, nor than it was issued for: a token with `issue:*` held by someone who may only read issues can't write one; one with `reports` writes nothing.
+
+`permissions_required(..., tokens=True)` lets a token in where the holder holds the route's permissions globally and one of the token's scopes grants each of them:
+
+```python
+from litestar import get
+
+from neozen.ext.litestar import permissions_required
+
+
+@get(
+    "/api/users",
+    guards=[permissions_required("user:read", tokens=True, redirect=False)],
+)
+async def list_users() -> list[dict]: ...
+```
+
+It decides as `AuthorizationService.decide` does, through the same `decide`, with the roles and the `policies` of the configuration. A signed-in session still gets in as before, so the route stays under your CSRF protection. A bearer that is no token gets a 401. A token gets a 403 when the token's scopes lack a permission (`insufficient_scope`), or the holder lacks it.
+
+Where the route acts on a resource, the handler checks it, with the token's grant:
 
 ```python
 from litestar import Request, post
 
-from neozen.ext.litestar import api_token_grant, api_token_subject, permissions_required
+from neozen.ext.litestar import api_token_grant, api_token_required, api_token_subject
 
 
 @post(
     "/api/projects/{project_id:int}/issues",
-    guards=[permissions_required("issue:write", tokens=True, redirect=False)],
+    guards=[api_token_required(sessions=True)],
 )
 async def open_issue(request: Request, project_id: int) -> dict:
     holder = api_token_subject(request)  # the token's holder, or the signed-in user
@@ -131,9 +150,9 @@ async def open_issue(request: Request, project_id: int) -> dict:
     ...
 ```
 
-It decides as `AuthorizationService.decide` does, through the same `decide`, with the roles and the `policies` of the configuration. A signed-in session still gets in as before, so the route stays under your CSRF protection. A bearer that is no token gets a 401. A token gets a 403 when the token's scopes lack a permission (`insufficient_scope`), or the holder lacks it.
+A list passes the grant on too: `permitted(..., token=api_token_grant(request))` lists only the rows the token may reach.
 
-**A bound token.** For a token bound to a project or an organization, only the holder's global roles and those held there count, at the route and in `AuthorizationService` (`token=`). There, a resource outside it is refused, with the reason "outside the token's place". The route's check knows no resource, so the handler's check with `token=` keeps a token for the project 42 away from the project 7. The roles held there come from `RoleServiceFactory.get_roles_in`; another role service, without that method, counts global roles alone.
+**A bound token.** A token bound to a project or an organization acts there only. The check counts the holder's global roles and those held in that place, and refuses a resource elsewhere with the reason "outside the token's place". Where no place is named, it is refused: by `permissions_required` (`insufficient_scope`) and by `AuthorizationService` for a check without scopes, or for a resource whose class has no `scopes_of`. Check it in the handler, as above, where the resource names its place.
 
 `token_grant(token)`, from `neozen.core.api_tokens`, gives the same `TokenGrant` from a token you validated yourself, for `decide` and `AuthorizationService`.
 

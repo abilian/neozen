@@ -9,7 +9,7 @@ its own tables all decide through it, so they can't answer differently.
 from __future__ import annotations
 
 import typing
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -147,15 +147,17 @@ def decide(
     *,
     default_deny: bool = True,
     token: TokenGrant | None = None,
+    scopes: Collection[Scope] = (),
 ) -> Decision:
     """Whether `subject_id` may do `permission`, from what it holds.
 
     Every policy is asked. Any DENY wins; otherwise any ALLOW, from a policy
     or a role; otherwise the default. The order of `held` and `policies`
     changes nothing. Through an API token (`token`), a permission none of
-    its scopes grants is refused first, and a bound token counts only the
-    global roles and those held where it is bound: a token does no more
-    than its holder, nor than it was issued for.
+    its scopes grants is refused first. A bound token is refused an action
+    whose `scopes` don't include its place, and counts only the global
+    roles and those held there: a token does no more than its holder, nor
+    than it was issued for.
 
     Args:
         held: The roles in force that apply here: global ones, and those in
@@ -168,6 +170,8 @@ def decide(
         context: Anything else the policies read
         default_deny: Refuse what nothing grants (the default), or allow it
         token: The API token the request came with, if any
+        scopes: Where the action happens (the resource, its project, its
+            organization), for a bound token; none for a global action
 
     Raises:
         ValueError: A permission that isn't one
@@ -178,6 +182,9 @@ def decide(
             reason = Reason(ReasonKind.TOKEN, TOKEN_SCOPES)
             return Decision(allowed=False, permission=permission, reasons=(reason,))
         if token.bound is not None:
+            if token.bound not in scopes:
+                reason = Reason(ReasonKind.TOKEN, TOKEN_PLACE, token.bound)
+                return Decision(allowed=False, permission=permission, reasons=(reason,))
             held = [h for h in held if h.scope is None or h.scope == token.bound]
     asked = dict(context) if context is not None else None
     denied: list[Reason] = []

@@ -300,8 +300,10 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
             redirect: Send a visitor who isn't signed in to the login page
                 (default), or answer 401
             tokens: Let in a personal API token too, when its holder holds
-                each permission (globally, or where the token is bound) and
-                one of its scopes grants it. A signed-in session still gets
+                each permission globally and one of its scopes grants it. A
+                token bound to a project or an organization is refused: the
+                route names no place, so check it in the handler, with
+                `api_token_required` and `api_token_grant`. A signed-in session still gets
                 in as before, so the route stays under the application's
                 CSRF check. The handler finds either one's subject with
                 `api_token_subject`.
@@ -356,6 +358,13 @@ class PermissionsRequiredGuard(LoginRequiredGuard):
         subject: SubjectLike,
     ) -> None:
         grant = token_grant(token)
+        if grant.bound is not None:
+            raise ApiTokenRefusedError(
+                403,
+                "insufficient_scope",
+                "The API token is bound to a project or an organization",
+                scopes=self.permissions,
+            )
         missing = await get_config(connection).token_missing_permission(
             token.subject_id, subject, grant, self.permissions
         )

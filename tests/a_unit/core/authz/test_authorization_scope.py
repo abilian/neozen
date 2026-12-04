@@ -18,7 +18,7 @@ from neozen.core.authz.models import (
     organization,
     resource,
 )
-from neozen.core.authz.policy import PolicyResult
+from neozen.core.authz.policy import OwnerPolicy, PolicyResult
 from neozen.core.authz.services import AuthorizationService, RoleService
 from tests.conftest import MockStorage
 
@@ -59,6 +59,12 @@ class Always:
 
     def evaluate(self, *_: Any, **__: Any) -> PolicyResult:
         return self.result
+
+
+class Doc:
+    """A resource of a class without `scopes_of`."""
+
+    owner_id = "s"
 
 
 IN_A = (ScopeType.ORGANIZATION, "a")
@@ -202,13 +208,26 @@ class TestTokens:
         in_organization = _service({IN_A: [WRITER]})
         both = [PROJECT_42, organization("a")]
 
-        assert await on_project.has_permission("s", "issue:write", token=token)
         assert await on_project.has_permission(
             "s", "issue:write", scopes=both, token=token
         )
         assert not await in_organization.has_permission(
             "s", "issue:write", scopes=both, token=token
         )
+
+    async def test_a_bound_token_does_nothing_where_no_place_is_named(
+        self,
+    ) -> None:
+        """Not even what its holder may everywhere: a check without scopes
+        is about no place, and a resource without `scopes_of` is anywhere."""
+        token = TokenGrant(frozenset({"*:*"}), bound=PROJECT_42)
+        anywhere = _service(GLOBAL_ADMIN, policies=[OwnerPolicy()])
+
+        assert not await anywhere.has_permission("s", "user:read", token=token)
+        assert not await anywhere.has_permission(
+            "s", "doc:delete", resource=Doc(), token=token
+        )
+        assert await anywhere.has_permission("s", "user:read")
 
     async def test_a_bound_token_reaches_nothing_elsewhere(self) -> None:
         service = _service(GLOBAL_ADMIN)

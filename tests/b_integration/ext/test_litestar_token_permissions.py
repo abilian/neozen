@@ -1,5 +1,6 @@
 """`permissions_required(..., tokens=True)`: a token does what its holder may,
-within its scopes and the place it is bound to."""
+within its scopes. A token bound to a place is checked where the handler
+knows the place."""
 
 from __future__ import annotations
 
@@ -9,15 +10,17 @@ from typing import Any
 
 import pytest
 from litestar import Litestar, Request, get, post
+from litestar.params import FromPath
 from litestar.testing import AsyncTestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from neozen.core.authz import Scope, resource
+from neozen.core.authz import AuthorizationService, Scope, resource
 from neozen.core.organizations import APPLICATION
 from neozen.ext.litestar import (
     NeoZenConfig,
     NeoZenPlugin,
     api_token_grant,
+    api_token_required,
     api_token_subject,
     login_user,
     permissions_required,
@@ -48,6 +51,20 @@ async def open_issue(request: Request[Any, Any, Any]) -> dict[str, Any]:
         "subject": api_token_subject(request).id,
         "bound": None if grant is None or grant.bound is None else grant.bound.id,
     }
+
+
+@post("/api/projects/{project_id:str}/issues", guards=[api_token_required()])
+async def open_project_issue(
+    request: Request[Any, Any, Any], project_id: FromPath[str]
+) -> dict[str, bool]:
+    async with request.app.state.factory() as db:
+        allowed = await AuthorizationService(role_service(db)).has_permission(
+            api_token_subject(request).id,
+            "issue:write",
+            scopes=[resource("project", project_id)],
+            token=api_token_grant(request),
+        )
+    return {"allowed": allowed}
 
 
 @get("/plain", guards=[permissions_required("issue:write", redirect=False)])
@@ -91,8 +108,12 @@ async def client(
         api_tokens=ApiTokenServiceFactory(factory, prefix=PREFIX),
         role_service=RoleServiceFactory(factory),
     )
-    app = Litestar([open_issue, plain, login], plugins=[NeoZenPlugin(config)])
+    app = Litestar(
+        [open_issue, open_project_issue, plain, login],
+        plugins=[NeoZenPlugin(config)],
+    )
     app.state.loader = loader
+    app.state.factory = factory
     async with AsyncTestClient(app=app) as client:
         yield client
 
@@ -139,18 +160,34 @@ async def test_a_token_does_what_its_holder_may_within_its_scopes(
     assert holder_lacks.status_code == 403
 
 
+async def test_a_bound_token_is_refused_by_a_route_without_a_place(
+    client: AsyncTestClient[Litestar], factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Even its holder's global roles: the route names no place."""
+    for holder in ("ann", "bob"):
+        bound = await _issue(factory, holder, "issue:write", bound=PROJECT_42)
+
+        refused = await client.post("/api/issues", headers=bound)
+
+        assert refused.status_code == 403
+        assert "insufficient_scope" in refused.headers["www-authenticate"]
+
+
 async def test_a_bound_token_uses_the_roles_held_there(
     client: AsyncTestClient[Litestar], factory: async_sessionmaker[AsyncSession]
 ) -> None:
     bound = await _issue(factory, "bob", "issue:write", bound=PROJECT_42)
-    unbound = await _issue(factory, "bob", "issue:write")
     elsewhere = await _issue(
         factory, "bob", "issue:write", bound=resource("project", "7")
     )
 
-    assert (await client.post("/api/issues", headers=bound)).json()["bound"] == "42"
-    assert (await client.post("/api/issues", headers=unbound)).status_code == 403
-    assert (await client.post("/api/issues", headers=elsewhere)).status_code == 403
+    async def allowed(project: str, headers: dict[str, str]) -> bool:
+        reply = await client.post(f"/api/projects/{project}/issues", headers=headers)
+        return reply.json()["allowed"]
+
+    assert await allowed("42", bound)
+    assert not await allowed("7", bound)
+    assert not await allowed("7", elsewhere)
 
 
 async def test_a_session_still_gets_in_and_a_bad_token_is_refused(

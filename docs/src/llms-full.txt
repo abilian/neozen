@@ -3775,17 +3775,36 @@ The middleware validates the token before the request has a database session, so
 
 ## Tokens as Permissions
 
-`permissions_required(..., tokens=True)` lets a token in where the holder may do the route's permissions and one of the token's scopes grants each of them. A token does no more than its holder, nor than it was issued for: a token with `issue:*` held by someone who may only read issues can't write one; one with `reports` writes nothing.
+A scope shaped as a permission (`issue:write`, `project:*`) is one. A token does no more than its holder, nor than it was issued for: a token with `issue:*` held by someone who may only read issues can't write one; one with `reports` writes nothing.
+
+`permissions_required(..., tokens=True)` lets a token in where the holder holds the route's permissions globally and one of the token's scopes grants each of them:
+
+```python
+from litestar import get
+
+from neozen.ext.litestar import permissions_required
+
+
+@get(
+    "/api/users",
+    guards=[permissions_required("user:read", tokens=True, redirect=False)],
+)
+async def list_users() -> list[dict]: ...
+```
+
+It decides as `AuthorizationService.decide` does, through the same `decide`, with the roles and the `policies` of the configuration. A signed-in session still gets in as before, so the route stays under your CSRF protection. A bearer that is no token gets a 401. A token gets a 403 when the token's scopes lack a permission (`insufficient_scope`), or the holder lacks it.
+
+Where the route acts on a resource, the handler checks it, with the token's grant:
 
 ```python
 from litestar import Request, post
 
-from neozen.ext.litestar import api_token_grant, api_token_subject, permissions_required
+from neozen.ext.litestar import api_token_grant, api_token_required, api_token_subject
 
 
 @post(
     "/api/projects/{project_id:int}/issues",
-    guards=[permissions_required("issue:write", tokens=True, redirect=False)],
+    guards=[api_token_required(sessions=True)],
 )
 async def open_issue(request: Request, project_id: int) -> dict:
     holder = api_token_subject(request)  # the token's holder, or the signed-in user
@@ -3799,9 +3818,9 @@ async def open_issue(request: Request, project_id: int) -> dict:
     ...
 ```
 
-It decides as `AuthorizationService.decide` does, through the same `decide`, with the roles and the `policies` of the configuration. A signed-in session still gets in as before, so the route stays under your CSRF protection. A bearer that is no token gets a 401. A token gets a 403 when the token's scopes lack a permission (`insufficient_scope`), or the holder lacks it.
+A list passes the grant on too: `permitted(..., token=api_token_grant(request))` lists only the rows the token may reach.
 
-**A bound token.** For a token bound to a project or an organization, only the holder's global roles and those held there count, at the route and in `AuthorizationService` (`token=`). There, a resource outside it is refused, with the reason "outside the token's place". The route's check knows no resource, so the handler's check with `token=` keeps a token for the project 42 away from the project 7. The roles held there come from `RoleServiceFactory.get_roles_in`; another role service, without that method, counts global roles alone.
+**A bound token.** A token bound to a project or an organization acts there only. The check counts the holder's global roles and those held in that place, and refuses a resource elsewhere with the reason "outside the token's place". Where no place is named, it is refused: by `permissions_required` (`insufficient_scope`) and by `AuthorizationService` for a check without scopes, or for a resource whose class has no `scopes_of`. Check it in the handler, as above, where the resource names its place.
 
 `token_grant(token)`, from `neozen.core.api_tokens`, gives the same `TokenGrant` from a token you validated yourself, for `decide` and `AuthorizationService`.
 
@@ -5573,7 +5592,7 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 | Method | Description |
 |--------|-------------|
 | `AuthorizationService(role_service, *, policies, default_deny, scopes_of)` | `scopes_of` maps a resource class to a function giving the scopes of one row |
-| `has_permission(subject_id, permission, *, scopes, resource, token)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role. With an API token's `TokenGrant`, the token's scopes must grant the permission, and a bound token refuses a resource outside its place |
+| `has_permission(subject_id, permission, *, scopes, resource, token)` | Any policy that denies wins; otherwise a policy that allows, or a role among the global ones and those in the scopes. Without `scopes`, those `scopes_of` gives the resource. `subject_id` may be `ANONYMOUS`, who holds no role. With an API token's `TokenGrant`, the token's scopes must grant the permission, and a bound token is refused unless the scopes include its place |
 | `decide(...)` | The same arguments, returning the `Decision` |
 | `require_permission(subject_id, permission, *, scopes, resource, token)` | The same, raising `PermissionDenied`, whose `decision` says why |
 
@@ -5583,8 +5602,8 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 
 | Name | Description |
 |------|-------------|
-| `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True, token=None)` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing |
-| `TokenGrant(scopes, bound=None)` | What an API token may be used for: the scopes shaped as permissions, within the place it is bound to. There, only global roles and those held in the place count. `token_grant(token)` in `neozen.core.api_tokens` builds one |
+| `decide(held, policies, subject_id, permission, resource=None, context=None, *, default_deny=True, token=None, scopes=())` | Pure and sync: the `Decision` over the roles held (`HeldRole`) and the policies. Every policy is asked; their order changes nothing. `scopes` are where the action happens, for a bound token |
+| `TokenGrant(scopes, bound=None)` | What an API token may be used for: the scopes shaped as permissions, within the place it is bound to. An action elsewhere, or in no place, is refused; in the place, only global roles and those held there count. `token_grant(token)` in `neozen.core.api_tokens` builds one |
 | `Decision(allowed, permission, reasons)` | `reasons`: the policies that denied; or the policies that allowed and the roles that grant it; or the default. `denied_by_policy`, `refused_by_token`; `str()` reads "repo:push allowed: role committer on project 42 through group packagers" |
 | `Reason(kind, name, scope, group_id)` | `kind` is `ReasonKind.POLICY`, `ROLE`, `TOKEN` or `DEFAULT`. A policy is named by the `name` property (`NamedPolicy`), or else by the class |
 | `HeldRole(role, scope_type=GLOBAL, scope_id=None, resource_type=None, expires_at=None, group_id=None)` | A role held, where, until when, and through which group |
@@ -5593,7 +5612,7 @@ Both give a `Scope`, with a `type`, an `id` (text) and a `resource_type`.
 | `ANONYMOUS` | Who asks when no one is signed in (`Anonymous.VISITOR`; `Principal = str \| Anonymous`) |
 | `OwnerPolicy(*, owner_attribute="owner_id", allowed_actions=None)` | Allows the subject the attribute names, compared as text; `allowed_actions` are permissions, with wildcards. Abstains for `ANONYMOUS` |
 
-`neozen.storage.sqlalchemy.permitted(held, policies, subject_id, permission, model, *, organization, resources, checked_after=False)` is a list's `WHERE` clause from the same roles and owner policies. Another policy raises `ValueError`, unless `checked_after=True` says each row shown is checked.
+`neozen.storage.sqlalchemy.permitted(held, policies, subject_id, permission, model, *, organization, resources, checked_after=False, token=None)` is a list's `WHERE` clause from the same roles and owner policies. Another policy raises `ValueError`, unless `checked_after=True` says each row shown is checked. With a `TokenGrant`, no row unless the token's scopes grant the permission, and for a bound token the rows of its place only, which needs the column of that place.
 
 `neozen.core.authz.testing`: `disagreements(subjects, rows, check, listed, key)` gives the rows a list and a check answer differently about; `ungranted(permissions, roles)` lists the permissions that no role grants. `neozen.ext.litestar.permissions_asked(app)` gives the permissions an app's guards ask for.
 
